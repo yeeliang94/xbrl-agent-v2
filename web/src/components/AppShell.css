@@ -75,7 +75,7 @@
 .nav > .nav-slot { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-color: var(--nav-scroll) transparent; }
 .nav-slot { display: flex; flex-direction: column; }
 .nav-slot > *, .nav-tree > * { flex-shrink: 0; }
-.nav-group { color: var(--nav-group); font-size: var(--text-sm); padding: var(--space-5) var(--space-3) var(--space-1); }
+.nav-group { display: flex; align-items: center; justify-content: space-between; color: var(--nav-group); font-size: var(--text-sm); padding: var(--space-5) var(--space-3) var(--space-1); }
 .nav button.nav-link {
   display: flex;
   align-items: center;

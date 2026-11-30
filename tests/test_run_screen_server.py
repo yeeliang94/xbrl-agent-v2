@@ -53,13 +53,16 @@ def test_one_run_gives_its_statements_failure_current_statement_and_open_questio
     assert body["statements"] == [{"statement": "SOFP", "name": "statement of financial position",
                                    "layout": "CuNonCu", "layout_label": "Current and non-current", "pages": [2]}]
     assert body["failure"] is None and body["working_on"] is None and body["open_question_id"] is None
+    assert body["working_on_all"] == []
     assert {s["name"]: s["status"] for s in body["stages"]} == {"upload": "done", "read": "done", "setup": "done",
                                                                "extract": "waiting"}
 
     with db.connect() as conn:
-        conn.execute("UPDATE stages SET status = 'working', working_on = 'SOFP' WHERE run_id = ? AND name = 'extract'",
-                     (run_id,))
-    assert signed_in.get(f"/api/runs/{run_id}").json()["run"]["working_on"] == "SOFP"
+        conn.execute("UPDATE stages SET status = 'working', working_on = 'SOFP+SOPL' WHERE run_id = ? "
+                     "AND name = 'extract'", (run_id,))
+    working = signed_in.get(f"/api/runs/{run_id}").json()["run"]
+    # One agent fills both statements at once: the run names both as in progress.
+    assert working["working_on"] == "SOFP" and working["working_on_all"] == ["SOFP", "SOPL"]
     with db.connect() as conn:
         conn.execute("UPDATE stages SET status = 'waiting' WHERE run_id = ? AND name = 'extract'", (run_id,))
     _ask(run_id)

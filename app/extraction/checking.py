@@ -28,6 +28,7 @@ from app.extraction.state import FiguresDeps
 from app.figures import store
 from app.figures.sums import fmt_amount
 from app.runs.events import figure_pages
+from app.utils.words import counted
 
 ACTION = ("failed", "warning")
 _REQUIRED = {c.name: {s.value for s in c.required_statements} for c in all_checks()}
@@ -209,7 +210,7 @@ def _coverage(deps: FiguresDeps, lines: list[CoverageLine]) -> str:
     deps.coverage_open = [coverage.describe(m, printed) for m in missing] + problems
     deps.coverage_at = deps.writes
     written = sum(1 for line in lines if line.action == "written")
-    deps.event("coverage", f"Coverage: {written} printed line(s) written, {len(lines) - written} skipped, "
+    deps.event("coverage", f"Coverage: {counted(written, 'printed line')} written, {len(lines) - written} skipped, "
                            f"{len(deps.coverage_open)} still open.",
                {"written": written, "skipped": len(lines) - written, "open": len(deps.coverage_open)})
     advice = shared_face_fields(deps, lines)

@@ -51,6 +51,7 @@ class FiguresDeps(PageSource):
     advised: dict = field(default_factory=dict)   # advice point -> the field's value when it was given
     actor_name: str = NAME                # who the figure store records for this agent's writes
     source: str = NAME                    # the events' source
+    agent: Optional[str] = None           # the agent's name on its Activity rows, such as "Figures, Group"
 
     # What the notes on steps and time left ask for; the Reviewer says its own.
     SOON_NOTE = "Save what is left, run the checks, report coverage and finish before they run out."
@@ -82,6 +83,8 @@ class FiguresDeps(PageSource):
             shown = self.outline.readable(message)
             if shown != message:
                 data = {**(data or {}), "raw": message}
+            if self.agent:
+                data = {**(data or {}), "agent": self.agent}
             add_event(self.source, kind, shown, run_id=self.run_id, job_id=self.job_id, data=data, pages=pages)
         except Exception:  # noqa: BLE001
             logger.warning("Could not record an agent event", exc_info=True)

@@ -17,7 +17,9 @@
 
 .visually-hidden { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
-/* The statement grid. Number cells are never animated. */
+/* The statement grid (prototypes/run-screen-prototype.html). Number cells are never animated.
+   Lines: thin between rows and between figure columns; darker above each section and where one entity's
+   columns start. */
 .grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
 .grid th {
   position: sticky;
@@ -29,15 +31,24 @@
   padding: 0 var(--space-3);
   z-index: 1;
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  border-bottom: var(--hairline) solid var(--edge);
 }
 .grid th.n { text-align: right; }
-.grid td { height: var(--grid-row-h); padding: 0; }
+.grid tr.eh th { color: var(--ink); text-align: center; border-bottom-color: var(--line); }
+.grid tr.eh td { border: 0; background: var(--panel); position: sticky; top: 0; z-index: 1; }
+.grid tr.ph th { top: var(--grid-head-h); }
+.grid .split { border-left: var(--hairline) solid var(--edge); }
+.grid td.v:not(.split), .grid th.n:not(.split) { border-left: var(--hairline) solid var(--line); }
+.grid td { height: var(--grid-row-h); padding: 0; border-bottom: var(--hairline) solid var(--line); }
 .grid th.lab { width: auto; }
-.grid tr.hd td { font-weight: var(--weight-medium); padding: var(--space-5) var(--space-3) var(--space-1); }
-.grid tr.hd.first td { padding-top: var(--space-2); }
+.grid tr.hd td { font-weight: var(--weight-medium); padding: var(--space-5) var(--space-3) var(--space-2); border-top: var(--hairline) solid var(--edge); }
+.grid tr.hd.first td { padding-top: var(--space-3); border-top: 0; }
 .grid tr.tot td { font-weight: var(--weight-medium); }
-/* A rule above a total's figures only, the width of the figure. */
-.grid tr.rule td.v .cell-btn > span { display: block; padding-top: var(--space-1); border-top: var(--hairline) solid var(--ink); }
+/* A rule above a total's figures only, the width of the figure; none where the total has no figure. */
+.grid tr.rule td.v .cell-btn > span:not(:empty) { display: inline-block; min-width: var(--grid-rule-w); padding-top: var(--space-1); border-top: var(--hairline) solid var(--ink); }
 .grid tr.emp td { color: var(--faint); }
 /* Many figure columns (changes in equity): the line names stay pinned while the figures scroll sideways. */
 .grid.wide th.lab, .grid.wide td.lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
@@ -45,6 +56,14 @@
 .grid tr:not(.hd):hover td { background: var(--tint); }
 .grid tr.rsel td, .grid.wide tr.rsel td.lab { background: var(--accent-soft); }
 .grid.wide tr:not(.hd):not(.rsel):hover td.lab { background: var(--tint); }
+/* A name and its status on one line, the status at the right end and centred on the name. */
+.lab-in { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
+.lab-in .lab-name { min-width: 0; }
+.grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; }
+.grid .row-status .status { font-size: var(--text-sm); height: auto; }
+.grid .row-status .status:not(.failure) { color: var(--muted); }
+/* An unsure figure: a small dot in the cell's top right corner. */
+.grid td.v.un::after { content: ""; position: absolute; top: var(--space-2); right: var(--space-1); width: var(--dot-sm); height: var(--dot-sm); border-radius: var(--radius-round); background: var(--unsure); }
 .grid td.v { text-align: right; font-family: var(--font-mono); font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
 /* The selected figure's ring sits on its rounded button, the same shape as the hover box. */
 .grid td.v.sel .cell-btn { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); }
@@ -64,7 +83,6 @@
   margin-left: var(--space-2);
   vertical-align: middle;
 }
-.grid .row-status { margin-left: var(--space-2); white-space: nowrap; }
 .lab-btn, .cell-btn {
   display: block;
   width: 100%;
@@ -126,7 +144,7 @@
   transition: color var(--fast);
 }
 .chip:hover { color: var(--ink); }
-.chip:focus-visible, .loc:focus-visible, .lk:focus-visible, .pgc:focus-visible, .fold:focus-visible, .ah:focus-visible, .more:focus-visible, .nyi:focus-visible, .alike-line:focus-visible {
+.chip:focus-visible, .loc:focus-visible, .lk:focus-visible, .pgl:focus-visible, .ro:focus-visible, .nyi:focus-visible, .alike-line:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: var(--focus-ring);
 }
@@ -160,50 +178,36 @@ button.nyi:hover { background: var(--tint); }
 .alike-line { display: flex; flex-direction: column; border: 0; background: none; padding: var(--space-1) 0; text-align: left; cursor: pointer; font: inherit; color: inherit; border-radius: var(--radius-sm); }
 .alike-line:hover span:first-child { text-decoration: underline; text-underline-offset: var(--underline-offset); }
 
-/* Activity */
-.feed { display: flex; flex-direction: column; gap: var(--space-3); }
-.feed .fl { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; column-gap: var(--space-2); color: var(--muted); }
-.feed .fl .mk { height: var(--leading); display: flex; align-items: center; justify-content: center; }
-.feed .fl .tx { overflow-wrap: anywhere; }
-.feed .fl .pgs { grid-column: 2 / 4; flex-wrap: wrap; margin-top: var(--space-1); }
-.feed .fl .dot { display: block; width: var(--dot); height: var(--dot); border-radius: var(--radius-round); background: var(--edge); }
-.agents { display: flex; flex-direction: column; gap: var(--space-5); }
-.agent { display: flex; flex-direction: column; gap: var(--space-3); }
-.ah { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center; width: 100%; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: var(--ink); cursor: pointer; }
-.ah svg { width: var(--icon); height: var(--icon); stroke: var(--muted); fill: none; stroke-width: 1.6; justify-self: center; transition: transform var(--knob) var(--ease); }
-.agent.open .ah svg { transform: rotate(90deg); }
-.ah .nm { font-weight: 500; }
-.ah .st, .ah .ct { color: var(--muted); }
-.more { border: 0; background: none; padding: 0 0 0 calc(var(--space-4) + var(--space-2)); text-align: left; font: inherit; color: var(--muted); cursor: pointer; }
-.more:hover { color: var(--ink); }
-.feed .fl.act { color: var(--ink); }
-.feed .fl.act .tx {
-  background: linear-gradient(90deg, var(--ink) 0%, var(--ink) 35%, var(--faint) 50%, var(--ink) 65%, var(--ink) 100%);
-  background-size: 220% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: sweep 1.6s linear infinite;
-}
-.feed .ct { color: var(--muted); }
-.pgs { display: flex; gap: var(--space-1); }
-.pgc {
-  white-space: nowrap;
-  height: var(--status-h);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
-  border: var(--hairline) solid var(--edge);
-  background: none;
-  font-size: var(--text-sm);
-  cursor: pointer;
-  color: var(--muted);
-  transition: background var(--fast);
-}
-.pgc:hover { background: var(--tint); color: var(--ink); }
+/* Activity: every agent in one list, then the picked agent's steps (prototypes/run-screen-prototype.html). */
+.activity { display: flex; flex-direction: column; gap: var(--space-4); }
+.roster { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--space-3)); }
+.ro { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: background var(--fast); }
+.ro:hover { background: var(--tint); }
+.ro.on { background: var(--bg); }
+.ro .mk { display: flex; align-items: center; justify-content: center; }
+.ro .nm { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ro .ct { color: var(--muted); }
+.ro .sm { grid-column: 2 / 4; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
+.am { display: block; width: var(--dot); height: var(--dot); border-radius: var(--radius-round); background: var(--ink); }
+.am.attention { background: var(--accent); }
+.am.waiting { background: none; box-shadow: inset 0 0 0 var(--dot-ring) var(--faint); }
+.steps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); }
+.steps h3 { font-weight: var(--weight-medium); }
+.steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); }
+.steps .st.cur { color: var(--ink); }
+.steps .t { color: var(--faint); }
+.steps .tx { overflow-wrap: anywhere; }
+.steps .qa { display: flex; flex-direction: column; gap: var(--space-1); }
+.steps .qa span:last-child { color: var(--ink); }
+.pgs { display: inline; }
+.pgl { border: 0; background: none; padding: 0; margin-right: var(--space-2); font: inherit; color: var(--muted); white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: var(--underline-offset); }
+.pgl:hover { color: var(--ink); }
+/* A fold that opens a section below it (the run's cost under Activity). */
 .fold { display: flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0; cursor: pointer; color: var(--ink); text-align: left; font: inherit; }
 .fold svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; transition: transform var(--knob) var(--ease); }
 .fold.open svg { transform: rotate(90deg); }
-.fold .ct { margin-left: auto; }
+.fold .ct { margin-left: auto; color: var(--muted); }
+.fold:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); border-radius: var(--radius-sm); }
 /* Cost and time: one quiet line under the activity, as prototypes/run-controls-prototype.html. */
 .costs { display: flex; flex-direction: column; gap: var(--space-2); }
 .costs .tbl th, .costs .tbl td { height: var(--grid-head-h); padding-left: 0; }
@@ -213,14 +217,7 @@ button.nyi:hover { background: var(--tint); }
 /* The lines a redo keeps, in its dialog. */
 .redo-kept .tbl td { height: var(--grid-row-h); padding-left: 0; }
 .redo-kept .tbl td:last-child { padding-right: 0; }
-@keyframes sweep { from { background-position: 120% 0; } to { background-position: -100% 0; } }
-@media (prefers-reduced-motion: reduce) {
-  .feed .fl.act .tx { color: var(--ink); background: none; }
-}
 .guidance-body { display: flex; flex-direction: column; gap: var(--space-6); }
-.feed .fl .dot.on { background: var(--accent); }
-.feed .qa { display: flex; flex-direction: column; gap: var(--space-1); padding-left: var(--space-5); }
-.feed .qa span:first-child { color: var(--muted); }
 .ask { flex: none; padding: var(--space-4) var(--space-4) 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .compare { display: flex; flex-direction: column; gap: var(--space-6); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
@@ -238,7 +235,8 @@ button.nyi:hover { background: var(--tint); }
 
 /* A report's fields (prototypes/step-10-prototype.html .ftbl) */
 .report-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-4); }
-.ftbl td { height: var(--grid-row-h); }
+.ftbl td { height: var(--grid-row-h); border-bottom: var(--hairline) solid var(--line); }
+.ftbl th { border-bottom: var(--hairline) solid var(--edge); }
 .ftbl tbody tr:hover td { background: var(--tint); }
 .ftbl td.val { max-width: var(--report-value-w); }
 .ftbl td.val .status { margin-left: var(--space-2); }
@@ -247,3 +245,12 @@ button.nyi:hover { background: var(--tint); }
 /* Check placements (step 12): the evidence under each place */
 .place { padding: var(--space-3) 0; }
 .place .meta { font-size: var(--text-sm); margin-top: var(--space-1); }
+/* The run's state beside its name; the name gives way first, so the actions always fit. */
+.page-header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.page-header > *:not(h1):not(.spacer):not(.error) { flex: none; }
+.page-header > .error { min-width: 0; }
+.run-state { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+/* A statement's own toolbar: the dropdown takes its content's width. */
+.wh select.in { width: auto; }
+/* The figures agent is on this statement now: one quiet line above its grid. */
+.grid-note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); border-radius: var(--radius); background: var(--tint); }

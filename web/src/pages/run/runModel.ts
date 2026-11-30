@@ -188,10 +188,15 @@ export function changedCells(report: RoundReport | null): Set<string> {
   return keys;
 }
 
-export function rowStatus(statement: Statement, row: StatementRow, changed: Set<string>): { kind: StatusKind; word: string } | null {
+/** A line or one of its figures the agent was unsure of. */
+export const isUnsure = (row: StatementRow, key?: string) =>
+  row.status === "unsure" || row.certainty === "unsure" || (key !== undefined && row.cells[key]?.certainty === "unsure");
+
+/** The line's status word. `quietUnsure` leaves "Unsure" out when the grid marks the figures with a dot. */
+export function rowStatus(statement: Statement, row: StatementRow, changed: Set<string>, quietUnsure = false): { kind: StatusKind; word: string } | null {
   if (row.status === "does_not_tally") return { kind: "failure", word: "Does not tally" };
   if (row.status === "differs_from_report") return { kind: "attention", word: "Differs from report" };
-  if (row.status === "unsure" || row.certainty === "unsure") return { kind: "attention", word: "Unsure" };
+  if (!quietUnsure && isUnsure(row)) return { kind: "attention", word: "Unsure" };
   if (statement.columns.some((c) => changed.has(cellKey(cellPlace(statement, row, c))))) return { kind: "neutral", word: "Changed" };
   if (row.status === "edited" || row.edited) return { kind: "neutral", word: "Edited" };
   return null;
@@ -248,5 +253,8 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /** "01:12" between two times. */
 export function clock(from: string | number, to: string | number): string {
   const seconds = Math.max(0, Math.round((new Date(to).getTime() - new Date(from).getTime()) / 1000));
-  return `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
+  const minutes = Math.floor(seconds / 60);
+  // An hour or more reads "1:05:09", not "65:09".
+  if (minutes >= 60) return `${Math.floor(minutes / 60)}:${pad(minutes % 60)}:${pad(seconds % 60)}`;
+  return `${pad(minutes)}:${pad(seconds % 60)}`;
 }

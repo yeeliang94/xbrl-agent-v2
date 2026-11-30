@@ -23,6 +23,7 @@ import { PlacementMap } from "./PlacementMap";
 import { emptyMandatory, flagsOf, needsLook, placeFields } from "./placementModel";
 import { PlacementSide } from "./PlacementSide";
 import { usePlacement } from "./usePlacement";
+import { RunState } from "./RunState";
 import { RunNav, type Section } from "./RunNav";
 import { isReport, reportCount } from "./reportModel";
 import { ReportSide } from "./ReportSide";
@@ -354,8 +355,8 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const reportsStage = reports.data?.stage;
   const reportsWorking = reportsStage != null && !["done", "failed", "stopped"].includes(reportsStage.status);
 
-  // This version extracts the balance sheet only, the first statement.
-  const working: Section | null = run.working_on ?? null;
+  // One figures agent fills all of an entity's statements at once: each of them is in progress.
+  const working: Section[] = run.working_on_all;
   const shownTab = tab ?? "needs";
 
   let body = null;
@@ -368,7 +369,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   } else if (shownTab === "activity") {
     body = (
       <>
-        <ActivityTab events={events} busy={busy} waiting={asking} questions={questions} onPage={setPage} />
+        <ActivityTab events={events} busy={busy} stages={run.stages} waiting={asking} questions={questions} onPage={setPage} />
         {!busy && <CostFold runId={runId} />}
       </>
     );
@@ -389,6 +390,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
       <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={openSection} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} />
       <div className="page-header">
         <h1>{run.company ?? run.filename ?? ""}</h1>
+        <RunState run={run} events={events} asking={asking} />
         <span className="spacer" />
         {actionError && (
           <span className="error" role="alert">
@@ -396,7 +398,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
           </span>
         )}
         <Button variant="quiet" onClick={() => setTraces(true)}>
-          Download traces
+          Download run log
         </Button>
         {agentStopped && !busy && (
           <Button disabled={acting} onClick={retry}>
@@ -513,6 +515,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
               onSelect={select}
               onClear={clear}
               busy={busy}
+              working={code !== null && working.includes(code)}
               onRedo={code && (busy || run.status === "in_review") ? () => setRedoAsked(true) : undefined}
               redoing={redoing && redoOf?.statement === code}
               kept={keptFigures}

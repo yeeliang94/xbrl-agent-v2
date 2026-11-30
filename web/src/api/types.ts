@@ -611,6 +611,8 @@ export interface RunDetail extends Run {
   statements: { statement: StatementCode; name: string; layout: string; layout_label: string; pages: number[] }[];
   failure: { stage: "read" | "extract"; sentence: string } | null;
   working_on: StatementCode | null;
+  /** Every statement of the figures agent run in progress: one agent fills them all at once. */
+  working_on_all: StatementCode[];
   open_question_id: number | null;
   stages: RunStage[];
   /** The statement being redone, with the ids of the figures kept through it, until it is finished again. */

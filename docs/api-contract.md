@@ -1726,6 +1726,7 @@ Added for the run screen. Same rules as above.
                   "layout_label": "Current and non-current", "pages": [2]}],
   "failure": {"stage": "extract", "sentence": "No figure was saved. …"},
   "working_on": "SOFP",
+  "working_on_all": ["SOFP", "SOPL"],
   "open_question_id": 3,
   "stages": [{"name": "read", "status": "done", "started_at": "…", "finished_at": "…", "error": null}]
 }
@@ -1736,7 +1737,9 @@ Added for the run screen. Same rules as above.
 - `failure` is null unless the run's status is `"failed"`; then it names
   the failed stage (`"read"` or `"extract"`) and its plain sentence.
 - `working_on` is the statement the `extract` stage is on while it works,
-  else null. `open_question_id` is the open scope question's id, or null.
+  else null. `working_on_all` lists every statement of the agent run in
+  progress (one figures agent fills all of an entity's statements at once),
+  else `[]`. `open_question_id` is the open scope question's id, or null.
 - `stages` lists the run's stages, oldest first.
 - Access is the open-run check.
 

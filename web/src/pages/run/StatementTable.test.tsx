@@ -1,0 +1,77 @@
+import { render, screen, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import type { Statement } from "../../api";
+import { entityHeads } from "./FigureTable";
+import { RunState } from "./RunState";
+import { StatementGrid } from "./StatementGrid";
+import { event, runDetail, sofp } from "./fixtures";
+
+const group: Statement = {
+  ...sofp,
+  columns: [
+    { key: "Group:CY", label: "Group, this year", entity_scope: "Group", period: "CY", matrix_col: null },
+    { key: "Group:PY", label: "Group, last year", entity_scope: "Group", period: "PY", matrix_col: null },
+    ...sofp.columns.map((c) => ({ ...c, label: `Company, ${c.label.toLowerCase()}` })),
+  ],
+};
+
+const grid = (statement: Statement, over: Partial<Parameters<typeof StatementGrid>[0]> = {}) =>
+  render(
+    <StatementGrid statement={statement} order="report" filter="all" onOrder={() => {}} onFilter={() => {}} comments={[]} changed={new Set()} selection={null} onSelect={() => {}} onClear={() => {}} busy={false} {...over} />,
+  );
+
+describe("Statement table", () => {
+  it("puts the Group's and the Company's years under one heading each", () => {
+    expect(entityHeads(group.columns)).toEqual([{ entity: "Group", span: 2 }, { entity: "Company", span: 2 }]);
+    expect(entityHeads(sofp.columns)).toBeNull();
+    grid(group);
+    expect(screen.getByRole("columnheader", { name: "Group" })).toHaveAttribute("colspan", "2");
+    expect(screen.getByRole("columnheader", { name: "Company, last year" })).toHaveTextContent("Last year");
+  });
+
+  it("marks an unsure figure with a dot, not a word beside its name, and keeps the other statuses", () => {
+    grid(sofp);
+    const row = screen.getByText("Other receivables, deposits and prepayments").closest("tr") as HTMLElement;
+    expect(within(row).queryByText("Unsure")).toBeNull();
+    expect(row.querySelector("td.v.un")).not.toBeNull();
+    expect(within(row).getByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("title", "Unsure");
+    const total = screen.getByText("Total equity and liabilities").closest("tr") as HTMLElement;
+    expect(within(total).getByText("Does not tally")).toBeInTheDocument();
+  });
+
+  it("offers one dropdown for which lines show, and says when the agent is on the statement", () => {
+    grid(sofp, { order: "template", busy: true, working: true });
+    expect(screen.getByRole("combobox", { name: "Show" })).toHaveValue("filled");
+    expect(screen.getByText("The figures agent is working on this statement")).toBeInTheDocument();
+  });
+});
+
+describe("RunState", () => {
+  const stage = (name: string, status: string) => ({ name, status, started_at: "2026-11-22T09:00:00Z", finished_at: status === "done" ? "2026-11-22T09:20:00Z" : null, error: null });
+
+  it("says the run is running while the notes agent still works after the figures are in", () => {
+    // The server keeps the run "extracting" while the notes agent works after the figures are in.
+    const run = runDetail({ status: "extracting", stages: [stage("extract", "done"), stage("notes", "working")] });
+    render(<RunState run={run} events={[event(1, "Placing.", { source: "notes", agent: "Placing the notes", kind: "session" })]} asking={false} />);
+    expect(screen.getByText("Running")).toBeInTheDocument();
+    expect(screen.getByText(/1 agent working/)).toBeInTheDocument();
+  });
+
+  it("says the run is finished, with how long it took, once every stage is done", () => {
+    render(<RunState run={runDetail({ status: "in_review", stages: [stage("extract", "done"), stage("notes", "done")] })} events={[]} asking={false} />);
+    expect(screen.getByText("Finished")).toBeInTheDocument();
+    expect(screen.getByText("20:00")).toBeInTheDocument();
+  });
+
+  it("says which agent failed when the run is in review but the notes agent failed", () => {
+    render(<RunState run={runDetail({ status: "in_review", stages: [stage("extract", "done"), stage("notes", "failed")] })} events={[]} asking={false} />);
+    expect(screen.getByText("Failed")).toBeInTheDocument();
+    expect(screen.getByText("The notes agent failed")).toBeInTheDocument();
+    expect(screen.queryByText("Finished")).toBeNull();
+  });
+
+  it("says the run waits for a person when an agent asked", () => {
+    render(<RunState run={runDetail({ status: "needs_answer" })} events={[]} asking />);
+    expect(screen.getByText("Waiting for you")).toBeInTheDocument();
+  });
+});

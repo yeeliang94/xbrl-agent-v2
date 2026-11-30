@@ -149,7 +149,7 @@ def _open_question(run_id: int) -> bool:
 
 
 def spec(model_id: str, bench: workbench.Workbench, deps: FiguresDeps, max_steps: Optional[int] = None,
-         guidance: str = "", label: Optional[str] = None) -> loop.AgentSpec:
+         guidance: str = "", label: Optional[str] = None, agent: Optional[str] = None) -> loop.AgentSpec:
     """A fresh spec per run: its history trimmer remembers what it cut. Page
     pictures may be trimmed once a figure is saved."""
     trimmer = history.Trimmer(text_tools=TEXT_TOOLS, saved=lambda _messages: deps.writes > 0,
@@ -161,21 +161,23 @@ def spec(model_id: str, bench: workbench.Workbench, deps: FiguresDeps, max_steps
                           output_type=checking.FinishReport, max_steps=max_steps or steps, max_seconds=seconds,
                           retries=4, thinking=THINKING,
                           code_tool=bench.on, history_processor=trimmer, output_validator=checking.finish,
-                          label=label)
+                          label=label, agent=agent)
 
 
 async def run_figures(run_id: int, statement: str | Sequence[str], model_id: str, *, job_id: Optional[int] = None,
                       model: Any = None, max_steps: Optional[int] = None, entity: str = COMPANY,
                       filled: Sequence[str] = (), should_stop: Callable[[], bool] = lambda: False,
-                      kept: Sequence[int] = (), label: Optional[str] = None
+                      kept: Sequence[int] = (), label: Optional[str] = None, agent: Optional[str] = None
                       ) -> tuple[loop.AgentOutcome, FiguresDeps, workbench.Workbench]:
-    """`label` names this agent run in the run's cost, such as "Statement of financial position"."""
+    """`label` names this agent run in the run's cost, such as "Statement of financial position"; `agent`
+    names it on its Activity lines, such as "Figures, Group"."""
     deps, message = build_deps(run_id, statement, entity=entity, filled=filled, job_id=job_id, max_steps=max_steps,
                                kept=kept)
+    deps.agent = agent
     bench = workbench.decide(model_id)
     deps.event("workbench", bench.why, {"on": bench.on})
     guidance = framing.prepare(run_id, "extract")
-    outcome = await loop.run_agent(spec(model_id, bench, deps, deps.max_steps, guidance, label), message, deps=deps,
+    outcome = await loop.run_agent(spec(model_id, bench, deps, deps.max_steps, guidance, label, agent), message, deps=deps,
                                    run_id=run_id, job_id=job_id, model=model, readable=deps.outline.readable,
                                    should_stop=lambda: (
                                        ASKED_STOP if deps.asked is not None or _open_question(run_id)

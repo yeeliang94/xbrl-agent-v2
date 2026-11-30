@@ -137,12 +137,16 @@ def run_detail(conn: sqlite3.Connection, run_id: int) -> dict:
     failed = next((s for s in reversed(sorted(stages, key=lambda s: s["name"] != "notes")) if s["status"] == "failed"),
                   None)   # the run fails on its extract (or read) stage; a failed notes stage only when alone
     extract = next((s for s in stages if s["name"] == "extract"), None)
+    # The extract stage stores every statement of the agent run in progress, joined by "+".
+    working = (extract["working_on"] or "").split("+") if extract and extract["status"] == "working" else []
+    working = [w for w in working if w]
     question = conn.execute("SELECT id FROM scope_questions WHERE run_id = ? AND status = 'open'",
                             (run_id,)).fetchone()
     return {"statements": statements,
             "failure": {"stage": failed["name"], "sentence": failed["error"]}
             if run["status"] == run_status.FAILED and failed else None,
-            "working_on": extract["working_on"] if extract and extract["status"] == "working" else None,
+            "working_on": working[0] if working else None,
+            "working_on_all": working,
             "open_question_id": question["id"] if question else None,
             "redo": _open_redo(conn, run_id),
             "stages": [{k: s[k] for k in ("name", "status", "started_at", "finished_at", "error")} for s in stages]}

@@ -127,7 +127,7 @@ async def test_one_statement_is_redone_and_a_persons_lines_are_kept(signed_in, m
     messages = [e["message"] for e in list_events(run_id=run_id)]
     for expected in ("Started redoing the statement of financial position.",
                      "Kept 1 line a person edited or confirmed.",
-                     "The statement of financial position is redone, with 1 point(s) left open."):
+                     "The statement of financial position is redone, with 1 point left open."):
         assert expected in messages, expected
     assert signed_in.get(f"/api/runs/{run_id}").json()["run"]["redo"] is None   # finished again: closed
 
