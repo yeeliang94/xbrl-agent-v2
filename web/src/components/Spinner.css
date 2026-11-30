@@ -2,11 +2,11 @@
   width: var(--spinner);
   height: var(--spinner);
   border-radius: var(--radius-round);
-  border: var(--spinner-ring) solid currentColor;
+  border: var(--ring) solid currentColor;
   border-top-color: transparent;
   display: inline-block;
   flex: none;
   animation: rot .8s linear infinite;
-  color: var(--accent);
+  color: var(--muted);
 }
 .spin.sm { width: var(--spinner-sm); height: var(--spinner-sm); }

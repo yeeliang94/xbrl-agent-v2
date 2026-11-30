@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { AdminUser, AuditEntry, Issue, User } from "../../api";
-import { mockFetch, models, settings } from "../../test-utils";
+import { mockFetch, models, settings, pickOption, choicesOf } from "../../test-utils";
 import { SettingsPage } from "../SettingsPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -28,7 +28,7 @@ const base = {
 function show(user: User, section: string, routes: Record<string, unknown> = {}) {
   const fetch = mockFetch({ ...base, ...routes } as Parameters<typeof mockFetch>[0]);
   render(<SettingsPage user={user} />);
-  fireEvent.click(screen.getByRole("radio", { name: section }));
+  fireEvent.click(screen.getByRole("tab", { name: section }));
   return fetch;
 }
 
@@ -39,10 +39,10 @@ describe("Settings sections by role", () => {
   it("shows an admin every section and anyone else only Account and General", () => {
     mockFetch(base);
     const { unmount } = render(<SettingsPage user={mira} />);
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Account", "General", "System", "Users", "Audit log", "Issues"]);
+    expect(screen.getAllByRole("tab").map((r) => r.textContent)).toEqual(["Account", "General", "System", "Users", "Audit log", "Issues"]);
     unmount();
     render(<SettingsPage user={odell} />);
-    expect(screen.getAllByRole("radio").map((r) => r.textContent)).toEqual(["Account", "General"]);
+    expect(screen.getAllByRole("tab").map((r) => r.textContent)).toEqual(["Account", "General"]);
   });
 
   it("opens on Account, with the person's email and role", () => {
@@ -74,6 +74,10 @@ describe("Account", () => {
     const fetch = show(odell, "Account");
     fill("old-password-1", "maple-orbit-4821", "maple-orbit-4822");
     expect(screen.getByRole("alert")).toHaveTextContent("The two new passwords do not match.");
+    // The two new fields turn red; the current one was not the problem.
+    expect(screen.getByLabelText("New password")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("New password again")).toHaveAttribute("aria-invalid", "true");
+    expect(screen.getByLabelText("Current password")).not.toHaveAttribute("aria-invalid");
     expect(sent(fetch, "POST")).toEqual([]);
   });
 
@@ -106,6 +110,8 @@ describe("Users", () => {
     const dialog = screen.getByRole("dialog");
     fireEvent.click(within(dialog).getByRole("button", { name: "Add user" }));
     expect(within(dialog).getByRole("alert")).toHaveTextContent("Enter a name and an email.");
+    expect(within(dialog).getByLabelText("Name")).toHaveAttribute("aria-invalid", "true");
+    expect(within(dialog).getByLabelText("Email")).toHaveAttribute("aria-invalid", "true");
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Wren Dapplemoor" } });
     fireEvent.change(within(dialog).getByLabelText("Email"), { target: { value: "wren@samplefirm.example" } });
     expect(within(dialog).getByRole("radio", { name: "User" })).toHaveAttribute("aria-checked", "true");
@@ -230,8 +236,8 @@ describe("Audit log", () => {
       ["Mira Quillfeather", "Added user", "Wren Dapplemoor, user"],
     ]);
     expect(screen.getByText("1–7 of 7")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Previous" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
   it("filters by person and by action, and pages twenty at a time", async () => {
@@ -247,10 +253,10 @@ describe("Audit log", () => {
     expect(await screen.findByText("21–21 of 64")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Previous" })).toBeEnabled();
 
-    expect(Array.from((screen.getByLabelText("Person") as HTMLSelectElement).options).map((o) => o.textContent)).toEqual(["Everyone", "Mira Quillfeather", "Odell Brambleworth"]);
-    fireEvent.change(screen.getByLabelText("Person"), { target: { value: odell.email } });
+    expect(choicesOf(screen.getByLabelText("Person")).map((o) => o.label)).toEqual(["Everyone", "Mira Quillfeather", "Odell Brambleworth"]);
+    pickOption(screen.getByLabelText("Person"), odell.email);
     expect(await screen.findByText("1–1 of 5")).toBeInTheDocument(); // back on the first page
-    fireEvent.change(screen.getByLabelText("Action"), { target: { value: "issues" } });
+    pickOption(screen.getByLabelText("Action"), "issues");
     expect(await screen.findByText("No entries match")).toBeInTheDocument();
     expect(screen.getByLabelText("Action")).toBeInTheDocument(); // the filters stay, to be changed back
     expect(fetch.mock.calls.map(([url]) => String(url)).filter((u) => u.includes("/audit"))).toEqual([
@@ -315,7 +321,7 @@ describe("Issues", () => {
     expect(dialog).toHaveTextContent("Demo Durian Trading Sdn Bhd, FY2025");
     expect(dialog).toHaveTextContent("balance-sheet-total.png");
 
-    fireEvent.click(within(dialog).getByRole("button", { name: "Download this run's traces" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Download the run log" }));
     await waitFor(() => expect(click).toHaveBeenCalledTimes(1));
     expect(fetch.mock.calls.map(([url]) => String(url))).toContain("/api/issues/14/traces");
 
@@ -332,7 +338,7 @@ describe("Issues", () => {
     fireEvent.click(await screen.findByRole("radio", { name: "Closed" }));
     fireEvent.click(screen.getByText("I could not download the filled workbook."));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).queryByRole("button", { name: "Download this run's traces" })).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Download the run log" })).toBeNull();
     expect((within(dialog).getByLabelText("Note") as HTMLTextAreaElement).value).toBe("Resolved with the user.");
     fireEvent.click(within(dialog).getByRole("button", { name: "Reopen" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -354,7 +360,7 @@ describe("Issues", () => {
 });
 
 describe("System: the connection test", () => {
-  it("tests the connection and shows one sentence per model, a failure in the filled label", async () => {
+  it("tests the connection and shows one sentence per model by its name, a failure in the filled label", async () => {
     let answer: (value: Response) => void = () => {};
     const fetch = show(mira, "System", { "GET /api/settings": { body: { ...settings(), models: { reading: "gpt-6-luna", extraction: "gpt-6-luna", review: "claude-opus-5-5" } } } });
     const real = fetch.getMockImplementation()!;
@@ -362,10 +368,11 @@ describe("System: the connection test", () => {
     fetch.mockImplementation((input, init) => (String(input) === "/api/admin/connection-test" ? pending : real(input, init)));
 
     const panel = (await screen.findByRole("heading", { name: "Connection" })).closest("section")!;
-    expect(within(panel).queryByText("gpt-6-luna")).toBeNull();
+    expect(within(panel).queryByText("GPT-6 Luna")).toBeNull();
     fireEvent.click(within(panel).getByRole("button", { name: "Test connection" }));
     expect(within(panel).getByRole("button", { name: "Test connection" })).toBeDisabled();
-    expect(within(panel).getAllByText(/gpt-6-luna|claude-opus-5-5/)).toHaveLength(2); // each model once, while it waits
+    expect(within(panel).getAllByText(/GPT-6 Luna|Claude Opus 5\.5/)).toHaveLength(2); // each model once by name, while it waits
+    expect(within(panel).queryByText(/gpt-6-luna|claude-opus-5-5/)).toBeNull();
 
     const results = [
       { model: "gpt-6-luna", ok: true, seconds: 1.2, sentence: "Answered in 1.2 seconds" },
@@ -374,7 +381,7 @@ describe("System: the connection test", () => {
     answer(new Response(JSON.stringify({ results }), { status: 200, headers: { "Content-Type": "application/json" } }));
     expect(await within(panel).findByText("Answered in 1.2 seconds")).toBeInTheDocument();
     const failed = within(panel).getByText("The model service says this key may not use this model.").closest(".line")!;
-    expect(failed).toHaveTextContent("claude-opus-5-5");
+    expect(failed).toHaveTextContent("Claude Opus 5.5");
     expect(within(failed as HTMLElement).getByText("Failed")).toHaveAttribute("data-kind", "failure");
     expect(within(panel).getByRole("button", { name: "Test connection" })).toBeEnabled();
     expect(fetch.mock.calls.some(([url, init]) => String(url) === "/api/admin/connection-test" && init?.method === "POST")).toBe(true);

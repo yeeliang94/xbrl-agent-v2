@@ -15,12 +15,10 @@ export interface SegmentedProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   disabled?: boolean;
-  /** Sits straight on the page, not in a panel, so its track is a shade darker. */
-  onPage?: boolean;
 }
 
 /** A row of choices where exactly one is on. Arrow keys move between them. */
-export function Segmented<T extends string>({ label, options, value, onChange, disabled, onPage }: SegmentedProps<T>) {
+export function Segmented<T extends string>({ label, options, value, onChange, disabled }: SegmentedProps<T>) {
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
   // With nothing chosen yet, the first choice is the one in the tab order.
   const chosen = options.some((option) => option.value === value);
@@ -38,7 +36,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
   }
 
   return (
-    <div className={onPage ? "seg onbg" : "seg"} role="radiogroup" aria-label={label}>
+    <div className="seg" role="radiogroup" aria-label={label}>
       {options.map((option, index) => {
         const on = option.value === value;
         return (

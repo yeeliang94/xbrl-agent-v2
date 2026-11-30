@@ -7,8 +7,7 @@
   gap: var(--space-5);
   padding: var(--space-7) var(--space-4);
 }
-.auth-brand { display: flex; align-items: center; gap: var(--space-2); font-weight: var(--weight-medium); }
-.auth-brand i { width: var(--brand-mark); height: var(--brand-mark); border-radius: var(--radius-mark); background: var(--accent); display: block; }
+.auth-brand { font-weight: var(--weight-semibold); font-size: var(--text-lg); line-height: var(--leading-lg); }
 .auth-card { width: 100%; max-width: var(--login-w); }
 .auth-form { display: flex; flex-direction: column; gap: var(--space-4); }
-.auth-form .btn { justify-content: center; margin-top: var(--space-2); }
+.auth-form .btn { justify-content: center; }

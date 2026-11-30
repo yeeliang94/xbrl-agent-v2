@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentMap, ReadProgress, RunDocument, SheetGrid, SuggestedSetup, WorkbookSheet } from "../../api";
-import { mockFetch, run, type Reply } from "../../test-utils";
+import { mockFetch, run, type Reply, pickOption } from "../../test-utils";
 import { SetupPage } from "./SetupPage";
 
 afterEach(() => {
@@ -84,7 +84,7 @@ describe("Setup of a run from an Excel workbook", () => {
     }));
     render(<SetupPage runId={5} />);
     const panel = (await screen.findByRole("heading", { name: "Sheets not used" })).closest("section") as HTMLElement;
-    fireEvent.change(within(panel).getByLabelText("Use Cover for"), { target: { value: "notes" } });
+    pickOption(within(panel).getByLabelText("Use Cover for"), "notes");
     expect(within(statementLine("Notes")).getByText("Cover, Notes")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Do not use Notes" }));
     expect(within(statementLine("Notes")).getByText("Cover", { selector: ".pg" })).toBeInTheDocument();
@@ -119,7 +119,7 @@ describe("Setup of a run from an Excel workbook", () => {
     expect(screen.getByText("Sheet 2 of 4")).toBeInTheDocument();
     expect(screen.getByText("The sheet SOFP shows current and non-current assets.")).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText("Financial position sheet"), { target: { value: "Cover" } });
+    pickOption(screen.getByLabelText("Financial position sheet"), "Cover");
     expect(await screen.findByText("Contoh Maju Sdn. Bhd.", { selector: "td" })).toBeInTheDocument();
     expect(within(statementLine("Financial position")).getByText("Cover")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Start run" }));
@@ -141,7 +141,7 @@ describe("Setup of a run from an Excel workbook", () => {
     expect(within(panel).getByText("Hidden sheet")).toBeInTheDocument();
     expect(within(panel).queryByText("SOFP")).not.toBeInTheDocument();
 
-    fireEvent.change(within(panel).getByLabelText("Use Cover for"), { target: { value: "1" } });
+    pickOption(within(panel).getByLabelText("Use Cover for"), "1");
     expect(within(statementLine("Profit or loss")).getByText("Cover, SOPL")).toBeInTheDocument();
     expect(within(panel).queryByText("Cover")).not.toBeInTheDocument();
 

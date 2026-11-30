@@ -123,7 +123,7 @@ describe("Redo a statement", () => {
 });
 
 describe("Cost and time", () => {
-  it("stays one quiet line until opened, then shows each agent and the whole run", async () => {
+  it("stays one quiet line until opened, then shows each agent and all agents together", async () => {
     const fetch = mockFetch(routes());
     render(<CostFold runId={1} />);
     const fold = screen.getByRole("button", { name: "Cost and time" });
@@ -133,15 +133,16 @@ describe("Cost and time", () => {
     const figures = (await screen.findByText("Figures")).closest("tr")!;
     expect(figures).toHaveTextContent("22:07");
     expect(figures).toHaveTextContent("$3.18");
-    // A cost nobody could price is left blank, never shown as zero.
-    expect(screen.getByText("Notes").closest("tr")).toHaveTextContent(/^Notes1:05$/);
-    const whole = screen.getByText("Whole run").closest("tr")!;
+    // A cost nobody could price shows a dash, never zero.
+    expect(screen.getByText("Notes").closest("tr")).toHaveTextContent(/^Notes1:05-$/);
+    expect(screen.getByRole("columnheader", { name: "Model time" })).toBeInTheDocument();
+    const whole = screen.getByText("All agents").closest("tr")!;
     expect(whole).toHaveTextContent("25:22");
     // Two calls had no known price, so the whole run's cost is marked as at least this much.
     expect(whole).toHaveTextContent(/\$3\.36\+$/);
     expect(figures).not.toHaveTextContent("+");
     fireEvent.click(fold);
-    expect(screen.queryByText("Whole run")).toBeNull();
+    expect(screen.queryByText("All agents")).toBeNull();
   });
 
   it("opens from the Activity tab of a run in review, and is absent while an agent works", async () => {

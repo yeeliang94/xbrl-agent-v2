@@ -198,7 +198,7 @@ def move_notes(ctx: RunContext[ReviewDeps], moves: list[NoteMove], note: Optiona
         out.append(said)
     if moved:
         deps.writes += 1
-        deps.event("moved", clean_note(note) or f"Moved {moved} note(s).", {"note_moves": moved})
+        deps.event("moved", clean_note(note) or f"Moved {moved} note{'' if moved == 1 else 's'}.", {"note_moves": moved})
     return "\n".join([f"Moved {moved} of {len(moves)}."] + out + ["", _report_text(deps)])
 
 
@@ -239,7 +239,7 @@ def set_note_look(ctx: RunContext[ReviewDeps], changes: list[ReviewLook], note: 
         out.append(f"- Note id {note_id}: look changed ({len(group)} change(s)). Preview it to check.")
     if done:
         deps.writes += 1
-        deps.event("look", clean_note(note) or f"Changed the look of {done} note(s).", {"notes": done})
+        deps.event("look", clean_note(note) or f"Changed the look of {done} note{'' if done == 1 else 's'}.", {"notes": done})
     return "\n".join(out + ["", _report_text(deps)])
 
 

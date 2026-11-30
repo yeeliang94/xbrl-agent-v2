@@ -23,7 +23,7 @@ export interface DetailProps {
 }
 
 /** Done on an agent's comment, shown where it points. */
-export function AgentComments({ runId, comments, onChanged }: { runId: number; comments: Comment[]; onChanged: () => Promise<void> }) {
+export function AgentComments({ runId, comments, onChanged, label = "Agent" }: { runId: number; comments: Comment[]; onChanged: () => Promise<void>; label?: string }) {
   const [error, setError] = useState("");
   async function done(id: number) {
     setError("");
@@ -39,7 +39,7 @@ export function AgentComments({ runId, comments, onChanged }: { runId: number; c
       {comments.map((c) => (
         <div className="cm" key={c.id}>
           <div className="dh">
-            <span className="loc">Agent</span>
+            <span className="loc">{label}</span>
             <Button size="small" onClick={() => done(c.id)}>
               Done
             </Button>
@@ -97,9 +97,9 @@ function FromWorkbook({ cell, busy, onKeep }: { cell: Cell; busy: boolean; onKee
       {compared && (
         <div className="kv">
           <span>{lastYear ? "Last year's workbook" : "Workbook"}</span>
-          <span className="mono">{formatAmount(cell.value)}</span>
+          <span className="mono">{formatAmount(cell.value) || "-"}</span>
           <span>{compared.page ? `Report, page ${compared.page}` : "Report"}</span>
-          <span className="mono">{formatAmount(compared.report_value)}</span>
+          <span className="mono">{formatAmount(compared.report_value) || "-"}</span>
         </div>
       )}
       {compared?.open && (
@@ -125,7 +125,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
     status?.kind === "failure"
       ? status
       : cell?.comparison?.open
-        ? { kind: "attention" as const, word: "Needs a person" }
+        ? { kind: "neutral" as const, word: "Needs a person" }
         : status ?? (fromWorkbook ? { kind: "finished" as const, word: "From workbook" } : null);
   const editable = !busy && row.kind === "line" && (cell?.writable ?? true);
   const [verdict, setVerdict] = useState<"" | "right" | "wrong">("");

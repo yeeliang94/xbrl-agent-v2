@@ -1,4 +1,4 @@
-/* Centred over the page, beside the sidebar. */
+/* Centred over the page, beside the sidebar. Dark grey, radius 6. */
 .toast {
   position: fixed;
   left: calc(var(--sidebar-w) + (100% - var(--sidebar-w)) / 2);
@@ -7,8 +7,9 @@
   opacity: 0;
   background: var(--ink);
   color: var(--on-ink);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   padding: var(--space-2) var(--space-4);
+  box-shadow: var(--float);
   transition: opacity var(--fast), transform var(--fast);
   pointer-events: none;
   z-index: 5;

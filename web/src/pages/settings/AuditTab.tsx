@@ -105,12 +105,16 @@ export function AuditTab() {
           <Table columns={COLUMNS} rows={log.events} rowKey={(e) => String(e.id)} />
           <div className="pager">
             <span className="meta mono">{`${from + 1}–${from + log.events.length} of ${log.total}`}</span>
-            <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
-              Previous
-            </Button>
-            <Button size="small" disabled={!log.has_more} onClick={() => setPage(page + 1)}>
-              Next
-            </Button>
+            {log.events.length < log.total && (
+              <>
+                <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  Previous
+                </Button>
+                <Button size="small" disabled={!log.has_more} onClick={() => setPage(page + 1)}>
+                  Next
+                </Button>
+              </>
+            )}
           </div>
         </>
       )}

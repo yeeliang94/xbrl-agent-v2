@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Run } from "../api";
-import { admin, member, mockFetch, run } from "../test-utils";
+import { admin, member, mockFetch, run, pickOption, valueOf } from "../test-utils";
 import { REFRESH_MS, RunsPage, updatedSince } from "./RunsPage";
 import { formatUpdated } from "./runStatus";
 import type { RunStatus } from "../api/types";
@@ -63,6 +63,14 @@ describe("Runs page", () => {
     expect(row.textContent).not.toContain("null");
     expect(within(row).getByText("Reading").closest("[data-kind]")).toHaveAttribute("data-kind", "working");
     fireEvent.click(row);
+    expect(window.location.hash).toBe("#/runs/9/setup");
+  });
+
+  it("names the control that opens a run, so the keyboard can open it too", async () => {
+    window.location.hash = "#/runs";
+    mockFetch({ "GET /api/runs": listOf([run({ id: 9, company: null, status: "setup", filename: "Doc 3.pdf" })]) });
+    render(<RunsPage user={admin} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open Doc 3.pdf" }));
     expect(window.location.hash).toBe("#/runs/9/setup");
   });
 
@@ -131,10 +139,10 @@ describe("Runs page", () => {
     const table = within(await screen.findByRole("table"));
     const kind = (word: string) => table.getByText(word).closest("[data-kind]")?.getAttribute("data-kind");
     expect(kind("Extracting")).toBe("working");
-    expect(kind("In review")).toBe("attention");
+    expect(kind("In review")).toBe("neutral");
     expect(kind("Filed")).toBe("finished");
     expect(kind("Stopped")).toBe("neutral");
-    expect(kind("Needs you")).toBe("attention");
+    expect(kind("Review required")).toBe("attention");
     expect(kind("Ready")).toBe("neutral");
   });
 
@@ -167,7 +175,7 @@ describe("Run list search, filters and paging", () => {
     await waitFor(() => expect(latest(spy)).toBe("/api/runs?status=in_review"));
     // The view fixes the status, so its filter is locked on it.
     expect(screen.getByLabelText("Status")).toBeDisabled();
-    expect(screen.getByLabelText("Status")).toHaveValue("in_review");
+    expect(valueOf(screen.getByLabelText("Status"))).toBe("in_review");
 
     fireEvent.click(screen.getByRole("radio", { name: "All" }));
     await waitFor(() => expect(latest(spy)).toBe("/api/runs"));
@@ -182,9 +190,9 @@ describe("Run list search, filters and paging", () => {
 
     fireEvent.change(screen.getByLabelText("Search company or file"), { target: { value: "  logistik " } });
     await waitFor(() => expect(latest(spy)).toBe("/api/runs?q=logistik"));
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "working" } });
-    fireEvent.change(screen.getByLabelText("Standard"), { target: { value: "MPERS" } });
-    fireEvent.change(screen.getByLabelText("Updated"), { target: { value: "year" } });
+    pickOption(screen.getByLabelText("Status"), "working");
+    pickOption(screen.getByLabelText("Standard"), "MPERS");
+    pickOption(screen.getByLabelText("Updated"), "year");
     const since = new Date(new Date().getFullYear(), 0, 1).toISOString();
     await waitFor(() => expect(latest(spy)).toBe(`/api/runs?q=logistik&status=working&standard=MPERS&updated_since=${since}`));
 
@@ -194,11 +202,25 @@ describe("Run list search, filters and paging", () => {
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
+  it("clears the In review view with the other filters, so the whole list shows again", async () => {
+    const spy = mockFetch({ "GET /api/runs": listOf([]), "GET /api/runs?status=in_review": listOf([]) });
+    render(<RunsPage user={admin} />);
+    await screen.findByText("No runs yet");
+    fireEvent.click(screen.getByRole("radio", { name: "In review" }));
+    expect(await screen.findByText("No runs match")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
+    await waitFor(() => expect(latest(spy)).toBe("/api/runs"));
+    expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
+    expect(await screen.findByText("No runs yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
+  });
+
   it("says no runs match when the filters leave nothing", async () => {
     mockFetch({ "GET /api/runs": listOf([]) });
     render(<RunsPage user={admin} />);
     await screen.findByText("No runs yet");
-    fireEvent.change(screen.getByLabelText("Status"), { target: { value: "failed" } });
+    pickOption(screen.getByLabelText("Status"), "failed");
     expect(await screen.findByText("No runs match")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
@@ -222,15 +244,16 @@ describe("Run list search, filters and paging", () => {
     expect(latest(spy)).toBe("/api/runs?page=1");
 
     // A new filter starts again from the first page.
-    fireEvent.change(screen.getByLabelText("Standard"), { target: { value: "MFRS" } });
+    pickOption(screen.getByLabelText("Standard"), "MFRS");
     await waitFor(() => expect(latest(spy)).toBe("/api/runs?standard=MFRS"));
   });
 
-  it("stops at the last page", async () => {
+  it("shows no paging buttons when every run fits on one page", async () => {
     mockFetch({ "GET /api/runs": listOf([run({ id: 1 }), run({ id: 2 })], { total: 2 }) });
     render(<RunsPage user={admin} />);
     expect(await screen.findByText("1–2 of 2")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
   });
 
   it("turns each date choice into the earliest update time, in the person's own time", () => {
@@ -264,7 +287,7 @@ describe("Deleting a run", () => {
 
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Delete Contoh Logistik Sdn. Bhd. 2025?");
-    expect(dialog.getByText("This removes its 412 figures and 18 notes, the uploaded PDF and filled workbook, and the agents' traces. It can't be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes its 412 figures and 18 notes, the uploaded PDF and filled workbook, and the run log. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Delete run" }));
 
     expect(await screen.findByText("Run deleted")).toBeInTheDocument();
@@ -278,7 +301,7 @@ describe("Deleting a run", () => {
     render(<RunsPage user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("This removes its 1 figure and 1 note, the uploaded PDF, and the agents' traces. It can't be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes its 1 figure and 1 note, the uploaded PDF, and the run log. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(asked(spy, "DELETE")).toEqual([]);
@@ -293,7 +316,7 @@ describe("Deleting a run", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Delete Rekaan Solar AFS 2026.pdf?");
-    expect(dialog.getByText("This removes the uploaded PDF and everything read from it. It can't be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes the uploaded PDF and everything read from it. This cannot be undone.")).toBeInTheDocument();
   });
 
   it("says a working run cannot be deleted yet and offers no delete", async () => {
@@ -362,15 +385,15 @@ describe("Clearing abandoned drafts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Clear abandoned drafts" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Clear abandoned drafts?");
-    expect(await dialog.findByText("4 runs are still at setup and have not been touched for 30 days or more. Their uploaded PDFs and everything read from them are removed. It can't be undone.")).toBeInTheDocument();
+    expect(await dialog.findByText("4 runs are still at setup and have not been touched for 30 days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Clear 4 drafts" })).toBeEnabled();
 
-    fireEvent.change(dialog.getByLabelText("Not touched for"), { target: { value: "7" } });
+    pickOption(dialog.getByLabelText("Not touched for"), "7");
     expect(await dialog.findByText("No runs at setup are that old.")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Clear 0 drafts" })).toBeDisabled();
 
-    fireEvent.change(dialog.getByLabelText("Not touched for"), { target: { value: "90" } });
-    expect(await dialog.findByText("1 run is still at setup and has not been touched for 90 days or more. Their uploaded PDFs and everything read from them are removed. It can't be undone.")).toBeInTheDocument();
+    pickOption(dialog.getByLabelText("Not touched for"), "90");
+    expect(await dialog.findByText("1 run is still at setup and has not been touched for 90 days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Clear 1 draft" }));
 
     expect(await screen.findByText("1 draft cleared")).toBeInTheDocument();

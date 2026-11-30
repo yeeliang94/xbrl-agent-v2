@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { User } from "../api";
-import { admin, member, mockFetch, models, settings } from "../test-utils";
+import { admin, member, mockFetch, models, settings, pickOption, valueOf, choicesOf } from "../test-utils";
 import { SettingsPage } from "./SettingsPage";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -13,7 +13,7 @@ const firm = (lines: string[], version = 1) => ({
 /** The Settings page on one of its sections. */
 function show(user: User, section: string) {
   render(<SettingsPage user={user} />);
-  fireEvent.click(screen.getByRole("radio", { name: section }));
+  fireEvent.click(screen.getByRole("tab", { name: section }));
 }
 
 function routes(extra = {}) {
@@ -29,9 +29,9 @@ describe("Settings page", () => {
   it("lists the models and blocks the unavailable ones", async () => {
     mockFetch(routes());
     show(admin, "System");
-    const reading = (await screen.findByLabelText("Reading")) as HTMLSelectElement;
-    expect(reading.value).toBe("gpt-6-luna");
-    const options = Array.from(reading.options).map((o) => [o.textContent, o.disabled]);
+    const reading = await screen.findByLabelText("Reading");
+    expect(valueOf(reading)).toBe("gpt-6-luna");
+    const options = choicesOf(reading).map((o) => [o.label, o.disabled]);
     expect(options).toEqual([
       ["GPT-6 Luna", false],
       ["GPT-6.1 Terra", false],
@@ -46,7 +46,7 @@ describe("Settings page", () => {
     mockFetch(routes());
     show(admin, "General");
     const values = async (label: string) =>
-      Array.from(((await screen.findByLabelText(label)) as HTMLSelectElement).options).map((o) => o.value);
+      choicesOf(await screen.findByLabelText(label)).map((o) => o.value);
     expect(await values("Body text")).toEqual(["justified", "left"]);
     expect(await values("Table font size")).toEqual(["9", "10", "11"]);
     expect(await values("Smallest table font")).toEqual(["8", "9"]);
@@ -79,17 +79,17 @@ describe("Settings page", () => {
       }),
     );
     show(admin, "System");
-    fireEvent.change(await screen.findByLabelText("Extraction"), { target: { value: "gpt-6.1-terra" } });
-    await waitFor(() => expect((screen.getByLabelText("Extraction") as HTMLSelectElement).value).toBe("gpt-6.1-terra"));
+    pickOption(await screen.findByLabelText("Extraction"), "gpt-6.1-terra");
+    await waitFor(() => expect(valueOf(screen.getByLabelText("Extraction"))).toBe("gpt-6.1-terra"));
     expect(puts[0]).toEqual({ models: { extraction: "gpt-6.1-terra" } });
-    fireEvent.click(screen.getByRole("radio", { name: "General" }));
+    fireEvent.click(screen.getByRole("tab", { name: "General" }));
 
     fireEvent.click(screen.getByRole("switch", { name: "Code workbench" }));
     await waitFor(() => expect(screen.getByRole("switch", { name: "Code workbench" })).toHaveAttribute("aria-checked", "false"));
     expect(puts[1]).toEqual({ code_workbench: false });
 
-    fireEvent.change(screen.getByLabelText("Table font size"), { target: { value: "11" } });
-    await waitFor(() => expect((screen.getByLabelText("Table font size") as HTMLSelectElement).value).toBe("11"));
+    pickOption(screen.getByLabelText("Table font size"), "11");
+    await waitFor(() => expect(valueOf(screen.getByLabelText("Table font size"))).toBe("11"));
     expect(puts[2]).toEqual({ house_style: { table_font_pt: 11 } });
   });
 
@@ -143,7 +143,7 @@ describe("Settings page", () => {
     let fail = true;
     mockFetch(routes({ "PUT /api/settings": () => (fail ? { status: 422, body: { detail: "Pick a listed model." } } : { body: settings() }) }));
     show(admin, "General");
-    fireEvent.change(await screen.findByLabelText("Table font size"), { target: { value: "11" } });
+    pickOption(await screen.findByLabelText("Table font size"), "11");
     const alert = await screen.findByRole("alert");
     expect(alert.closest(".line")).toContainElement(screen.getByLabelText("Table font size"));
     fail = false;
@@ -187,21 +187,21 @@ describe("Settings page", () => {
       }),
     );
     show(admin, "System");
-    const idle = (await screen.findByLabelText("Sign out after idle")) as HTMLSelectElement;
-    expect(idle.value).toBe("60");
-    expect(Array.from(idle.options).map((o) => o.textContent)).toContain("1 hour");
-    expect((screen.getByLabelText("Attempts before lockout") as HTMLSelectElement).value).toBe("5");
-    expect((screen.getByLabelText("Lockout time") as HTMLSelectElement).value).toBe("15");
-    fireEvent.change(screen.getByLabelText("Lockout time"), { target: { value: "30" } });
-    await waitFor(() => expect((screen.getByLabelText("Lockout time") as HTMLSelectElement).value).toBe("30"));
+    const idle = await screen.findByLabelText("Sign out after idle");
+    expect(valueOf(idle)).toBe("60");
+    expect(choicesOf(idle).map((o) => o.label)).toContain("1 hour");
+    expect(valueOf(screen.getByLabelText("Attempts before lockout"))).toBe("5");
+    expect(valueOf(screen.getByLabelText("Lockout time"))).toBe("15");
+    pickOption(screen.getByLabelText("Lockout time"), "30");
+    await waitFor(() => expect(valueOf(screen.getByLabelText("Lockout time"))).toBe("30"));
     expect(puts).toEqual([{ login: { lockout_minutes: 30 } }]);
   });
 
   it("keeps a saved sign-in limit that is not among the choices", async () => {
     mockFetch(routes({ "GET /api/settings": { body: { ...settings(), login: { idle_timeout_minutes: 45, max_attempts: 7, lockout_minutes: 15 } } } }));
     show(admin, "System");
-    expect(((await screen.findByLabelText("Sign out after idle")) as HTMLSelectElement).value).toBe("45");
-    expect((screen.getByLabelText("Attempts before lockout") as HTMLSelectElement).value).toBe("7");
+    expect(valueOf(await screen.findByLabelText("Sign out after idle"))).toBe("45");
+    expect(valueOf(screen.getByLabelText("Attempts before lockout"))).toBe("7");
   });
 
   it("downloads the server logs and the usage for an admin", async () => {

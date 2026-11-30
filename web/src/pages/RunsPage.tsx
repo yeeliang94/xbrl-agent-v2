@@ -26,7 +26,7 @@ const STATUSES = [
   { value: "", label: "Any status" },
   { value: "setup", label: "Setup" },
   { value: "working", label: "Working" },
-  { value: "needs_answer", label: "Needs you" },
+  { value: "needs_answer", label: "Review required" },
   { value: "in_review", label: "In review" },
   { value: "ready", label: "Ready" },
   { value: "filed", label: "Filed" },
@@ -76,7 +76,27 @@ function openRun(run: Run): void {
 
 function columns(onDelete: (run: Run) => void): Column<Run>[] {
   return [
-    { key: "company", header: "Company", render: (run) => run.company ?? "" },
+    {
+      key: "company",
+      header: "Company",
+      // The row opens on a click; this button gives it a name and lets the keyboard open it too.
+      render: (run) =>
+        opensSetup(run) || opensRun(run) ? (
+          <button
+            type="button"
+            className="pick-name runs-open"
+            aria-label={`Open ${run.company || run.filename || `run ${run.id}`}`}
+            onClick={(event) => {
+              event.stopPropagation();
+              openRun(run);
+            }}
+          >
+            {run.company ?? ""}
+          </button>
+        ) : (
+          run.company ?? ""
+        ),
+    },
     // Until setup names the company, a run is known by its file.
     { key: "file", header: "File", muted: true, width: "var(--runs-file-w)", render: (run) => run.filename ?? "" },
     { key: "year", header: "Year", width: "var(--runs-year-w)", render: (run) => (run.year === null ? "" : <span className="mono">{run.year}</span>) },
@@ -176,12 +196,14 @@ export function RunsPage({ user }: { user: User }) {
     };
   }, [q, status, standard, date, view, page, reloads]);
 
-  const filtered = typed.trim() !== "" || status !== "" || standard !== "" || date !== "";
+  const filtered = typed.trim() !== "" || status !== "" || standard !== "" || date !== "" || view !== "all";
   const change = <T,>(set: (value: T) => void) => (value: T) => {
     set(value);
     setPage(0);
   };
+  // Clears every filter, the Mine and In review views included, so the whole list shows again.
   const reset = () => {
+    setView("all");
     setTyped("");
     setQ("");
     setStatus("");
@@ -206,7 +228,7 @@ export function RunsPage({ user }: { user: User }) {
   let empty = "No runs yet";
   if (error) empty = error;
   else if (list === null) empty = "Loading runs";
-  else if (filtered || view !== "all") empty = "No runs match";
+  else if (filtered) empty = "No runs match";
 
   const clearToast = useCallback(() => setToast(""), []);
 
@@ -264,12 +286,16 @@ export function RunsPage({ user }: { user: User }) {
           {runs.length > 0 && !error && (
             <>
               <span className="meta mono runs-count">{`${from + 1}–${from + runs.length} of ${total}`}</span>
-              <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
-                Previous
-              </Button>
-              <Button size="small" disabled={from + runs.length >= total} onClick={() => setPage(page + 1)}>
-                Next
-              </Button>
+              {runs.length < total && (
+                <>
+                  <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                    Previous
+                  </Button>
+                  <Button size="small" disabled={from + runs.length >= total} onClick={() => setPage(page + 1)}>
+                    Next
+                  </Button>
+                </>
+              )}
             </>
           )}
         </div>

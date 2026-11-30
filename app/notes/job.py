@@ -218,7 +218,7 @@ class _Sessions:
         title = SESSION_TEXT[session][0]
         label = label or title
         _event(self.run_id, self.job_id, "session", f"Working on {title.lower()}"
-               + (f" ({len(group)} note(s))." if group else "."),
+               + (f", {len(group)} note{'' if len(group) == 1 else 's'}." if group else "."),
                {"session": name, "agent": label, "notes": list(group)})
         logger.info("Run %s: the notes agent starts its %s session with %s.", self.run_id, name, self.model_id)
         try:

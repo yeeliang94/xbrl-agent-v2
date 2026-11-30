@@ -137,15 +137,16 @@ function AddUserDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (us
     >
       <label className="field">
         <span>Name</span>
-        <TextInput value={name} onChange={(e) => setName(e.target.value)} />
+        <TextInput value={name} onChange={(e) => setName(e.target.value)} aria-invalid={error && !name.trim() ? true : undefined} aria-describedby={error ? "add-user-error" : undefined} />
       </label>
       <label className="field">
         <span>Email</span>
-        <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        {/* A refusal from the server is about the email (taken or not valid); an empty field is marked as it is. */}
+        <TextInput type="email" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={error && (!email.trim() || name.trim()) ? true : undefined} aria-describedby={error ? "add-user-error" : undefined} />
       </label>
       <RoleOptions value={role} onChange={setRole} />
       {error && (
-        <p className="error" role="alert">
+        <p className="error" role="alert" id="add-user-error">
           {error}
         </p>
       )}

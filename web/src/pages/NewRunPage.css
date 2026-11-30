@@ -1,5 +1,5 @@
 .drop {
-  border: var(--drop-border) dashed var(--edge);
+  border: var(--hairline) dashed var(--edge);
   border-radius: var(--radius);
   height: var(--drop-h);
   display: grid;

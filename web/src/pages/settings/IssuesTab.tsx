@@ -199,7 +199,7 @@ function IssueDialog({ issue, onClose, onChanged, onDeleted }: IssueDialogProps)
       {issue.run_id !== null && (
         <div>
           <Button disabled={busy} onClick={() => act(() => api.downloadIssueTraces(issue))}>
-            Download this run's traces
+            Download the run log
           </Button>
         </div>
       )}

@@ -41,6 +41,8 @@ export function SystemTab({ data }: { data: SettingsData }) {
 
   if (!settings) return <SettingsLoading data={data} />;
   const unknownFamily = (id: string) => models.find((m) => m.id === id)?.family === "other";
+  // People read the model's name, as in the dropdowns, not the provider's id.
+  const modelName = (id: string) => models.find((m) => m.id === id)?.label ?? id;
   const inUse = [...new Set(ROLES.map(({ role }) => settings.models[role]))];
 
   async function testConnection() {
@@ -95,14 +97,14 @@ export function SystemTab({ data }: { data: SettingsData }) {
         {test.state === "testing" &&
           inUse.map((model) => (
             <div className="line" key={model}>
-              <span>{model}</span>
+              <span>{modelName(model)}</span>
               <Spinner small />
             </div>
           ))}
         {test.state === "done" &&
           test.results.map((result) => (
             <div className="line" key={result.model}>
-              <span>{result.model}</span>
+              <span>{modelName(result.model)}</span>
               {result.ok ? (
                 <Status kind="finished">{result.sentence}</Status>
               ) : (

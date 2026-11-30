@@ -13,10 +13,13 @@ function Pages({ pages = [], onPage }: { pages?: number[]; onPage: (page: number
   if (!pages.length) return null;
   return (
     <span className="pgs">
-      {pageRuns(pages).map(([from, to]) => (
-        <button key={from} type="button" className="pgl" onClick={() => onPage(from)}>
-          {from === to ? `Page ${from}` : `Pages ${from}–${to}`}
-        </button>
+      {pageRuns(pages).map(([from, to], i) => (
+        <span key={from}>
+          {i > 0 && ", "}
+          <button type="button" className="pgl" onClick={() => onPage(from)}>
+            {from === to ? `Page ${from}` : `Pages ${from}–${to}`}
+          </button>
+        </span>
       ))}
     </span>
   );
@@ -25,10 +28,19 @@ function Pages({ pages = [], onPage }: { pages?: number[]; onPage: (page: number
 /** What the person answered: their own words, else the choice's label. */
 const answerText = (q: ScopeQuestion) => q.answer?.text ?? (q.answer?.choice != null ? q.choices[q.answer.choice]?.label : q.answer?.value) ?? "";
 
+/** A working agent shows the spinner beside its name; the others show nothing there. */
 function Mark({ block, waiting }: { block: AgentBlock; waiting: boolean }) {
-  if (block.state === "working" && !waiting) return <Spinner small />;
-  const kind = block.state === "waiting" ? "waiting" : block.state === "attention" || block.state === "failed" || (block.state === "working" && waiting) ? "attention" : "done";
-  return <i className={`am ${kind}`} aria-hidden="true" />;
+  return block.state === "working" && !waiting ? <Spinner small /> : null;
+}
+
+/** The right end of an agent's row: a status where the person must act now, else its time. Only the agent
+ * that stopped to ask, while the run waits for the answer, is "Review required"; an agent that finished with
+ * points to check shows its time, and its points are in For review. */
+function End({ block, waiting, time }: { block: AgentBlock; waiting: boolean; time: string }) {
+  if (block.state === "failed") return <Status kind="failure">Failed</Status>;
+  if (waiting && (block.state === "asked" || block.state === "working")) return <Status kind="attention">Review required</Status>;
+  if (block.state === "waiting") return <Status kind="neutral">Queued</Status>;
+  return <span className="mono ct">{time}</span>;
 }
 
 export interface ActivityTabProps {
@@ -73,12 +85,12 @@ export function ActivityTab({ events, busy, stages, waiting = false, questions =
             aria-current={b === shown ? "true" : undefined}
             onClick={() => setPicked(b.key)}
           >
-            <span className="mk">
+            <span className="nm">
+              <span>{b.name}</span>
               <Mark block={b} waiting={waiting} />
             </span>
-            <span className="nm">{b.name}</span>
-            <span className="mono ct">{time(b)}</span>
-            <span className="sm">{b.state === "failed" ? <Status kind="failure">Failed</Status> : null} {b.summary}</span>
+            <End block={b} waiting={waiting} time={time(b)} />
+            <span className="sm">{b.summary}</span>
           </button>
         ))}
       </div>

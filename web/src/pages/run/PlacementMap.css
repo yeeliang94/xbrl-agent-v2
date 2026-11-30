@@ -1,4 +1,6 @@
 /* The placement map, as prototypes/notes-placement-prototype-v2.html with quiet flags. */
+/* The rows' own padding plus the panel's lands their text on the title's line. */
+.wb.pmap { padding-left: calc(var(--space-5) - var(--space-2)); padding-right: calc(var(--space-5) - var(--space-2)); }
 .pmap .prow {
   display: grid;
   align-items: center;
@@ -11,7 +13,7 @@
 .pmap.report .prow { grid-template-columns: var(--icon) var(--note-no-w) minmax(0, 1fr) minmax(0, 1fr) var(--grid-status-w); }
 .pmap.mtool .prow { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 .pmap .prow.pth { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); min-height: var(--grid-head-h); border-bottom: 0; }
-.pmap .prow.phd { grid-template-columns: minmax(0, 1fr) auto; font-weight: var(--weight-medium); min-height: var(--grid-head-h); margin-top: var(--space-5); }
+.pmap .prow.phd { grid-template-columns: minmax(0, 1fr) auto; font-weight: var(--weight-semibold); min-height: var(--grid-head-h); margin-top: var(--space-5); }
 /* A mandatory field with no note: its name across the note columns, its status on the right. */
 .pmap.report .prow.pmiss > .pf { grid-column: 1 / 5; }
 .pmap .prow.phd .meta { font-weight: var(--weight-regular); }
@@ -20,22 +22,23 @@
 .pmap .pnote:hover, .pmap .psplit:hover, .pmap .pfield:hover { background: var(--tint); }
 .pmap .prow.sel, .pmap .prow.sel:hover { background: var(--accent-soft); }
 .pmap .pnote:focus-visible, .pmap .pchip:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
-.pmap .pno { font: var(--weight-regular) var(--text) / var(--leading) var(--font-mono); color: var(--muted); white-space: nowrap; }
+.pmap .pno { font: var(--weight-regular) var(--text) / var(--leading) var(--font-sans); color: var(--muted); white-space: nowrap; }
 .pmap .pt, .pmap .pf { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* In report order the note and its field wrap onto more lines rather than being cut, so both can be read in
+   a narrow panel. Words are not broken. */
+.pmap.report .pt, .pmap.report .pf { white-space: normal; text-overflow: clip; }
+.pmap.report .pnote, .pmap.report .psplit, .pmap.report .pmiss { padding-top: var(--space-1); padding-bottom: var(--space-1); }
 .pmap .pf.none { color: var(--faint); }
 .pmap .pst { justify-self: end; }
-/* Quiet flags: Confirmed steps back so Check is what the eye finds. */
-.pmap .status.finished, .pside .status.finished { color: var(--muted); }
-.pmap .status.finished .status-dot, .pside .status.finished .status-dot { background: var(--faint); }
 .pmap .pchev { width: var(--icon); height: var(--icon); border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
 .pmap .pchev svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; transition: transform var(--knob) var(--ease); }
 .pmap .pchev.open svg { transform: rotate(90deg); }
-.pmap .pchev:focus-visible { outline: var(--focus-ring) solid var(--ink); border-radius: var(--radius-xs); }
+.pmap .pchev:focus-visible { outline: var(--focus-ring) solid var(--ink); border-radius: var(--radius-sm); }
 
 .pmap .pfield { align-items: start; padding-top: var(--space-2); padding-bottom: var(--space-2); }
 .pmap .pfield .pl { min-width: 0; line-height: var(--status-h); }
-.pmap .pfield .pl .meta { font-size: var(--text-sm); margin-left: var(--space-2); }
-.pmap .pfield.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); border-radius: var(--radius-sm); }
+.pmap .pfield .pl .meta { margin-left: var(--space-2); }
+.pmap .pfield.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); border-radius: var(--radius-sm); }
 .pmap .pchips { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
 .pmap .pchip { display: flex; align-items: center; gap: var(--space-2); min-height: var(--status-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--tint); min-width: 0; }
 .pmap .pchip.sel { background: var(--accent-soft); }
@@ -49,7 +52,7 @@
 
 .pside .pacts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pside .plist { display: flex; flex-direction: column; }
-.pside .plist h4 { font-weight: var(--weight-regular); color: var(--muted); font-size: var(--text-sm); margin-bottom: var(--space-1); }
+.pside .plist h4 { font-weight: var(--weight-regular); color: var(--muted); margin: 0 0 var(--space-1); }
 .pside .plist .fold { min-height: var(--control-sm-h); }
 .ptarget {
   display: flex;
@@ -67,10 +70,10 @@
   transition: background var(--fast);
 }
 .ptarget .pt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.ptarget .meta { flex: none; font-size: var(--text-sm); }
+.ptarget .meta { flex: none; }
 .ptarget:hover:not(:disabled) { background: var(--tint); }
 .ptarget:disabled { cursor: default; }
-.ptarget.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); }
+.ptarget.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }
 .ptarget:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
-.pmap .ploose.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); border-radius: var(--radius-sm); }
+.pmap .ploose.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); border-radius: var(--radius-sm); }
 .pside .ptarget { width: 100%; }

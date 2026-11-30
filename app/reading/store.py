@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Optional
+from typing import Iterable, Optional
 
 from app.db import now
 from app.catalog.statements import NOT_PREPARED, layout_choices
@@ -54,11 +54,13 @@ def save_page(conn: sqlite3.Connection, run_id: int, page: int, content: Optiona
          None if content is not None else error, _document_id(conn, run_id), page))
 
 
-def page_contents(conn: sqlite3.Connection, run_id: int) -> dict[int, dict]:
-    """{PDF page: content} for every page read (blank pages included)."""
-    return {r["page"]: json.loads(r["content_json"]) for r in conn.execute(
+def page_contents(conn: sqlite3.Connection, run_id: int, only: Optional[Iterable[int]] = None) -> dict[int, dict]:
+    """{PDF page: content} for every page read (blank pages included), or for the pages in `only`."""
+    contents = {r["page"]: r["content_json"] for r in conn.execute(
         "SELECT page, content_json FROM pages WHERE document_id = ? AND content_json IS NOT NULL ORDER BY page",
         (_document_id(conn, run_id),))}
+    wanted = set(only) if only is not None else set(contents)
+    return {page: json.loads(text) for page, text in contents.items() if page in wanted}
 
 
 def map_pages(conn: sqlite3.Connection, run_id: int) -> list[dict]:

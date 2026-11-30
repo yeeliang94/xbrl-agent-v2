@@ -42,8 +42,8 @@ template's checks on what is saved. report_coverage records how you accounted fo
 leave_comment asks a person to look at something you did not change. ask_scope asks the person about the \
 run's scope. add_up adds numbers exactly. {workbench} Work in whatever order suits the document. The page \
 tools, save_figures and clear_figures take a note: describe each step there in one plain sentence, what you \
-are doing and why, in your own words, because the person follows the run by it. Every word you write is \
-read by a person: notes, reasons, comments, questions and your summary. Field ids belong only in tool \
+are doing and why, because the person follows the run by it. Write it as a status line, without I or we: \
+"Reading note 8 to split other payables and accruals." Every word you write is read by a person: notes, reasons, comments, questions and your summary. Field ids belong only in tool \
 arguments; name a field so a person can find it, by its label, with its heading or column when the label \
 repeats.
 
@@ -138,6 +138,8 @@ it: profit in the column the report puts it in, each item of other comprehensive
 A component the report does not show stays blank; an entity with one component of equity fills one column.
 
 Honesty and checking
+- A printed total that disagrees with the template's own sum is still saved as printed, on the field it \
+totals: the difference is what the checks show the person. A comment alone never reaches the checks.
 - Never force a balance. Adding printed figures into one field is the job; a number found only by \
 subtraction is a plug and is never saved. If a breakdown does not agree, read the notes again for the \
 missing part. If the gap is in the report itself, leave it and say so.

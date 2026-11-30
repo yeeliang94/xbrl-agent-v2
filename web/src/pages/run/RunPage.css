@@ -5,15 +5,18 @@
   min-height: 0;
   display: grid;
   grid-template-columns: minmax(0, 1fr) var(--run-side-w);
-  gap: var(--space-4);
+  gap: var(--panel-gap);
 }
 .work, .side { display: flex; flex-direction: column; overflow: hidden; }
-.wh { flex: none; height: var(--work-head-h); display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-5); }
+.wh { flex: none; height: var(--header-h); display: flex; align-items: center; gap: var(--space-3); padding: 0 var(--space-5); }
 .wh > * { flex: none; }
 .wh .spacer, .bar .spacer, .page-header .spacer { flex: 1; }
 .wh h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) var(--space-5); }
+/* A table reaches into the panel's padding by its cell padding, so its text starts on the title's line. */
+.wb > table, .wb > * > .tbl { width: calc(100% + 2 * var(--space-3)); margin: 0 calc(-1 * var(--space-3)); }
 .work-failure { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) var(--space-5) 0; }
+.work-failure > .failure-box { align-self: stretch; }
 
 .visually-hidden { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
@@ -34,7 +37,7 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  border-bottom: var(--hairline) solid var(--edge);
+  border-bottom: var(--hairline) solid var(--line);
 }
 .grid th.n { text-align: right; }
 .grid tr.eh th { color: var(--ink); text-align: center; border-bottom-color: var(--line); }
@@ -44,11 +47,23 @@
 .grid td.v:not(.split), .grid th.n:not(.split) { border-left: var(--hairline) solid var(--line); }
 .grid td { height: var(--grid-row-h); padding: 0; border-bottom: var(--hairline) solid var(--line); }
 .grid th.lab { width: auto; }
-.grid tr.hd td { font-weight: var(--weight-medium); padding: var(--space-5) var(--space-3) var(--space-2); border-top: var(--hairline) solid var(--edge); }
+.grid tr.hd td { font-weight: var(--weight-semibold); padding: var(--space-5) var(--space-3) var(--space-2); border-top: var(--hairline) solid var(--edge); }
 .grid tr.hd.first td { padding-top: var(--space-3); border-top: 0; }
-.grid tr.tot td { font-weight: var(--weight-medium); }
-/* A rule above a total's figures only, the width of the figure; none where the total has no figure. */
-.grid tr.rule td.v .cell-btn > span:not(:empty) { display: inline-block; min-width: var(--grid-rule-w); padding-top: var(--space-1); border-top: var(--hairline) solid var(--ink); }
+.grid tr.tot td { font-weight: var(--weight-semibold); }
+/* A rule above a total's figures only, none where the total has no figure. It runs the full width of the
+   figure's column and is drawn on the grey row line itself, so it starts and ends on the grid's column lines.
+   It sits above the figure's button, so it stays visible when the figure is hovered or selected. */
+.grid tr.rule td.v:has(> .cell-btn > span:not(:empty))::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: calc(-1 * var(--hairline));
+  height: var(--hairline);
+  background: var(--ink);
+  z-index: 1;
+  pointer-events: none;
+}
 .grid tr.emp td { color: var(--faint); }
 /* Many figure columns (changes in equity): the line names stay pinned while the figures scroll sideways. */
 .grid.wide th.lab, .grid.wide td.lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
@@ -60,29 +75,26 @@
 .lab-in { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .lab-in .lab-name { min-width: 0; }
 .grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; }
-.grid .row-status .status { font-size: var(--text-sm); height: auto; }
-.grid .row-status .status:not(.failure) { color: var(--muted); }
-/* An unsure figure: a small dot in the cell's top right corner. */
-.grid td.v.un::after { content: ""; position: absolute; top: var(--space-2); right: var(--space-1); width: var(--dot-sm); height: var(--dot-sm); border-radius: var(--radius-round); background: var(--unsure); }
-.grid td.v { text-align: right; font-family: var(--font-mono); font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
+/* Corner marks, as in a spreadsheet: orange for a comment, grey for a figure the agent was unsure of. */
+.grid td.v.mk::after, .grid td.v.un::after, .grid td.lab.mk::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 0;
+  border-style: solid;
+  border-width: 0 var(--mark) var(--mark) 0;
+  border-color: transparent var(--accent) transparent transparent;
+}
+.grid td.v.un:not(.mk)::after { border-right-color: var(--faint); }
+.grid:not(.wide) td.lab.mk { position: relative; }
+.grid td.v { text-align: right; font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
 /* The selected figure's ring sits on its rounded button, the same shape as the hover box. */
-.grid td.v.sel .cell-btn { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); }
+.grid td.v.sel .cell-btn { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }
 /* A figure opened from a list pulses once so the eye finds it. */
 @media (prefers-reduced-motion: no-preference) {
   .grid.arrived td.v.sel .cell-btn { animation: arrive 1.2s var(--ease); }
 }
 @keyframes arrive { from { box-shadow: inset 0 0 0 var(--space-1) var(--accent); } }
-.grid td.v.mk::after { content: ""; position: absolute; top: var(--space-1); right: var(--mark-inset); width: var(--dot); height: var(--dot); border-radius: var(--radius-round); background: var(--accent); }
-.grid td.lab.mk .lab-name::after {
-  content: "";
-  display: inline-block;
-  width: var(--dot);
-  height: var(--dot);
-  border-radius: var(--radius-round);
-  background: var(--accent);
-  margin-left: var(--space-2);
-  vertical-align: middle;
-}
 .lab-btn, .cell-btn {
   display: block;
   width: 100%;
@@ -107,23 +119,9 @@
 .check-why { margin: var(--space-1) 0 0; color: var(--muted); }
 
 /* The side panel */
-.tabs { flex: none; height: var(--work-head-h); display: flex; align-items: center; gap: var(--space-5); padding: 0 var(--space-5); }
-.tabs button {
-  border: 0;
-  background: none;
-  padding: 0;
-  cursor: pointer;
-  color: var(--muted);
-  height: var(--work-head-h);
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  white-space: nowrap;
-  transition: color var(--fast);
-}
-.tabs button.on { color: var(--ink); box-shadow: inset 0 calc(-1 * var(--focus-ring)) 0 var(--ink); }
-.tabs button:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
-.sb { flex: 1; min-height: 0; overflow: auto; padding: var(--space-4) var(--space-5) var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
+/* The side panel's tabs are as high as the work panel's header, so the two headers share one line. */
+.tabs.side-tabs { height: var(--header-h); padding: 0 var(--space-5); }
+.sb { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
 .sb > * { flex: none; }
 .frow { display: grid; grid-template-columns: var(--field-label-w) 1fr; align-items: center; gap: var(--space-3); min-height: var(--control-h); }
 .frow > span:first-child { color: var(--muted); }
@@ -133,29 +131,18 @@
 .dh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); }
 .why { color: var(--muted); }
 .chips { display: flex; flex-wrap: wrap; gap: var(--space-2); }
-.chip {
-  border: 0;
-  background: none;
-  padding: var(--space-1) 0;
-  margin-right: var(--space-4);
-  font: inherit;
-  color: var(--muted);
-  cursor: pointer;
-  transition: color var(--fast);
-}
-.chip:hover { color: var(--ink); }
-.chip:focus-visible, .loc:focus-visible, .lk:focus-visible, .pgl:focus-visible, .ro:focus-visible, .nyi:focus-visible, .alike-line:focus-visible {
+.loc:focus-visible, .lk:focus-visible, .pgl:focus-visible, .ro:focus-visible, .nyi:focus-visible, .alike-line:focus-visible {
   outline: var(--focus-ring) solid var(--ink);
   outline-offset: var(--focus-ring);
 }
-.cm { background: var(--tint); border-radius: var(--radius); padding: var(--space-3) var(--space-3) var(--space-3) var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); animation: pop .3s var(--ease); }
-.cm .loc { font-weight: var(--weight-medium); }
-button.loc { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; font-weight: var(--weight-medium); }
+.cm { background: var(--tint); border-radius: var(--radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); animation: pop .3s var(--ease); }
+.cm .loc { font-weight: var(--weight-semibold); }
+button.loc { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; font-weight: var(--weight-semibold); }
 .cm s { color: var(--muted); }
 .lk { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: var(--underline-offset); font: inherit; }
 .lk:hover { color: var(--ink); }
 
-/* Needs you */
+/* For review */
 .nyi {
   background: none;
   border: 0;
@@ -181,18 +168,15 @@ button.nyi:hover { background: var(--tint); }
 /* Activity: every agent in one list, then the picked agent's steps (prototypes/run-screen-prototype.html). */
 .activity { display: flex; flex-direction: column; gap: var(--space-4); }
 .roster { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--space-3)); }
-.ro { display: grid; grid-template-columns: var(--space-4) minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: background var(--fast); }
+.ro { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: var(--space-2); align-items: center; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; text-align: left; font: inherit; color: var(--ink); cursor: pointer; transition: background var(--fast); }
 .ro:hover { background: var(--tint); }
 .ro.on { background: var(--bg); }
-.ro .mk { display: flex; align-items: center; justify-content: center; }
-.ro .nm { font-weight: var(--weight-medium); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ro .nm { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
+.ro .nm > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ro .ct { color: var(--muted); }
-.ro .sm { grid-column: 2 / 4; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); overflow-wrap: anywhere; }
-.am { display: block; width: var(--dot); height: var(--dot); border-radius: var(--radius-round); background: var(--ink); }
-.am.attention { background: var(--accent); }
-.am.waiting { background: none; box-shadow: inset 0 0 0 var(--dot-ring) var(--faint); }
+.ro .sm { grid-column: 1 / 3; color: var(--muted); overflow-wrap: anywhere; }
 .steps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); }
-.steps h3 { font-weight: var(--weight-medium); }
+.steps h3 { font-weight: var(--weight-semibold); }
 .steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); }
 .steps .st.cur { color: var(--ink); }
 .steps .t { color: var(--faint); }
@@ -212,7 +196,7 @@ button.nyi:hover { background: var(--tint); }
 .costs { display: flex; flex-direction: column; gap: var(--space-2); }
 .costs .tbl th, .costs .tbl td { height: var(--grid-head-h); padding-left: 0; }
 .costs .tbl th:last-child, .costs .tbl td:last-child { padding-right: 0; }
-.costs .cost-whole, .costs .cost-total { font-weight: var(--weight-medium); }
+.costs .cost-whole, .costs .cost-total { font-weight: var(--weight-semibold); }
 .costs .cost-total { display: inline-block; border-top: var(--hairline) solid var(--ink); padding-top: var(--space-1); }
 /* The lines a redo keeps, in its dialog. */
 .redo-kept .tbl td { height: var(--grid-row-h); padding-left: 0; }
@@ -224,7 +208,7 @@ button.nyi:hover { background: var(--tint); }
 /* Four scores do not fit side by side in the middle column, so they sit two by two. */
 .stats.two { grid-template-columns: repeat(2, 1fr); }
 .stat { background: var(--tint); border-radius: var(--radius); padding: var(--space-4); }
-.stat b { display: block; font-weight: var(--weight-medium); font-size: var(--text-xl); line-height: var(--leading-xl); font-family: var(--font-mono); }
+.stat b { display: block; font-weight: var(--weight-semibold); font-size: var(--text-xl); line-height: var(--leading-xl); }
 .stat span { color: var(--muted); }
 .page-in { width: var(--note-page-w); }
 /* The mTool fill dialogs (step 8e). */
@@ -244,13 +228,15 @@ button.nyi:hover { background: var(--tint); }
 .ftbl tr.sel td { background: var(--accent-soft); }
 /* Check placements (step 12): the evidence under each place */
 .place { padding: var(--space-3) 0; }
-.place .meta { font-size: var(--text-sm); margin-top: var(--space-1); }
+.place .meta { margin-top: var(--space-1); }
 /* The run's state beside its name; the name gives way first, so the actions always fit. */
 .page-header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-header > *:not(h1):not(.spacer):not(.error) { flex: none; }
 .page-header > .error { min-width: 0; }
 .run-state { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
+/* On the grey page the grey label turns white so it reads as a label, not loose text. */
+.page-header .status:not(.attention):not(.failure) { background: var(--panel); }
 /* A statement's own toolbar: the dropdown takes its content's width. */
-.wh select.in { width: auto; }
+.wh .sel { width: auto; }
 /* The figures agent is on this statement now: one quiet line above its grid. */
 .grid-note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); border-radius: var(--radius); background: var(--tint); }

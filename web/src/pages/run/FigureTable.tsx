@@ -13,7 +13,7 @@ export interface FigureTableProps {
   ruled?: (row: StatementRow) => boolean;
   isOn: (row: StatementRow, column: StatementColumn) => boolean;
   cellMarked: (row: StatementRow, column: StatementColumn) => boolean;
-  /** A figure the agent was unsure of: a small dot in its corner, no word. */
+  /** A figure the agent was unsure of: a grey mark in its corner, no word. */
   cellUnsure?: (row: StatementRow, column: StatementColumn) => boolean;
   lineMarked?: (row: StatementRow) => boolean;
   lineSelected?: (row: StatementRow) => boolean;
@@ -59,6 +59,12 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
 const WIDE = 4;
 
 const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
+
+/** A figure as the grid shows it. A missing figure shows as a dash, never zero; a nil figure shows as 0
+ * (docs/design.md, "Figures"; owner, 30 November 2026). */
+export function figureText(value: number | null | undefined): string {
+  return formatAmount(value) || "-";
+}
 
 /** The columns under one heading per entity, when the figures are the Group's and the Company's by year:
  * [{ entity: "Group", span: 2 }, …]. Null for any other set of columns. */
@@ -152,7 +158,7 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
                 return (
                   <td key={column.key} className={cls}>
                     <button type="button" className="cell-btn" aria-label={`${label}, ${column.label}`} title={unsure ? "Unsure" : undefined} aria-pressed={on} onClick={() => onCell(row, column)}>
-                      <span>{formatAmount(row.cells[column.key]?.value)}</span>
+                      <span>{figureText(row.cells[column.key]?.value)}</span>
                     </button>
                   </td>
                 );

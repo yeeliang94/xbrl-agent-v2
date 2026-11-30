@@ -26,16 +26,20 @@ export function elapsed(from: string | null, to: string | number): string {
   return `${pad(Math.floor(seconds / 60))}:${pad(seconds % 60)}`;
 }
 
+/** A page the Reader could not read. Its event carries no flag of its own, so its fixed wording
+ * ("Page 3 could not be read: ...", app/reading/job.py) is what sets it apart. */
+const pageFailed = (event: RunEvent) => event.kind === "page" && / could not be read/.test(event.message);
+
 function ReadingPanel({ read, events }: { read: ReadProgress; events: RunEvent[] }) {
   const { total, waiting } = read.pages;
   const done = total - waiting;
   const stopped = read.status === "stopped";
   // Stop takes effect once the pages being read are finished: no page is cut off half read.
   const stopping = !stopped && Boolean(read.stop_requested);
-  const page = Math.min(done + 1, total);
+  // Pages are read several at a time and finish in any order, so the count is of pages done, not a page number.
   const label = stopping
-    ? waiting > 0 ? `Stopping after page ${page}` : "Stopping"
-    : total === 0 ? "Waiting to read" : waiting > 0 ? `Reading page ${page} of ${total}` : "Mapping the document";
+    ? waiting > 0 ? "Stopping after the pages under way" : "Stopping"
+    : total === 0 ? "Waiting to read" : waiting > 0 ? `${done} of ${total} pages read` : "Mapping the document";
   const shown = activityLines(events).slice(-FEED_LINES);
   return (
     <Panel className="sec">
@@ -48,8 +52,7 @@ function ReadingPanel({ read, events }: { read: ReadProgress; events: RunEvent[]
       </div>
       <div className="feed">
         {shown.map((event, index) => (
-          <div key={event.id} className={index === shown.length - 1 && !stopped ? "fl act" : "fl"}>
-            <span className="dot" aria-hidden="true" />
+          <div key={event.id} className={["fl", index === shown.length - 1 && !stopped ? "act" : "", pageFailed(event) ? "error" : ""].filter(Boolean).join(" ")}>
             <span>{event.message}</span>
             <span className="mono">{elapsed(read.started_at, event.created_at)}</span>
           </div>
@@ -161,13 +164,13 @@ export function SetupPage({ runId }: { runId: number }) {
 
   if (loaded && document) return <SetupForm runId={runId} document={document} setup={loaded.setup} map={loaded.map} onRead={readAgain} />;
 
-  // While the document is read the header offers Stop; once stopped, Try again reads on from the pages kept.
+  // The header offers only what can be done now: Stop while the document is read, Try again once
+  // stopped. A failed reading offers Try again in its panel, beside the reason.
   const settled = read?.status === "failed" || read?.status === "stopped";
   let action = null;
   if (read?.status === "stopped") {
     action = (
-      // Not primary: Start run stays the header's one primary button, as on a failed reading.
-      <Button disabled={retrying} onClick={retry}>
+      <Button variant="primary" disabled={retrying} onClick={retry}>
         Try again
       </Button>
     );
@@ -177,7 +180,7 @@ export function SetupPage({ runId }: { runId: number }) {
 
   return (
     <>
-      <SetupHeader action={action ?? undefined} />
+      <SetupHeader action={action} />
       <div className="narrow">
         {error && <Failure label="Not loaded">{error}</Failure>}
         {pollError && <Failure label="Not updated">{pollError}</Failure>}

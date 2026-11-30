@@ -16,36 +16,31 @@ body {
 h1, h2, h3, p { margin: 0; }
 
 h1 {
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
-  letter-spacing: var(--tracking-xl);
 }
 
 h2 {
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   font-size: var(--text-lg);
   line-height: var(--leading-lg);
-  letter-spacing: var(--tracking-lg);
 }
 
 h3 {
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
   font-size: var(--text);
   line-height: var(--leading);
 }
 
 button, input, select, textarea { font: inherit; color: inherit; }
 
-.mono {
-  font-family: var(--font-mono);
-  font-size: var(--text);
-  font-variant-numeric: tabular-nums;
-}
+/* Figures: the same font, with digits of equal width so columns line up. */
+.mono { font-variant-numeric: tabular-nums; }
 
 .meta { color: var(--muted); }
 
-.error { color: var(--accent-text); }
+.error { color: var(--err); }
 
 /* Page header and the narrow column used by forms and settings */
 .page-header {
@@ -63,7 +58,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
   max-width: var(--narrow-w);
   display: flex;
   flex-direction: column;
-  gap: var(--space-4);
+  gap: var(--space-5);
   overflow: auto;
   padding-bottom: var(--space-7);
 }
@@ -80,7 +75,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .line > span:first-child { flex: 1; }
 
-.line .ctl { width: var(--control-ctl-w); flex: none; }
+.line .ctl { width: var(--control-ctl-w); flex: none; overflow-wrap: anywhere; }
 
 /* A label above its control, as on the login form */
 .field {

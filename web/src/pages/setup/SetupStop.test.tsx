@@ -33,14 +33,14 @@ function routes(read: ReadProgress, extra: Record<string, Reply | (() => Reply)>
 const posts = (fetch: ReturnType<typeof mockFetch>, path: string) => fetch.mock.calls.filter(([url, init]) => init?.method === "POST" && String(url) === path).length;
 
 describe("Stopping the reading", () => {
-  it("offers Stop while the document is read, then says it is stopping after the page under way", async () => {
+  it("offers only Stop while the document is read, then says it is stopping after the pages under way", async () => {
     const fetch = mockFetch(routes(progress(), { "POST /api/runs/5/read/stop": { status: 202, body: { read: progress({ stop_requested: true }) } } }));
     render(<SetupPage runId={5} />);
-    expect(await screen.findByText("Reading page 14 of 62")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(await screen.findByText("13 of 62 pages read")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Replace" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Stop" }));
-    expect(await screen.findByText("Stopping after page 14")).toBeInTheDocument();
+    expect(await screen.findByText("Stopping after the pages under way")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Stopping" })).toBeDisabled();
     expect(posts(fetch, "/api/runs/5/read/stop")).toBe(1);
   });

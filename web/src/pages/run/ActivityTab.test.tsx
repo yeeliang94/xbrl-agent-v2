@@ -67,7 +67,7 @@ describe("ActivityTab", () => {
     expect(agents()).toHaveLength(2);
     expect(agents()[0]).toHaveTextContent("Stopped");
     expect(agents()[1]).toHaveTextContent("I'm checking the payables.");
-    expect(agents()[1].querySelector(".am")).toBeNull();   // a spinner, not a dot
+    expect(agents()[1].querySelector(".spin")).not.toBeNull();
   });
 
   it("opens a page from a run of pages", () => {
@@ -79,10 +79,20 @@ describe("ActivityTab", () => {
     expect(onPage).toHaveBeenCalledWith(19);
   });
 
+  it("shows the time of an agent that finished with points to check, and keeps Review required for one that asked", () => {
+    const done = [event(1, "Working on the statements.", { kind: "statement", agent: "Figures" }), event(2, "Filled, with 4 points left open.", { kind: "finished", agent: "Figures" })];
+    const { rerender } = render(<ActivityTab events={done} busy={false} onPage={() => {}} />);
+    expect(agents()[0]).toHaveTextContent("Done, 4 points to check");
+    expect(screen.queryByText("Review required")).toBeNull();
+    const asked = [event(3, "Working on the statements.", { kind: "statement", agent: "Figures" }), event(4, "Which layout?", { kind: "asked", agent: "Figures" })];
+    rerender(<ActivityTab events={asked} busy waiting onPage={() => {}} />);
+    expect(screen.getByText("Review required").closest("[data-kind]")).toHaveAttribute("data-kind", "attention");
+  });
+
   it("counts the pages read instead of listing each one", () => {
     const pages = [2, 1, 3].map((p, i) => event(i + 1, `Read page ${p} of 41.`, { kind: "page", source: "reading" }));
     render(<ActivityTab events={[...pages, event(9, "Page 4 could not be read: timeout", { kind: "page", source: "reading" })]} busy stages={[stage("read", "working")]} onPage={() => {}} />);
-    expect(agents()[0]).toHaveTextContent("Reading the PDF");
+    expect(agents()[0]).toHaveTextContent("Reading the document");
     expect(agents()[0]).toHaveTextContent("Read 3 of 41 pages");
     expect(screen.queryByText(/Read page 2 of 41/)).toBeNull();
     expect(screen.getByText(/Page 4 could not be read/)).toBeInTheDocument();
@@ -92,7 +102,7 @@ describe("ActivityTab", () => {
     const events = [event(1, "The reports agent is queued.", { source: "reports" })];
     render(<ActivityTab events={events} busy stages={[stage("reports", "waiting")]} onPage={() => {}} />);
     expect(agents()[0]).toHaveTextContent("Reports");
-    expect(agents()[0].querySelector(".am.waiting")).not.toBeNull();
+    expect(within(agents()[0]).getByText("Queued")).toHaveAttribute("data-kind", "neutral");
   });
 
   it("shows a stage that starts again after a question as a fresh entry, with the stopped one saying why", () => {

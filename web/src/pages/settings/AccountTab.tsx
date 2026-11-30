@@ -12,6 +12,8 @@ export function AccountTab({ user }: { user: User }) {
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
   const [error, setError] = useState("");
+  /** Which fields the error is about: the two new ones when they differ, else all three. */
+  const [badFields, setBadFields] = useState<"new" | "all">("all");
   const [changed, setChanged] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -19,11 +21,13 @@ export function AccountTab({ user }: { user: User }) {
     event.preventDefault();
     setChanged(false);
     if (next !== repeat) {
+      setBadFields("new");
       setError("The two new passwords do not match.");
       return;
     }
     setBusy(true);
     setError("");
+    setBadFields("all");
     try {
       await api.changePassword(current, next);
       setCurrent("");
@@ -37,32 +41,37 @@ export function AccountTab({ user }: { user: User }) {
     }
   }
 
+  const mark = (field: "current" | "new") =>
+    error && (badFields === "all" || field === "new") ? { "aria-invalid": true, "aria-describedby": "account-password-error" } : {};
+
   return (
     <>
       <Panel title={user.name || user.email}>
-        <div className="kv">
+        <div className="line">
           <span>Email</span>
-          <span>{user.email}</span>
+          <span className="ctl">{user.email}</span>
+        </div>
+        <div className="line">
           <span>Role</span>
-          <span>{roleName(roleOf(user))}</span>
+          <span className="ctl">{roleName(roleOf(user))}</span>
         </div>
       </Panel>
       <Panel title="Password">
         <form className="form" onSubmit={submit}>
-          <label className="field">
+          <label className="line">
             <span>Current password</span>
-            <TextInput type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
+            <TextInput className="ctl" type="password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} {...mark("current")} />
           </label>
-          <label className="field">
+          <label className="line">
             <span>New password</span>
-            <TextInput type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} />
+            <TextInput className="ctl" type="password" autoComplete="new-password" value={next} onChange={(e) => setNext(e.target.value)} {...mark("new")} />
           </label>
-          <label className="field">
+          <label className="line">
             <span>New password again</span>
-            <TextInput type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+            <TextInput className="ctl" type="password" autoComplete="new-password" value={repeat} onChange={(e) => setRepeat(e.target.value)} {...mark("new")} />
           </label>
           {error && (
-            <p className="error" role="alert">
+            <p className="error" role="alert" id="account-password-error">
               {error}
             </p>
           )}

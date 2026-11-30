@@ -6,12 +6,13 @@ import { Status, type StatusKind } from "../../components/Status";
 import { TextArea } from "../../components/TextArea";
 import { statementName, type Layouts } from "../setup/setupModel";
 import { ProposalCard } from "./ProposalCard";
+import { AgentComments } from "./FigureDetail";
 import { formatAmount, isLive, placeName } from "./runModel";
 
 const OUTCOME: Record<Outcome, { kind: StatusKind; word: string }> = {
   changed: { kind: "finished", word: "Changed" },
   not_changed: { kind: "neutral", word: "Not changed" },
-  question: { kind: "attention", word: "Question" },
+  question: { kind: "neutral", word: "Question" },
 };
 
 const SCOPE_WORDS = { figure: "", run: "Applies to the run", company: "Applies to the company" };
@@ -28,6 +29,10 @@ export function commentPlace(c: Comment, layouts: Layouts = {}): string {
 /** The person's comments still in play, in the order they were written. */
 export const liveComments = (comments: Comment[]) => comments.filter((c) => c.author_kind === "person" && isLive(c));
 
+/** The agents' open comments on the notes as a whole: no note or figure shows them, so the Comments tab does. */
+export const notesAgentComments = (comments: Comment[]) =>
+  comments.filter((c) => c.author_kind === "agent" && c.status === "open" && c.target.statement === "NOTES" && !c.target.note_id && !c.target.report_id);
+
 export interface CommentsTabProps {
   runId: number;
   comments: Comment[];
@@ -38,6 +43,8 @@ export interface CommentsTabProps {
   onChanged: () => Promise<void>;
   /** Each statement's layout, so a comment on a retained earnings statement names it as one. */
   layouts?: Layouts;
+  /** An agent comment on the notes opened from For review: listed first, so it is in view. */
+  first?: number | null;
 }
 
 /** The latest round: the agent's sentence, then the server's own count of what changed. */
@@ -205,10 +212,11 @@ function CommentCard({ comment, report, working, onKept, ...props }: { comment: 
   );
 }
 
-export function CommentsTab({ runId, comments, rounds, report, working, onOpen, onChanged, layouts }: CommentsTabProps) {
+export function CommentsTab({ runId, comments, rounds, report, working, onOpen, onChanged, layouts, first }: CommentsTabProps) {
   const last = rounds[rounds.length - 1];
   const ended = last && !working && (last.status === "done" || last.status === "failed" || last.status === "stopped");
   const list = liveComments(comments);
+  const fromAgents = [...notesAgentComments(comments)].sort((a, b) => Number(b.id === first) - Number(a.id === first));
   // Undone comments whose guidance line stays, from the undo response, by comment.
   const [kept, setKept] = useState<Record<number, GuidanceLineKept>>({});
   const onKept = (lines: GuidanceLineKept[]) => setKept((old) => ({ ...old, ...Object.fromEntries(lines.map((k) => [k.comment_id, k])) }));
@@ -219,7 +227,8 @@ export function CommentsTab({ runId, comments, rounds, report, working, onOpen, 
       {proposals.map((c) => (
         <ProposalCard key={`proposal-${c.id}`} runId={runId} comment={c} kept={kept[c.id]} onChanged={onChanged} />
       ))}
-      {list.length === 0 && !ended && <div className="empty">No comments</div>}
+      <AgentComments runId={runId} comments={fromAgents} onChanged={onChanged} label="The notes" />
+      {list.length === 0 && fromAgents.length === 0 && !ended && <div className="empty">No comments</div>}
       {list.map((c) => (
         <CommentCard key={c.id} comment={c} report={report} working={working} onKept={onKept} runId={runId} onOpen={onOpen} onChanged={onChanged} layouts={layouts} />
       ))}

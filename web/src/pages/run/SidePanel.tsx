@@ -1,10 +1,10 @@
 import type { ReactNode } from "react";
-import { Count } from "../../components/Count";
+import { Tabs } from "../../components/Tabs";
 
 export type Tab = "needs" | "source" | "comments" | "activity";
 
 const TABS: { tab: Tab; label: string }[] = [
-  { tab: "needs", label: "Needs you" },
+  { tab: "needs", label: "For review" },
   { tab: "source", label: "Source" },
   { tab: "comments", label: "Comments" },
   { tab: "activity", label: "Activity" },
@@ -14,23 +14,14 @@ const TABS: { tab: Tab; label: string }[] = [
 export function SidePanel({ tab, counts, onTab, children }: { tab: Tab; counts: Partial<Record<Tab, number>>; onTab: (tab: Tab) => void; children: ReactNode }) {
   return (
     <aside className="panel side">
-      <div className="tabs" role="tablist" aria-label="Side panel">
-        {TABS.map((t) => (
-          <button
-            key={t.tab}
-            type="button"
-            role="tab"
-            id={`tab-${t.tab}`}
-            aria-selected={tab === t.tab}
-            aria-controls="side-body"
-            className={tab === t.tab ? "on" : undefined}
-            onClick={() => onTab(t.tab)}
-          >
-            {t.label}
-            <Count value={counts[t.tab] ?? 0} />
-          </button>
-        ))}
-      </div>
+      <Tabs
+        className="side-tabs"
+        label="Side panel"
+        panelId="side-body"
+        options={TABS.map((t) => ({ value: t.tab, label: t.label, count: counts[t.tab] ?? 0 }))}
+        value={tab}
+        onChange={onTab}
+      />
       <div className="sb" id="side-body" role="tabpanel" aria-labelledby={`tab-${tab}`}>
         {children}
       </div>

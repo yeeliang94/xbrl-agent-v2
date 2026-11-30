@@ -9,18 +9,13 @@ receipt had to echo the exact label and warned on a filled statement, run of
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 from typing import Literal
 
 from pydantic import BaseModel, Field
 
 from app.reading.content import table_rows
-
-_AMOUNT = re.compile(r"^\(?\s*-?\s*(rm\s*)?[\d,]+(\.\d+)?\s*\)?$", re.I)
-_DASH = {"-", "–", "—", "nil"}
-_YEAR = re.compile(r"^(19\d\d|20\d\d|2100)$")   # a column heading such as 2021, not an amount
+from app.reading.printed import is_amount as _is_amount, normalise, same_line  # noqa: F401  (shared matching)
 
 
 class CoverageLine(BaseModel):
@@ -28,8 +23,8 @@ class CoverageLine(BaseModel):
     page: int = Field(description="The PDF page it is printed on.")
     action: Literal["written", "skipped"]
     fields: list[str] = Field(default_factory=list, description="For a written line: the field ids it went into.")
-    reason: str = Field(default="", description="For a skipped line: why, for example the template works out "
-                                                "this total, or it is a heading with no amount.")
+    reason: str = Field(default="", description="For a skipped line: why, for example it is a heading with no "
+                                                "amount, or it belongs to another statement on the same page.")
 
 
 @dataclass(frozen=True)
@@ -37,11 +32,6 @@ class Printed:
     label: str
     page: int
     order: int
-
-
-def _is_amount(text: str) -> bool:
-    t = text.strip()
-    return bool(t) and not _YEAR.match(t) and (t.lower() in _DASH or bool(_AMOUNT.match(t)))
 
 
 def printed_lines(contents: dict[int, dict], pages: list[int]) -> list[Printed]:
@@ -59,21 +49,6 @@ def printed_lines(contents: dict[int, dict], pages: list[int]) -> list[Printed]:
                 if amounts:
                     out.append(Printed(" ".join(row[0].split()), page, len(out)))
     return out
-
-
-def normalise(label: str) -> str:
-    text = re.sub(r"\(?\bnote\s*\d+[a-z]?\)?", " ", label.lower())
-    text = re.sub(r"^[\s(]*([ivx]+|[a-z]|\d+)[).]\s+", "", text)
-    return " ".join(re.sub(r"[^a-z0-9]+", " ", text).split())
-
-
-def same_line(a: str, b: str) -> bool:
-    x, y = normalise(a), normalise(b)
-    if not x or not y:
-        return False
-    if x == y or (min(len(x), len(y)) >= 6 and (x in y or y in x)):
-        return True
-    return SequenceMatcher(None, x, y).ratio() >= 0.8
 
 
 def unaccounted(printed: list[Printed], report: list[CoverageLine]) -> list[Printed]:
