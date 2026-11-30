@@ -116,6 +116,20 @@ def test_a_picture_in_a_word_list_item_is_drawn_in_the_reading_copy():
     assert pymupdf.open(stream=copy.pdf, filetype="pdf")[0].get_images()
 
 
+def test_a_picture_in_a_word_heading_is_drawn_in_the_reading_copy():
+    """Codex review, 30 November 2026: a heading kept its words but dropped its picture."""
+    document = samples.docx.Document()
+    document.add_paragraph("Notes to the financial statements")
+    heading = document.add_heading("Statement of financial position", level=1)
+    heading.add_run().add_picture(io.BytesIO(samples._picture()))
+    out = io.BytesIO()
+    document.save(out)
+
+    copy = word_copy("heading.docx", out.getvalue())
+
+    assert pymupdf.open(stream=copy.pdf, filetype="pdf")[0].get_images()
+
+
 def test_a_word_file_of_pictures_alone_is_read_from_its_pages():
     document = samples.docx.Document()
     document.add_paragraph().add_run().add_picture(io.BytesIO(samples._picture()))

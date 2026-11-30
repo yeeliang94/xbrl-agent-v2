@@ -79,6 +79,7 @@ class _Builder:
             if text:
                 key = self._id(rc.Line(rc.HEADING, [text]))
                 self.out.append(f'<{name} id="{key}">{escape(text)}</{name}>')
+            self.out.append(self._pictures(tag))
         elif name == "p":
             text = _text(tag)
             if text:
