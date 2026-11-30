@@ -13,6 +13,8 @@ export interface FigureTableProps {
   ruled?: (row: StatementRow) => boolean;
   isOn: (row: StatementRow, column: StatementColumn) => boolean;
   cellMarked: (row: StatementRow, column: StatementColumn) => boolean;
+  /** A figure the agent was unsure of: a grey mark in its corner, no word. */
+  cellUnsure?: (row: StatementRow, column: StatementColumn) => boolean;
   lineMarked?: (row: StatementRow) => boolean;
   lineSelected?: (row: StatementRow) => boolean;
   status: (row: StatementRow) => { kind: StatusKind; word: string } | null;
@@ -56,9 +58,32 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
 /** Above this many figure columns the table scrolls sideways and the line names stay pinned on the left. */
 const WIDE = 4;
 
-/** The figures grid: headings as text, totals in medium weight, figures in the mono font. No row lines:
- * space separates the rows. The figure columns share the panel's width, so they reach its right edge. */
-export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMarked, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
+const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
+
+/** A figure as the grid shows it. A missing figure shows as a dash, never zero; a nil figure shows as 0
+ * (docs/design.md, "Figures"; owner, 30 November 2026). */
+export function figureText(value: number | null | undefined): string {
+  return formatAmount(value) || "-";
+}
+
+/** The columns under one heading per entity, when the figures are the Group's and the Company's by year:
+ * [{ entity: "Group", span: 2 }, …]. Null for any other set of columns. */
+export function entityHeads(columns: StatementColumn[]): { entity: string; span: number }[] | null {
+  if (columns.some((c) => !c.entity_scope || !c.period || c.matrix_col)) return null;
+  const heads: { entity: string; span: number }[] = [];
+  for (const c of columns) {
+    const last = heads[heads.length - 1];
+    if (last && last.entity === c.entity_scope) last.span += 1;
+    else heads.push({ entity: c.entity_scope!, span: 1 });
+  }
+  return heads.length > 1 ? heads : null;
+}
+
+/** The figures grid (prototypes/run-screen-prototype.html): a line across the table above each section,
+ * thin lines between rows and between figure columns, a darker one where the Group's columns meet the
+ * Company's, and totals in medium weight. The figure columns share the panel's width, so they reach its
+ * right edge. */
+export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMarked, cellUnsure, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
   const wide = columns.length > WIDE;
   const span = columns.length + 1;
   // Few columns: each takes a share of the panel, so the figures widen with it and end at its right edge;
@@ -66,14 +91,27 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
   const number = wide ? "var(--grid-num-narrow-w)" : `${Math.round(36 / columns.length)}%`;
   const each = wide ? "var(--grid-num-narrow-w)" : "var(--grid-num-w)";
   const floor = `calc(var(--grid-label-min-w) + ${columns.length} * ${each})`;
+  const heads = entityHeads(columns);
+  // The first column of each entity gets the darker line on its left.
+  const starts = new Set(heads ? columns.filter((c, i) => i === 0 || columns[i - 1].entity_scope !== c.entity_scope).map((c) => c.key) : columns.slice(0, 1).map((c) => c.key));
   return (
     <table className={["grid", wide ? "wide" : "", arrived ? "arrived" : ""].filter(Boolean).join(" ")} style={{ minWidth: floor }}>
       <thead>
-        <tr>
+        {heads && (
+          <tr className="eh">
+            <td className="lab" />
+            {heads.map((h) => (
+              <th key={h.entity} scope="colgroup" colSpan={h.span} className="split">
+                {h.entity}
+              </th>
+            ))}
+          </tr>
+        )}
+        <tr className={heads ? "ph" : undefined}>
           <th scope="col" className="lab">{first}</th>
           {columns.map((c) => (
-            <th key={c.key} scope="col" className="n" style={{ width: number }}>
-              {c.label}
+            <th key={c.key} scope="col" className={starts.has(c.key) ? "n split" : "n"} style={{ width: number }} aria-label={c.label}>
+              {heads ? PERIODS[c.period!] : c.label}
             </th>
           ))}
         </tr>
@@ -91,9 +129,9 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
           const label = labels(row);
           const shown = status(row);
           const classes = [row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""];
-          // A row's status sits after its name, so the figures keep the panel's full width.
+          // A row's status sits at the right end of the name's cell, level with the name.
           const text = (
-            <div>
+            <div className="lab-in">
               <span className="lab-name">{label}</span>
               {shown && (
                 <span className="row-status">
@@ -115,11 +153,12 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
               </td>
               {columns.map((column) => {
                 const on = isOn(row, column);
-                const cls = ["v", on ? "sel" : "", cellMarked(row, column) ? "mk" : ""].filter(Boolean).join(" ");
+                const unsure = !cellMarked(row, column) && cellUnsure?.(row, column) && row.cells[column.key]?.value != null;
+                const cls = ["v", starts.has(column.key) ? "split" : "", on ? "sel" : "", cellMarked(row, column) ? "mk" : "", unsure ? "un" : ""].filter(Boolean).join(" ");
                 return (
                   <td key={column.key} className={cls}>
-                    <button type="button" className="cell-btn" aria-label={`${label}, ${column.label}`} aria-pressed={on} onClick={() => onCell(row, column)}>
-                      <span>{formatAmount(row.cells[column.key]?.value)}</span>
+                    <button type="button" className="cell-btn" aria-label={`${label}, ${column.label}`} title={unsure ? "Unsure" : undefined} aria-pressed={on} onClick={() => onCell(row, column)}>
+                      <span>{figureText(row.cells[column.key]?.value)}</span>
                     </button>
                   </td>
                 );

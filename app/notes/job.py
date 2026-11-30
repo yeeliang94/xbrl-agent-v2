@@ -55,6 +55,7 @@ from app.runs.events import add_event
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
+from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -217,7 +218,7 @@ class _Sessions:
         title = SESSION_TEXT[session][0]
         label = label or title
         _event(self.run_id, self.job_id, "session", f"Working on {title.lower()}"
-               + (f" ({len(group)} note(s))." if group else "."),
+               + (f", {len(group)} note{'' if len(group) == 1 else 's'}." if group else "."),
                {"session": name, "agent": label, "notes": list(group)})
         logger.info("Run %s: the notes agent starts its %s session with %s.", self.run_id, name, self.model_id)
         try:
@@ -249,7 +250,7 @@ class _Sessions:
             open_points = len((deps.finish or {}).get("unresolved") or [])
             finished = outcome.status == loop.COMPLETED
             _event(self.run_id, self.job_id, "finished" if finished else "notice",
-                   (f"{title}: done" + (f", with {open_points} point(s) left open." if open_points else "."))
+                   (f"{title}: done" + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
                    if finished else f"{title}: partly done. {outcome.message}",
                    {"session": name, "agent": label, "status": outcome.status, "steps": outcome.steps,
                     "seconds": round(seconds),
@@ -345,8 +346,9 @@ async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = N
     if deps.notes_list and not found.placed and not found.reported:
         raise _fail(run_id, job_id, "No note was placed or reported.")
     _stage(run_id, "done")
-    _event(run_id, job_id, "done", f"The notes are placed: {found.placed} of {len(deps.notes_list)} listed note(s) "
-                                   f"placed, {found.reported} report(s), {len(found.open)} point(s) open.",
+    _event(run_id, job_id, "done", f"The notes are placed: {found.placed} of "
+                                   f"{counted(len(deps.notes_list), 'listed note')} placed, "
+                                   f"{counted(found.reported, 'report')}, {counted(len(found.open), 'point')} open.",
            {**record["coverage"], "open": len(found.open), **record["usage"]})
     logger.info("Run %s: the notes stage is done: %s placed, %s reports, %s open.", run_id, found.placed,
                 found.reported, len(found.open))

@@ -35,13 +35,14 @@ from __future__ import annotations
 import json
 import logging
 import time
-from typing import Any, Optional
+from typing import Any, Optional, Sequence
 
 from app import db
 from app.agents import loop
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
 from app.extraction import agent
+from app.figures import redo as figures_redo
 from app.jobs import queue
 from app.jobs.queue import Job
 from app.jobs.worker import handler
@@ -53,6 +54,7 @@ from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
 from app.extraction import progress
 from app.scope.fields import ORDER
+from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -109,6 +111,11 @@ def _waiting(run_id: int) -> bool:
     return True
 
 
+def agent_name(entity: str, entities: Sequence[str]) -> str:
+    """The figures agent's name on its Activity rows: one per entity on a Group run, "Figures, Group"."""
+    return "Figures" + (f", {entity}" if len(entities) > 1 else "")
+
+
 def _event(run_id: int, job_id: Optional[int], kind: str, message: str, data: Optional[dict] = None,
            pages=None) -> None:
     try:
@@ -126,11 +133,12 @@ def targets(conn, run_id: int) -> list[str]:
 NOTHING = "Nothing is extracted: no statement is part of this run."
 
 
-def start(conn, run_id: int) -> Optional[int]:
+def start(conn, run_id: int, only: Optional[tuple[str, ...]] = None) -> Optional[int]:
     """Queue extraction in the caller's transaction. Returns the job id, or
-    None when the setup includes no statement."""
+    None when the setup includes no statement. `only` names the statements to
+    work on (a redo of one statement); the others are left as they are."""
     family = run_family(conn, run_id)
-    wanted = targets(conn, run_id)
+    wanted = [s for s in targets(conn, run_id) if only is None or s in only]
     stamp = db.now()
 
     def note(kind: str, message: str) -> None:
@@ -212,17 +220,25 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
     logger.info("Run %s: the figures agent starts on %s, %s columns, with %s.", run_id, "+".join(statements), entity,
                 model_id)
     with db.connect(immediate=True) as conn:
+        # Every statement this agent run fills, joined by "+": one agent works on all of them at once.
         conn.execute("UPDATE stages SET working_on = ? WHERE run_id = ? AND name = ?",
-                     (statements[0], run_id, STAGE))
+                     ("+".join(statements), run_id, STAGE))
         pages = sorted({p for r in conn.execute(
             f"SELECT pages_json FROM run_statements WHERE run_id = ? AND statement IN "
             f"({', '.join('?' * len(statements))})", (run_id, *statements)) for p in json.loads(r["pages_json"])})
         filled = progress.finished_for(conn, run_id, entity)
-    data = {"statement": statements[0], "statements": list(statements), "entity": entity}
+        redo = progress.open_redo(conn, run_id, entities)
+        redo = redo if redo and redo["statement"] in statements else None
+        kept = figures_redo.held(conn, run_id, redo)
+    name = agent_name(entity, entities)
+    data = {"statement": statements[0], "statements": list(statements), "entity": entity, "agent": name}
     _event(run_id, job_id, "statement", f"Working on the {named}.", data, pages)
+    label = named[:1].upper() + named[1:] + (", redone" if redo else "")   # this agent run in the run's cost
     try:
         outcome, deps, bench = await agent.run_figures(run_id, statements, model_id, job_id=job_id, model=model,
                                                        entity=entity, filled=filled,
+                                                       kept=kept,
+                                                       label=label, agent=name,
                                                        should_stop=lambda: stop_requested(run_id))
     except agent.CannotStart as exc:
         raise UnitFailed(str(exc)) from exc
@@ -248,12 +264,12 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
     if outcome.status in (loop.FAILED, loop.STOPPED):
         raise UnitFailed(f"{outcome.message.rstrip('.')}; the figures saved so far are kept.")
     open_points = len((deps.finish or {}).get("unresolved") or [])
-    details = {"status": outcome.status, "steps": outcome.steps, "seconds": round(seconds), "unresolved": open_points,
+    details = {"agent": name, "status": outcome.status, "steps": outcome.steps, "seconds": round(seconds), "unresolved": open_points,
                "code_steps": outcome.code_tool_used, **usage}
     if done:
         words = progress.what(done, entity, entities, layouts)
-        message = (f"The {words} {'are' if len(done) > 1 else 'is'} filled"
-                   + (f", with {open_points} point(s) left open." if open_points else "."))
+        message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redo else 'filled'}"
+                   + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
         with db.connect(immediate=True) as conn:
             progress.mark(conn, run_id, job_id, done, entity, message, details)
     left = tuple(s for s in statements if s not in done)
@@ -305,16 +321,16 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
                 await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts)
             except UnitFailed as exc:
                 failed.append((named, str(exc)))
-                _event(run_id, job_id, "notice", f"The {named} could not be filled: {exc}",
-                       {"statements": list(unit), "entity": entity})
+                _event(run_id, job_id, "failed", f"The {named} could not be filled: {exc}",
+                       {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
                 logger.warning("Run %s: the figures agent failed on %s: %s", run_id, named, exc)
             except (WaitingForAnswer, StoppedOnRequest):
                 raise
             except Exception:  # noqa: BLE001 - one entity's error never stops the next
                 logger.exception("Run %s: the figures agent hit an unexpected error on %s.", run_id, named)
                 failed.append((named, "Extraction stopped on an unexpected error."))
-                _event(run_id, job_id, "notice", f"The {named} could not be filled: it stopped on an unexpected "
-                       "error.", {"statements": list(unit), "entity": entity})
+                _event(run_id, job_id, "failed", f"The {named} could not be filled: it stopped on an unexpected "
+                       "error.", {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
     except WaitingForAnswer:
         return
     except StoppedOnRequest:

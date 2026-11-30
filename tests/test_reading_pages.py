@@ -56,6 +56,29 @@ def test_a_malformed_table_is_refused_in_a_plain_sentence(html, words):
         Block(type="table", html=html)
 
 
+@pytest.mark.parametrize("given, words", [
+    ({"type": "heading", "level": 1, "html": "<table><tr><td>Opinion</td></tr></table>"}, "holds a table in its html; set its type to table"),
+    ({"type": "paragraph"}, "words go in its text field; give the words as printed"),
+    ({"type": "list", "text": "(a) one"}, "entries go in its items field, one string per entry, not in text"),
+    ({"type": "table", "text": "Revenue 1,000"}, "goes in its html field as a <table>, not in text"),
+])
+def test_a_block_with_its_words_in_the_wrong_field_is_told_which_field_to_use(given, words):
+    """Live run, 30 November 2026: three pages failed because the retry did not name the field."""
+    with pytest.raises(ValidationError, match=words):
+        Block(**given)
+
+
+@pytest.mark.parametrize("given", [
+    {"type": "heading", "level": 1, "items": [], "html": "Independent auditors&#39; <b>report</b>"},
+    {"type": "heading", "level": 1, "items": ["Independent auditors' report"]},
+])
+def test_a_heading_with_its_words_in_html_or_items_is_read_as_its_text(given):
+    """Live run, 30 November 2026: Claude Haiku 5.5 kept a heading's words in html even when told, and the
+    page failed. The words are plain, so they are taken as the heading's text."""
+    block = Block(**given)
+    assert (block.text, block.html, block.items) == ("Independent auditors' report", "", [])
+
+
 def test_a_page_with_content_needs_its_blocks():
     with pytest.raises(ValidationError, match="give its blocks"):
         PageContent(folio="3", rotation=0, kind="notes", blocks=[])
@@ -150,6 +173,7 @@ def test_cost_is_estimated_from_list_prices_with_cached_input_cheaper():
     assert model_usage.cost_usd("gpt-6-luna", 1_000_000, 0, 0) == pytest.approx(0.10)
     assert model_usage.cost_usd("gpt-6-luna", 1_000_000, 1_000_000, 1_000_000) == pytest.approx(0.51)
     assert model_usage.cost_usd("openai.global.gpt-6-luna", 0, 0, 2_000_000) == pytest.approx(1.0)
+    assert model_usage.cost_usd("bedrock.anthropic.claude-haiku-5-5", 1_000_000, 1_000_000, 1_000_000) == pytest.approx(0.51)
     assert model_usage.cost_usd("some-unknown-model", 10, 0, 10) is None
 
 

@@ -256,7 +256,7 @@ export function notePart(blocks: NoteBlock[], sel: NoteSelection): NotePart | nu
   return { block: b.id, scope: sel.scope, row, column };
 }
 
-/** Whether a comment's part covers this block or cell, for the orange dot. */
+/** Whether a comment's part covers this block or cell, for the orange mark. */
 export function partCovers(part: NotePart, blocks: NoteBlock[], block: number, row?: number, column?: number): boolean {
   const b = blocks[block];
   if (!b || b.id !== part.block) return false;

@@ -5,13 +5,13 @@ export const REPORT_CODES: ReportCode[] = ["DIRECTORS_REPORT", "STATEMENT_BY_DIR
 
 export const isReport = (section: string | null): section is ReportCode => REPORT_CODES.includes(section as ReportCode);
 
-/** A field left empty or not read yet shows why as a dot and a word; a filled field shows nothing. */
+/** A field left empty or not read yet shows why as a status label; a filled field shows nothing. */
 export function fieldStatus(field: ReportField): { kind: StatusKind; word: string } | null {
   switch (field.status) {
     case "filled":
       return null;
     case "unsure":
-      return { kind: "attention", word: "Unsure" };
+      return { kind: "neutral", word: "Unsure" };
     case "not_shown":
       return { kind: "neutral", word: "Not shown" };
     case "cleared":

@@ -1,0 +1,57 @@
+/* The app's dropdown (prototypes/dropdown-prototype.html). The closed box shares .in with the text
+   fields; the open list is the app's own, not the computer's menu. */
+.in.sel {
+  display: inline-flex;
+  align-items: center;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  padding-right: calc(var(--space-3) + var(--icon) + var(--space-2));
+  background-image: var(--chevron);
+  background-repeat: no-repeat;
+  background-position: right var(--space-3) center;
+  background-size: var(--icon);
+}
+.in.sel:hover:not(:disabled):not(:focus) { border-color: var(--faint); }
+.in.sel[aria-expanded="true"] { border-color: var(--ink); box-shadow: 0 0 0 var(--hairline) var(--ink); }
+.in.sel:disabled { cursor: default; }
+
+/* Every choice's label sits in one spot; only the chosen one shows. The box takes the longest one's width. */
+.sel-v { display: grid; min-width: 0; flex: 1; }
+.sel-v > span { grid-area: 1 / 1; visibility: hidden; overflow: hidden; text-overflow: ellipsis; }
+.sel-v > span.on { visibility: visible; }
+
+.sel-list {
+  position: fixed;
+  z-index: var(--layer-menu);
+  max-width: var(--select-list-max-w);
+  max-height: var(--select-list-max-h);
+  overflow: auto;
+  margin: var(--space-1) 0;  /* the gap to the box; Select.tsx reads it */
+  padding: var(--space-1);
+  list-style: none;
+  background: var(--panel);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--float);
+  animation: pop var(--fast) var(--ease);
+}
+.sel-list li {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: var(--control-h);
+  padding: 0 var(--space-2) 0 var(--space-3);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  white-space: nowrap;
+}
+.sel-list li > span { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.sel-list li::after { content: ""; width: var(--icon); height: var(--icon); flex: none; }
+.sel-list li[aria-selected="true"]::after {
+  background: var(--ink);
+  -webkit-mask: var(--check) center / contain no-repeat;
+  mask: var(--check) center / contain no-repeat;
+}
+.sel-list li.act { background: var(--tint); }
+.sel-list li[aria-disabled="true"] { color: var(--faint); cursor: default; }

@@ -85,7 +85,13 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
     setReport(last ? (await api.round(runId, last.id)).report : null);
   }, [runId]);
 
-  const loadEvents = useCallback(async () => {
+  // One read of the events at a time: a poll, a refresh and the first load that meet share one read, and
+  // a call made while one is under way waits for it and then reads once more, so nothing is missed and the
+  // same rows are not asked for two or three times over.
+  const reading = useRef<Promise<RunEvent[]> | null>(null);
+  const again = useRef<Promise<RunEvent[]> | null>(null);
+
+  const readEvents = useCallback(async () => {
     const fresh: RunEvent[] = [];
     // Read until the server says nothing more is waiting, showing each page as it comes.
     for (;;) {
@@ -98,6 +104,27 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
     }
     return fresh;
   }, [runId]);
+
+  const loadEvents = useCallback((): Promise<RunEvent[]> => {
+    if (!reading.current) {
+      const read = readEvents();
+      reading.current = read;
+      const done = () => {
+        if (reading.current === read) reading.current = null;
+      };
+      read.then(done, done);
+      return read;
+    }
+    if (!again.current) {
+      again.current = reading.current
+        .catch(() => [])
+        .then(() => {
+          again.current = null;
+          return loadEvents();
+        });
+    }
+    return again.current;
+  }, [readEvents]);
 
   const loadQuestions = useCallback(async () => {
     const [open, all] = await Promise.all([api.question(runId), api.questions(runId)]);

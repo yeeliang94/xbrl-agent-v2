@@ -55,7 +55,7 @@ export function PlacementMap({
       ? "Notes appear here as the agent places them"
       : !notes.length
         ? "No notes in this run"
-        : "Nothing needs a look";
+        : "Nothing to review";
   const props: RowsProps = {
     notes,
     fields,
@@ -87,7 +87,7 @@ export function PlacementMap({
             label="Show"
             options={[
               { value: "all", label: "All" },
-              { value: "look", label: "Needs you" },
+              { value: "look", label: "For review" },
             ]}
             value={filter}
             onChange={setFilter}

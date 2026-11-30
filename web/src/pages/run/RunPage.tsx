@@ -1,14 +1,20 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { api, errorMessage, type Check, type FigurePlace, type RunStatus, type StatementCode, type User } from "../../api";
+import { api, errorMessage, type Check, type FigurePlace, type NoteDifference, type RunStatus, type StatementCode, type User } from "../../api";
 import { Button } from "../../components/Button";
 import { QuestionCard } from "../../components/QuestionCard";
 import { PageDialog } from "../../components/PagePicture";
+import { Failure } from "../../components/Failure";
 import { Status } from "../../components/Status";
 import { ActivityTab } from "./ActivityTab";
+import { CostFold } from "./CostFold";
+import { RedoDialog } from "./RedoDialog";
+import { navigate } from "../../router";
+import { statementName } from "../setup/setupModel";
 import { checkStatement, ChecksView } from "./ChecksView";
+import { CompareNoteSide } from "./CompareNoteSide";
 import { CompareView } from "./CompareView";
 import { GuidanceView } from "./GuidanceView";
-import { CommentsTab, liveComments } from "./CommentsTab";
+import { CommentsTab, liveComments, notesAgentComments } from "./CommentsTab";
 import { NeedsYouTab, type OpenOptions } from "./NeedsYouTab";
 import { noteGroups, NOT_PLACED } from "./noteList";
 import type { NoteSelection } from "./noteModel";
@@ -18,13 +24,14 @@ import { PlacementMap } from "./PlacementMap";
 import { emptyMandatory, flagsOf, needsLook, placeFields } from "./placementModel";
 import { PlacementSide } from "./PlacementSide";
 import { usePlacement } from "./usePlacement";
+import { RunState } from "./RunState";
 import { RunNav, type Section } from "./RunNav";
 import { isReport, reportCount } from "./reportModel";
 import { ReportSide } from "./ReportSide";
 import { ReportWork } from "./ReportView";
 import { useReports } from "./useReports";
 import type { Layouts } from "../setup/setupModel";
-import { changedCells, extractionFailed, isBusy, isExtracting, selectionFor, type Selection } from "./runModel";
+import { changedCells, extractionFailed, findCell, isBusy, isExtracting, selectionFor, type Selection } from "./runModel";
 import { SidePanel, type Tab } from "./SidePanel";
 import { SourceTab } from "./SourceTab";
 import { useSidePanel } from "../../components/Splitter";
@@ -51,13 +58,18 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const [arrival, setArrival] = useState<{ id: number; focus: boolean } | null>(null);
   // Counts every opening and is never reset, so no two openings share an id.
   const arrivals = useRef(0);
+  // The opening last checked against the As printed rows, so a person's own switch back is left alone.
+  const placed = useRef(0);
   const [section, setSection] = useState<Section | null>(null);
   const [order, setOrder] = useState<Order>("report");
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab | null>(null);
+  // The agent comment opened from For review, shown first on the Comments tab.
+  const [firstComment, setFirstComment] = useState<number | null>(null);
   const [traces, setTraces] = useState(false);
   const [filling, setFilling] = useState(false);
+  const [redoAsked, setRedoAsked] = useState(false);
   const [page, setPage] = useState<number | null>(null);
   const [acting, setActing] = useState(false);
   const [actionError, setActionError] = useState("");
@@ -67,6 +79,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const [reportField, setReportField] = useState<string | null>(null);
   const [mapNote, setMapNote] = useState<number | null>(null);
   const [reportText, setReportText] = useState(false);
+  const [compareNote, setCompareNote] = useState<NoteDifference | null>(null);
   const code = isStatement(section) ? section : null;
   const data = useRunData(runId, code, order);
   const { run, statements, statement, checks, needs, comments, rounds, report, events, question, questions } = data;
@@ -92,6 +105,15 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const roundWorking = run?.status === "correcting" && lastRound !== undefined && (lastRound.status === "sent" || lastRound.status === "working");
   const changed = changedCells(report);
 
+  // A line opened from a list that the report does not print (a template total, a split line) is not among
+  // the As printed rows: the template order shows it, so the person lands on it either way.
+  useEffect(() => {
+    if (!arrival || placed.current === arrival.id || selection?.kind !== "cell") return;
+    if (!statement || statement.statement !== selection.statement || statement.order !== order) return;
+    placed.current = arrival.id;
+    if (order === "report" && !findCell(statement, selection)) setOrder("template");
+  }, [arrival, selection, statement, order]);
+
   // Open the first statement, and the tab that fits the run's state.
   useEffect(() => {
     if (section === null && statements.length) setSection(statements[0]);
@@ -109,6 +131,16 @@ export function RunPage({ runId }: { runId: number; user: User }) {
     else if (was === "ready" || was === "extracting") setTab("needs");
   }, [run]);
 
+  // A run whose reading a person stopped has no run screen yet: reading is tried again from the setup page.
+  const readStopped = run?.status === "stopped" && (run.stages ?? []).some((s) => s.name === "read" && s.status === "stopped");
+  useEffect(() => {
+    if (readStopped) navigate({ name: "setup", runId });
+  }, [readStopped, runId]);
+  // The statement the agent is filling again, and the figures a person chose to keep through it.
+  const redoOf = run?.redo ?? null;
+  const redoing = extracting && redoOf !== null;
+  const keptFigures = useMemo(() => new Set(redoOf?.kept ?? []), [redoOf]);
+
   function openSection(next: Section) {
     setSection(next);
     setSelection(null);
@@ -116,6 +148,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
     setArrival(null);
     setReportField(null);
     setReportText(false);
+    setCompareNote(null);
     if (!busy && next !== "guidance" && next !== "compare") setTab(next === "checks" ? "needs" : "source");
   }
 
@@ -151,11 +184,12 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   /** Opens a figure from a list. A failed check's line is a template total, which only the template order
    * shows, so it opens there with the check's explanation; everything else opens where the report prints it.
    * `stay` keeps the side panel on Needs you, for moving through that list with the keyboard. */
-  function open(place: FigurePlace, { failure, stay = false, comments = false }: OpenOptions = {}) {
+  function open(place: FigurePlace, { failure, stay = false, comment }: OpenOptions = {}) {
     setWhy(failure ?? null);
     reach(place, failure, stay);
+    setFirstComment(comment ?? null);
     if (stay) setTab("needs");
-    else if (comments) setTab("comments");
+    else if (comment !== undefined) setTab("comments");
   }
 
   /** Escape in the grid: nothing selected, and the side panel back on what needs the person. */
@@ -169,6 +203,15 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   function reach(place: FigurePlace, failure?: string, stay = false) {
     if (place.note_id) return showNote({ kind: "note", id: place.note_id });
     if (place.report_id) return showNote({ kind: "missing", id: place.report_id });
+    // An Unsure report field opens on its report, with the field picked.
+    if (isReport(place.statement ?? null)) {
+      setSection(place.statement as Section);
+      setReportField(place.field_id ?? null);
+      setReportText(false);
+      setSelection(null);
+      setTab("source");
+      return;
+    }
     // A comment on the notes as a whole opens the notes list at its first entry.
     if (place.statement === "NOTES") return openNotes();
     const fallback = statements[0] ?? "SOFP";
@@ -227,6 +270,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   }
 
   const live = liveComments(comments);
+  const fromAgents = notesAgentComments(comments);
   const open_ = live.filter((c) => c.status === "open").length;
   // Accept all takes exactly what the server says it would accept now.
   const answered = data.acceptAll.comment_ids.length;
@@ -336,8 +380,8 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const reportsStage = reports.data?.stage;
   const reportsWorking = reportsStage != null && !["done", "failed", "stopped"].includes(reportsStage.status);
 
-  // This version extracts the balance sheet only, the first statement.
-  const working: Section | null = run.working_on ?? null;
+  // One figures agent fills all of an entity's statements at once: each of them is in progress.
+  const working: Section[] = run.working_on_all;
   const shownTab = tab ?? "needs";
 
   let body = null;
@@ -346,11 +390,18 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   if (shownTab === "needs") {
     body = <NeedsYouTab needs={sideNeeds} extracting={extracting} busy={busy} onOpen={open} onAcceptAlike={() => act(() => api.acceptAlike(runId))} others={(sideNeeds?.items.length ?? 0) < (needs?.items.length ?? 0)} onClear={clear} />;
   } else if (shownTab === "comments") {
-    body = <CommentsTab runId={runId} comments={comments} rounds={rounds} report={report} working={roundWorking} onOpen={open} onChanged={data.refresh} layouts={layouts} />;
+    body = <CommentsTab runId={runId} comments={comments} rounds={rounds} report={report} working={roundWorking} onOpen={open} onChanged={data.refresh} layouts={layouts} first={firstComment} />;
   } else if (shownTab === "activity") {
-    body = <ActivityTab events={events} busy={busy} waiting={asking} questions={questions} onPage={setPage} />;
+    body = (
+      <>
+        <ActivityTab events={events} busy={busy} stages={run.stages} waiting={asking} questions={questions} onPage={setPage} />
+        {!busy && <CostFold runId={runId} />}
+      </>
+    );
   } else if (isReport(section)) {
     body = <ReportSide runId={runId} field={openField} busy={busy} onOpenText={() => setReportText(true)} onChanged={async () => void (await Promise.all([reports.reload(), data.refresh()]))} />;
+  } else if (section === "compare") {
+    body = compareNote && <CompareNoteSide runId={runId} note={compareNote} onClose={() => setCompareNote(null)} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (section === "placement") {
     body = <PlacementSide note={notes.notes.find((n) => n.id === mapNote) ?? null} notes={notes.notes} fields={mapFields} placement={placement} busy={busy} working={notesWorking} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (section === "notes" && noteView) {
@@ -364,6 +415,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
       <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={openSection} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} />
       <div className="page-header">
         <h1>{run.company ?? run.filename ?? ""}</h1>
+        <RunState run={run} events={events} asking={asking} />
         <span className="spacer" />
         {actionError && (
           <span className="error" role="alert">
@@ -371,7 +423,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
           </span>
         )}
         <Button variant="quiet" onClick={() => setTraces(true)}>
-          Download traces
+          Download run log
         </Button>
         {agentStopped && !busy && (
           <Button disabled={acting} onClick={retry}>
@@ -404,15 +456,14 @@ export function RunPage({ runId }: { runId: number; user: User }) {
             </div>
           )}
           {failed && (
-            <div className="work-failure" role="alert">
-              <Status kind="failure">Extraction failed</Status>
-              <p>{run.failure?.sentence ?? extractStage?.error ?? "Extraction stopped."}</p>
+            <div className="work-failure">
+              <Failure label="Extraction failed">{run.failure?.sentence ?? extractStage?.error ?? "Extraction stopped."}</Failure>
             </div>
           )}
           {stopped && (
             <div className="work-failure">
               <div className="bar">
-                <Status kind="neutral">Extraction stopped</Status>
+                <Status kind="neutral">{redoOf ? "Redo stopped" : "Extraction stopped"}</Status>
                 {run.status === "in_review" && (
                   <Button size="small" disabled={acting} onClick={retry}>
                     Try again
@@ -462,7 +513,16 @@ export function RunPage({ runId }: { runId: number; user: User }) {
           ) : section === "guidance" ? (
             <GuidanceView runId={runId} />
           ) : section === "compare" ? (
-            <CompareView runId={runId} layouts={layouts} onOpen={open} />
+            <CompareView
+              runId={runId}
+              layouts={layouts}
+              onOpen={open}
+              note={compareNote}
+              onNote={(next) => {
+                setCompareNote(next);
+                if (next && !busy) setTab("source");
+              }}
+            />
           ) : section === "checks" ? (
             <ChecksView checks={checks} group={run.level === "Group"} busy={extracting} onOpen={openCheck} />
           ) : (
@@ -479,15 +539,20 @@ export function RunPage({ runId }: { runId: number; user: User }) {
               onSelect={select}
               onClear={clear}
               busy={busy}
+              working={code !== null && working.includes(code)}
+              onRedo={code && (busy || run.status === "in_review") ? () => setRedoAsked(true) : undefined}
+              redoing={redoing && redoOf?.statement === code}
+              kept={keptFigures}
             />
           )}
         </section>
-        <SidePanel tab={shownTab} counts={{ needs: extracting ? 0 : sideNeeds?.items.length ?? 0, comments: live.length }} onTab={setTab}>
+        <SidePanel tab={shownTab} counts={{ needs: extracting ? 0 : sideNeeds?.items.length ?? 0, comments: live.length + fromAgents.length }} onTab={setTab}>
           {body}
         </SidePanel>
       </div>
       <TracesDialog runId={runId} open={traces} onClose={() => setTraces(false)} />
       <FillDialog runId={runId} open={filling} onClose={() => setFilling(false)} />
+      {code && <RedoDialog runId={runId} statement={code} name={statementName(code, layouts[code])} open={redoAsked} onClose={() => setRedoAsked(false)} onStarted={data.refresh} />}
       <PageDialog runId={runId} page={page} onClose={() => setPage(null)} />
     </>
   );

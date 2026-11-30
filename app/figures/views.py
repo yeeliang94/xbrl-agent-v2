@@ -20,7 +20,9 @@ from app.catalog.statements import StatementType
 from app.checks.framework import DEFAULT_TOLERANCE
 from app.checks.runner import read_checks
 from app.figures import store
+from app.documents.store import NoDocument
 from app.figures.sums import add_up
+from app.reading import printed, store as reading_store
 from app.starting import comparatives
 
 _PERIOD_WORDS = {"CY": "This year", "PY": "Last year"}
@@ -144,7 +146,8 @@ def statement_view(conn: sqlite3.Connection, run_id: int, statement: str, order:
     elif order == "template":
         columns, rows = _columns(family), _template_rows(conn, family, template_id, concepts, figures, failing)
     else:
-        columns, rows = _columns(family), _report_rows(family, concepts, figures, failing)
+        columns, rows = _columns(family), _report_rows(family, concepts, figures, failing,
+                                                       _printed_rows(conn, run_id, figures))
     return {"run_id": run_id, "statement": stmt.value, "variant": family.variants.get(stmt),
             "template_id": template_id, "order": order, "columns": columns, "rows": rows}
 
@@ -175,28 +178,59 @@ def _template_rows(conn, family, template_id, concepts, figures, failing) -> lis
     return rows
 
 
-def _report_rows(family, concepts, figures, failing) -> list[dict]:
-    """One row per printed line, in the order the report prints them."""
+def _printed_rows(conn: sqlite3.Connection, run_id: int, figures: dict) -> dict[int, list[printed.PrintedRow]]:
+    """The printed rows of every page the figures cite, from the page transcriptions. A run with no
+    transcription (an Excel or Word source, or one not read yet) has none, and the saved order is used."""
+    pages = {line["page"] for figure in figures.values() for line in figure["lines"]}
+    try:
+        contents = reading_store.page_contents(conn, run_id, pages)
+    except NoDocument:
+        return {}
+    return {page: printed.printed_rows(content) for page, content in contents.items()}
+
+
+def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | None = None) -> list[dict]:
+    """One row per printed line, in the order the report prints them, under the report's own headings.
+
+    Each saved line is placed back on its row of the page's transcription, matched by its label and its
+    amounts: the row's position orders it, the row's own wording labels it, and the heading printed above
+    it is its section. A line the transcription does not show keeps the label, order and section saved with
+    it, after the page's matched lines."""
+    rows_of = rows_of or {}
     grouped: dict[tuple, dict] = {}
     for (uuid, scope, period), figure in figures.items():
         concept = concepts[uuid]
         for line in figure["lines"]:
             key = (line["page"], line["print_order"], line["printed_label"], uuid)
-            entry = grouped.setdefault(key, {"concept": concept, "section": line["section"], "cells": {}})
+            entry = grouped.setdefault(key, {"concept": concept, "section": line["section"], "cells": {},
+                                             "amounts": [], "seen": len(grouped)})
             entry["cells"][f"{scope}:{period}"] = _cell(figure, concept, line["amount"])
+            entry["amounts"].append(line["amount"])
+    placed = []
+    for (page, print_order, printed_label, uuid), entry in grouped.items():
+        found = printed.find_row(rows_of.get(page, []), printed_label, entry["amounts"])
+        if found is not None:
+            # A total printed with no label is shown by the field it fills; its source label stays the saved
+            # one, never words the report lacks.
+            label = found.label or entry["concept"].plain_label
+            placed.append(((page, 0, found.order, entry["seen"]), label, found.label or printed_label,
+                           found.heading, print_order, entry))
+        else:
+            placed.append(((page, 1, print_order, entry["seen"]), printed_label, printed_label, entry["section"],
+                           print_order, entry))
     rows, section = [], None
-    for (page, print_order, printed_label, _uuid), entry in sorted(grouped.items()):
-        if entry["section"] and entry["section"] != section:
-            section = entry["section"]
-            rows.append(_row("heading", section, section, {}, failing, concept_uuid=None, sheet=None, row=None,
-                             page=page, print_order=None, printed_label=section))
+    for (page, *_), label, source_label, heading, print_order, entry in sorted(placed, key=lambda p: p[0]):
+        if heading and heading != section:
+            section = heading
+            rows.append(_row("heading", heading, heading, {}, failing, concept_uuid=None, sheet=None, row=None,
+                             page=page, print_order=None, printed_label=heading))
         concept = entry["concept"]
         cells = {col["key"]: entry["cells"].get(col["key"]) or _cell(
             figures.get((concept.concept_uuid, col["entity_scope"], col["period"])), concept)
             for col in _columns(family)}
-        rows.append(_row("total" if concept.is_total else "line", printed_label, concept.plain_label, cells,
+        rows.append(_row("total" if concept.is_total else "line", label, concept.plain_label, cells,
                          failing, concept_uuid=concept.concept_uuid, sheet=concept.sheet, row=concept.row,
-                         page=page, print_order=print_order, printed_label=printed_label))
+                         page=page, print_order=print_order, printed_label=source_label))
     return rows
 
 

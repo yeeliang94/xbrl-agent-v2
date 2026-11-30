@@ -29,19 +29,19 @@ function reason(item: NeedsYouItem): string {
 
 /** How an item opens. A failed check's explanation (`failure`) goes with it to the Source tab; other
  * figures say theirs there already (an unsure figure's reason, an agent's comment on it). `stay` keeps this
- * list in view, for the arrow keys. `comments` shows the Comments tab, for an agent's comment on the notes as
- * a whole, which no note's panel shows. */
+ * list in view, for the arrow keys. `comment` shows the Comments tab with that comment first, for an agent's
+ * comment on the notes as a whole, which no note's panel shows: the Comments tab lists it with a Done button. */
 export interface OpenOptions {
   failure?: string;
   stay?: boolean;
-  comments?: boolean;
+  comment?: number;
 }
 
 /** What to carry when an item opens. */
 function openOptions(item: NeedsYouItem, stay = false): OpenOptions {
   return {
     failure: item.kind === "failed_check" ? item.message : undefined,
-    comments: item.kind === "agent_comment" && item.statement === "NOTES" && !item.note_id && !item.report_id,
+    comment: item.kind === "agent_comment" && item.statement === "NOTES" && !item.note_id && !item.report_id ? item.comment_id ?? undefined : undefined,
     stay,
   };
 }
@@ -74,7 +74,7 @@ function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boo
     <div className="nyi">
       <div className="dh">
         <span className="nyi-title">{item.title}</span>
-        <Status kind="attention">{reason(item)}</Status>
+        <Status kind="neutral">{reason(item)}</Status>
       </div>
       {open && (
         <div className="alike">
@@ -119,8 +119,8 @@ function itemKeys(items: NeedsYouItem[]): string[] {
 
 /** Everything that waits for a person, in the server's order: one line each. */
 export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, onClear, others = false }: NeedsYouTabProps) {
-  if (extracting) return <div className="empty">Shown when the agent finishes</div>;
-  if (!needs) return <div className="empty">Loading what needs you</div>;
+  if (extracting) return <div className="empty">Shown when the agents finish</div>;
+  if (!needs) return <div className="empty">Loading items for review</div>;
   const keys = itemKeys(needs.items);
   // From an item, the arrow keys move to the next or previous one and open its figure, keeping this list
   // in view; Escape clears the selection. Keys pressed inside an alike group stay with that group.
@@ -144,7 +144,7 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
   }
   return (
     <div className="nyl" onKeyDown={step}>
-      {needs.items.length === 0 && <div className="empty">{others ? "Nothing else needs you" : "Nothing needs you"}</div>}
+      {needs.items.length === 0 && <div className="empty">{others ? "Nothing else to review" : "Nothing to review"}</div>}
       {needs.items.map((item, index) =>
         item.kind === "alike" ? (
           <Alike key={`alike-${index}`} item={item} busy={busy} onOpen={onOpen} onAccept={onAcceptAlike} />
@@ -152,7 +152,7 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
           <button key={keys[index]} type="button" className="nyi" data-i={index} title={item.message} onClick={() => onOpen(item, openOptions(item))}>
             <span className="dh">
               <span className="nyi-title">{item.title}</span>
-              <Status kind={item.kind === "note_too_long" || item.kind === "failed_check" ? "failure" : "attention"}>{reason(item)}</Status>
+              <Status kind={item.kind === "note_too_long" || item.kind === "failed_check" ? "failure" : "neutral"}>{reason(item)}</Status>
             </span>
           </button>
         ),

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Report, ReportField } from "../../api";
-import { mockFetch } from "../../test-utils";
+import { mockFetch, pickOption, valueOf } from "../../test-utils";
 import { pageRange, shownValue, textPreview } from "./reportModel";
 import { ReportSide } from "./ReportSide";
 import { ReportWork } from "./ReportView";
@@ -66,10 +66,10 @@ describe("Reports", () => {
   it("shows a stale edit's sentence and keeps what the person typed", async () => {
     mockFetch({ "PATCH /api/runs/1/reports/AUDITORS_REPORT/AUD-5": { status: 409, body: { detail: "Type of auditor's opinion changed since you opened it, so reload it before saving." } } });
     render(<ReportSide runId={1} field={OPINION} busy={false} onOpenText={vi.fn()} onChanged={vi.fn(async () => {})} />);
-    fireEvent.change(screen.getByRole("combobox", { name: "Type of auditor's opinion" }), { target: { value: "Modified opinion - Adverse" } });
+    pickOption(screen.getByRole("combobox", { name: "Type of auditor's opinion" }), "Modified opinion - Adverse");
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("changed since you opened it");
-    expect(screen.getByRole("combobox", { name: "Type of auditor's opinion" })).toHaveValue("Modified opinion - Adverse");
+    expect(valueOf(screen.getByRole("combobox", { name: "Type of auditor's opinion" }))).toBe("Modified opinion - Adverse");
   });
 
   it("does not save on Enter when nothing changed", () => {

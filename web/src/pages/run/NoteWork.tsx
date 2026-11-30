@@ -10,7 +10,7 @@ import { fieldOptions, noteFlags, noteParts, NOT_PLACED } from "./noteList";
 import { applyLook, lookNow, partCovers, toolsFor, type LookAction, type NoteSelection } from "./noteModel";
 import { NotePaper, NoteSkeleton } from "./NotePaper";
 import { NoteToolbar } from "./NoteToolbar";
-import { isLive } from "./runModel";
+import { hasValue, isLive, isUnsure } from "./runModel";
 import type { NoteData } from "./useNoteData";
 import "./NoteWork.css";
 
@@ -87,7 +87,9 @@ function NoteFiguresTable({ figures, sel, comments, onSelect }: { figures: NoteF
         labels={(row) => row.printed_label || row.label}
         isOn={(row, column) => sel?.kind === "figure" && sel.row === figures.rows.indexOf(row) && sel.column === column.key}
         cellMarked={(row, column) => marked.has(row.cells[column.key]?.figure_id ?? -1)}
-        status={(row) => (figureUnsure(row) ? { kind: "attention", word: "Unsure" } : null)}
+        cellUnsure={(row, column) => isUnsure(row, column.key)}
+        // An unsure figure carries a grey corner mark; a line with no figure to mark keeps the word.
+        status={(row) => (figureUnsure(row) && !hasValue(row) ? { kind: "neutral", word: "Unsure" } : null)}
         onCell={(row, column) => onSelect({ kind: "figure", row: figures.rows.indexOf(row), column: column.key })}
       />
     </div>
@@ -154,7 +156,7 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
       <>
         <div className="wh">
           <h2>{report?.field_label ?? "Missing field"}</h2>
-          {!working && report && (report.status === "settled" ? <Status kind="neutral">Left empty</Status> : <Status kind="attention">Missing</Status>)}
+          {!working && report && (report.status === "settled" ? <Status kind="neutral">Left empty</Status> : <Status kind="neutral">Missing</Status>)}
         </div>
         <div className="stage">
           <div className="a4 short">{working ? <NoteSkeleton lines={[60]} /> : <div className="empty">No note in the report fills this field</div>}</div>
@@ -198,10 +200,10 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
         {!working && (
           <>
             {flags.tooLong && <Status kind="failure">Too long for mTool</Status>}
-            {flags.check && <Status kind="attention">Check formatting</Status>}
-            {flags.placement && <Status kind="attention">Check field</Status>}
-            {flags.gaps.length > 0 && <Status kind="attention">Gap in source</Status>}
-            {flags.notPlaced && <Status kind="attention">Not placed</Status>}
+            {flags.check && <Status kind="neutral">Check formatting</Status>}
+            {flags.placement && <Status kind="neutral">Check field</Status>}
+            {flags.gaps.length > 0 && <Status kind="neutral">Gap in source</Status>}
+            {flags.notPlaced && <Status kind="neutral">Not placed</Status>}
             {!flags.tooLong && flags.tier && <Status kind="neutral">{flags.tier}</Status>}
           </>
         )}

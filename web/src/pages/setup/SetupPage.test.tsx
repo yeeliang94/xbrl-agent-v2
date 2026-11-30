@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DocumentMap, ReadProgress, RunDocument, SuggestedSetup } from "../../api";
-import { mockFetch, run, type Reply } from "../../test-utils";
+import { mockFetch, run, type Reply, pickOption, valueOf, choicesOf } from "../../test-utils";
 import { SetupPage } from "./SetupPage";
 
 afterEach(() => {
@@ -81,16 +81,30 @@ const ready = async () => {
 };
 
 describe("Setup page", () => {
-  it("shows reading progress and the activity while reading, with Start run off", async () => {
+  it("shows reading progress and the activity while reading, with only Stop in the header", async () => {
     mockFetch(routes(progress()));
     render(<SetupPage runId={5} />);
-    expect(await screen.findByText("Reading page 22 of 37")).toBeInTheDocument();
+    expect(await screen.findByText("21 of 37 pages read")).toBeInTheDocument();
     expect(screen.getByText("Doc 4.pdf")).toBeInTheDocument();
     expect(screen.getByText("37 pages")).toBeInTheDocument();
     expect(screen.getByText("Reading 37 pages.")).toBeInTheDocument();
     expect(screen.getByText("Read page 1 of 37.")).toBeInTheDocument();
     expect(screen.getByRole("progressbar")).toHaveAttribute("aria-valuenow", "21");
-    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Stop" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Cancel" })).toBeNull();
+  });
+
+  it("sets a page that could not be read apart in red", async () => {
+    mockFetch(routes(progress(), {
+      "GET /api/runs/5/events": { body: { has_more: false, events: [
+        { id: 1, job_id: 1, source: "reading", kind: "page", message: "Read page 2 of 37.", created_at: "2026-11-30T10:00:04Z", has_data: false },
+        { id: 2, job_id: 1, source: "reading", kind: "page", message: "Page 1 could not be read: The model's answer was malformed twice.", created_at: "2026-11-30T10:00:06Z", has_data: false },
+      ], last_id: 2 } },
+    }));
+    render(<SetupPage runId={5} />);
+    expect((await screen.findByText(/Page 1 could not be read/)).closest(".fl")).toHaveClass("error");
+    expect(screen.getByText("Read page 2 of 37.").closest(".fl")).not.toHaveClass("error");
   });
 
   it("shows a failed reading with its reason and tries again", async () => {
@@ -104,7 +118,7 @@ describe("Setup page", () => {
     render(<SetupPage runId={5} />);
     expect((await screen.findByText("Reading failed")).closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
     expect(screen.getByText("The model service did not answer for pages 20 to 24.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Start run" })).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     await waitFor(() => expect(retried).toEqual(["yes"]));
   });
@@ -115,44 +129,44 @@ describe("Setup page", () => {
     expect(screen.getByLabelText("Year end")).toHaveValue("2021-12-31");
     expect(screen.getByRole("radio", { name: "MFRS" })).toHaveAttribute("aria-checked", "true");
     expect(screen.getByRole("radio", { name: "Company" })).toHaveAttribute("aria-checked", "true");
-    expect(screen.getByLabelText("Amounts in")).toHaveValue("RM");
+    expect(valueOf(screen.getByLabelText("Amounts in"))).toBe("RM");
     expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
     expect(screen.queryByText("Prior year")).not.toBeInTheDocument();
     expect(screen.queryByText("Reports")).not.toBeInTheDocument();
   });
 
-  it("marks an unsure statement and the notes with the orange dot", async () => {
+  it("marks an unsure statement and the notes with a Check label", async () => {
     await ready();
     const line = (name: string) => screen.getByRole("button", { name }).closest(".line")!;
-    expect(within(line("Profit or loss") as HTMLElement).getByRole("img", { name: "Check this" })).toBeInTheDocument();
-    expect(within(line("Financial position") as HTMLElement).queryByRole("img", { name: "Check this" })).not.toBeInTheDocument();
-    expect(within(line("Notes") as HTMLElement).getByRole("img", { name: "Check this" })).toBeInTheDocument();
+    expect(within(line("Profit or loss") as HTMLElement).getByText("Check")).toBeInTheDocument();
+    expect(within(line("Financial position") as HTMLElement).queryByText("Check")).not.toBeInTheDocument();
+    expect(within(line("Notes") as HTMLElement).getByText("Check")).toBeInTheDocument();
     expect(within(line("Notes") as HTMLElement).getByText("2 notes")).toBeInTheDocument();
   });
 
   it("offers Not printed for comprehensive income and starts it switched off", async () => {
     await ready();
-    const layout = screen.getByLabelText("Comprehensive income layout") as HTMLSelectElement;
-    expect(layout.value).toBe("NotPrepared");
-    expect(Array.from(layout.options).map((o) => o.textContent)).toEqual(["Before tax", "Net of tax", "Not printed"]);
+    const layout = screen.getByLabelText("Comprehensive income layout");
+    expect(valueOf(layout)).toBe("NotPrepared");
+    expect(choicesOf(layout).map((o) => o.label)).toEqual(["Before tax", "Net of tax", "Not printed"]);
     expect(screen.getByRole("switch", { name: "Comprehensive income" })).toHaveAttribute("aria-checked", "false");
     expect(screen.getByRole("switch", { name: "Financial position" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.change(layout, { target: { value: "NetOfTax" } });
+    pickOption(layout, "NetOfTax");
     expect(screen.getByRole("switch", { name: "Comprehensive income" })).toHaveAttribute("aria-checked", "true");
   });
 
   it("offers Retained earnings for changes in equity only under MPERS", async () => {
     await ready();
-    const options = () => Array.from((screen.getByLabelText("Changes in equity layout") as HTMLSelectElement).options).map((o) => o.textContent);
+    const options = () => choicesOf(screen.getByLabelText("Changes in equity layout")).map((o) => o.label);
     expect(options()).toEqual(["Changes in equity"]);
     fireEvent.click(screen.getByRole("radio", { name: "MPERS" }));
     expect(options()).toEqual(["Changes in equity", "Retained earnings"]);
-    fireEvent.change(screen.getByLabelText("Changes in equity layout"), { target: { value: "SoRE" } });
+    pickOption(screen.getByLabelText("Changes in equity layout"), "SoRE");
     // The statement is then named as printed: a statement of retained earnings.
     expect(screen.getByRole("button", { name: "Retained earnings" })).toBeInTheDocument();
-    expect(screen.getByLabelText("Retained earnings layout")).toHaveValue("SoRE");
+    expect(valueOf(screen.getByLabelText("Retained earnings layout"))).toBe("SoRE");
     fireEvent.click(screen.getByRole("radio", { name: "MFRS" }));
-    expect(screen.getByLabelText("Changes in equity layout")).toHaveValue("Default");
+    expect(valueOf(screen.getByLabelText("Changes in equity layout"))).toBe("Default");
   });
 
   it("shows a statement's page picture, its page number and the Reader's reason", async () => {
@@ -203,9 +217,9 @@ describe("Setup page", () => {
     await screen.findByRole("heading", { name: "Statements" });
     fireEvent.change(screen.getByLabelText("Company"), { target: { value: "Bukit Indah" } });
     fireEvent.click(screen.getByRole("radio", { name: "Group" }));
-    fireEvent.change(screen.getByLabelText("Amounts in"), { target: { value: "RM'000" } });
+    pickOption(screen.getByLabelText("Amounts in"), "RM'000");
     fireEvent.click(screen.getByRole("switch", { name: "Cash flows" }));
-    fireEvent.change(screen.getByLabelText("Profit or loss layout"), { target: { value: "Function" } });
+    pickOption(screen.getByLabelText("Profit or loss layout"), "Function");
     fireEvent.click(screen.getByRole("button", { name: "Start run" }));
     await waitFor(() => expect(window.location.hash).toBe("#/runs/5"));
     expect(sent).toEqual({
@@ -223,6 +237,7 @@ describe("Setup page", () => {
       ],
       notes_included: true,
       notes: map.notes,
+      first_statements: false,
     });
   });
 
@@ -251,7 +266,7 @@ describe("Setup page", () => {
       expect(await screen.findByText("The server is busy.")).toBeInTheDocument();
       expect(screen.getByText("Not updated").closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
       await vi.advanceTimersByTimeAsync(3500);
-      expect(await screen.findByText("Reading page 22 of 37")).toBeInTheDocument();
+      expect(await screen.findByText("21 of 37 pages read")).toBeInTheDocument();
       expect(screen.queryByText("The server is busy.")).not.toBeInTheDocument();
       expect(asks).toBeGreaterThan(1);
     } finally {
@@ -262,7 +277,7 @@ describe("Setup page", () => {
   it("offers Replace when ready or failed, never while reading", async () => {
     mockFetch(routes(progress()));
     const { unmount } = render(<SetupPage runId={5} />);
-    await screen.findByText("Reading page 22 of 37");
+    await screen.findByText("21 of 37 pages read");
     expect(screen.queryByRole("button", { name: "Replace" })).not.toBeInTheDocument();
     unmount();
     mockFetch(routes(progress({ status: "failed", error: "Stopped." })));
@@ -285,7 +300,7 @@ describe("Setup page", () => {
     render(<SetupPage runId={5} />);
     await screen.findByRole("heading", { name: "Statements" });
     const file = new File(["%PDF-1.7"], "Other.pdf", { type: "application/pdf" });
-    fireEvent.change(screen.getByLabelText("Replacement PDF"), { target: { files: [file] } });
+    fireEvent.change(screen.getByLabelText("Replacement file"), { target: { files: [file] } });
     await waitFor(() => expect(window.location.hash).toBe("#/runs/9/setup"));
     expect(calls).toEqual(["upload", "delete"]);
   });
@@ -296,7 +311,7 @@ describe("Setup page", () => {
     }));
     render(<SetupPage runId={5} />);
     await screen.findByRole("heading", { name: "Statements" });
-    fireEvent.change(screen.getByLabelText("Replacement PDF"), { target: { files: [new File(["x"], "x.pdf")] } });
+    fireEvent.change(screen.getByLabelText("Replacement file"), { target: { files: [new File(["x"], "x.pdf")] } });
     expect(await screen.findByText("This file is not a PDF, so choose the PDF of the financial statements.")).toBeInTheDocument();
     expect(screen.getByText("Not replaced").closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
   });
@@ -325,7 +340,7 @@ describe("Setup page", () => {
     expect(sent!.statements.find((s) => s.statement === "SOFP")?.pages).toEqual([20, 21]);
   });
 
-  it("shows a note whose title was not found as Not found with the orange dot", async () => {
+  it("shows a note whose title was not found as Not found with a Check label", async () => {
     mockFetch(routes(progress({ status: "done", map_saved: true }), {
       "GET /api/runs/5/map": { body: { map: { ...map, notes: [{ number: "7", title: "", first_page: 25, last_page: 25 }] } } },
     }));
@@ -333,7 +348,7 @@ describe("Setup page", () => {
     await screen.findByRole("heading", { name: "Statements" });
     fireEvent.click(screen.getByRole("button", { name: "Notes" }));
     const row = screen.getByText("Not found").closest("tr")!;
-    expect(within(row).getByRole("img", { name: "Check this" })).toBeInTheDocument();
+    expect(within(row).getByText("Check")).toBeInTheDocument();
     expect(within(row).getByText("p25").closest("td")).toHaveClass("nw");
   });
 
@@ -370,21 +385,29 @@ describe("Setup page", () => {
       expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
 
       fireEvent.click(screen.getByRole("button", { name: /RM thousands/ }));
-      expect(screen.getByLabelText("Amounts in")).toHaveValue("RM'000");
+      expect(valueOf(screen.getByLabelText("Amounts in"))).toBe("RM'000");
       expect(screen.getByLabelText("Amounts in")).toBeEnabled();
       expect(screen.getByRole("heading", { name: "Which layout does the statement of profit or loss use?" })).toBeInTheDocument();
 
       fireEvent.keyDown(window.document.body, { key: "3" });
-      expect(screen.getByLabelText("Profit or loss layout")).toHaveValue("Nature");
+      expect(valueOf(screen.getByLabelText("Profit or loss layout"))).toBe("Nature");
       expect(screen.getByRole("switch", { name: "Profit or loss" })).toHaveAttribute("aria-checked", "false");
       expect(screen.queryByRole("heading", { name: /Which layout/ })).toBeNull();
       expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
     });
 
-    it("opens the page a card's reason points to", async () => {
+    it("shows the page a card's reason points to in the Source panel", async () => {
       await asked();
+      const source = screen.getByRole("heading", { name: "Source" }).closest("section")!;
+      expect(within(source).getByText("Choose a statement or a page to see it here.")).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Page 7" }));
-      expect(screen.getByRole("dialog", { name: "Page 7" })).toBeInTheDocument();
+      // The page shows in the Source panel beside the form, not in a dialog over it.
+      expect(screen.queryByRole("dialog")).toBeNull();
+      expect(within(source).getByText("Page 7 of 37")).toBeInTheDocument();
+      expect(within(source).getByRole("img", { hidden: true })).toHaveAttribute("src", expect.stringContaining("/pages/7"));
+      // Choosing a statement replaces it.
+      fireEvent.click(screen.getByRole("button", { name: "Financial position" }));
+      expect(screen.queryByText("Page 7 of 37")).toBeNull();
     });
 
     it("leaves the field to the person when they answer in their own words", async () => {
@@ -392,7 +415,96 @@ describe("Setup page", () => {
       fireEvent.change(screen.getByLabelText("Something else"), { target: { value: "Check with the partner" } });
       fireEvent.click(screen.getByRole("button", { name: "Send" }));
       expect(screen.getByLabelText("Amounts in")).toBeEnabled();
-      expect(screen.getByLabelText("Amounts in")).toHaveValue("RM");
+      expect(valueOf(screen.getByLabelText("Amounts in"))).toBe("RM");
+    });
+  });
+
+  describe("reporting period and amounts in millions", () => {
+    const firstCard: NonNullable<SuggestedSetup["questions"]>[number] = {
+      field: "period", statement: null, question: "No figures for last year were found. Are these the company's first financial statements?",
+      reason: "Every statement has one column of amounts, and note 1 says the company was incorporated on 3 March 2026.", pages: [9],
+      choices: [
+        { value: "only", label: "Yes, this year only", effect: "Files this year's figures only", suggested: true },
+        { value: "both", label: "No, this year and last year", effect: "Files this year's and last year's figures", suggested: false },
+      ],
+    };
+    const first = { value: "yes", pages: [9], reason: firstCard.reason!, unsure: false };
+    const open = async (over: Partial<SuggestedSetup> = {}) => {
+      const sent: { body: Record<string, unknown> | null } = { body: null };
+      mockFetch(routes(progress({ status: "done", map_saved: true }), {
+        "GET /api/runs/5/setup": { body: { setup: { ...setup, ...over } } },
+        "POST /api/runs/5/setup": (init) => {
+          sent.body = JSON.parse(String(init?.body));
+          return { body: { run: run({ id: 5, status: "ready" }) } };
+        },
+      }));
+      render(<SetupPage runId={5} />);
+      await screen.findByRole("heading", { name: "Statements" });
+      return sent;
+    };
+    const start = async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+      await waitFor(() => expect(window.location.hash).toBe("#/runs/5"));
+    };
+    const period = (name: string) => within(screen.getByRole("radiogroup", { name: "Reporting period" })).getByRole("radio", { name });
+
+    it("starts at this year and last year and sends this year only when chosen", async () => {
+      const sent = await open();
+      expect(period("This year and last year")).toHaveAttribute("aria-checked", "true");
+      expect(period("This year only")).toHaveAttribute("aria-checked", "false");
+      expect(screen.queryByRole("heading", { name: /first financial statements/ })).toBeNull();
+      fireEvent.click(period("This year only"));
+      expect(period("This year only")).toHaveAttribute("aria-checked", "true");
+      await start();
+      expect(sent.body).toMatchObject({ first_statements: true });
+    });
+
+    it("asks before taking the Reader's suggestion of this year only, and keeps the choice locked until then", async () => {
+      const sent = await open({ first_statements: first, questions: [firstCard] });
+      expect(screen.getByRole("heading", { name: firstCard.question })).toBeInTheDocument();
+      expect(screen.getByText(firstCard.reason!)).toBeInTheDocument();
+      // Neither choice is on, both are locked, and the run cannot start.
+      expect(period("This year and last year")).toBeDisabled();
+      expect(period("This year and last year")).toHaveAttribute("aria-checked", "false");
+      expect(period("This year only")).toHaveAttribute("aria-checked", "false");
+      expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Page 9" })).toBeInTheDocument();
+
+      fireEvent.click(screen.getByRole("button", { name: /Yes, this year only/ }));
+      expect(screen.queryByRole("heading", { name: firstCard.question })).toBeNull();
+      expect(period("This year only")).toHaveAttribute("aria-checked", "true");
+      expect(period("This year only")).toBeEnabled();
+      await start();
+      expect(sent.body).toMatchObject({ first_statements: true });
+    });
+
+    it("keeps both years when the person says these are not first statements", async () => {
+      const sent = await open({ first_statements: first, questions: [firstCard] });
+      fireEvent.keyDown(window.document.body, { key: "2" });
+      expect(period("This year and last year")).toHaveAttribute("aria-checked", "true");
+      await start();
+      expect(sent.body).toMatchObject({ first_statements: false });
+    });
+
+    it("does not ask when the Reader saw last year's figures", async () => {
+      await open({ first_statements: { value: "no", pages: [14], reason: "Page 14 has two columns of amounts.", unsure: false } });
+      expect(screen.queryByRole("heading", { name: /first financial statements/ })).toBeNull();
+      expect(period("This year and last year")).toHaveAttribute("aria-checked", "true");
+      expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+    });
+
+    it("offers RM millions and sends it as printed", async () => {
+      const sent = await open();
+      const amounts = screen.getByLabelText("Amounts in");
+      expect(choicesOf(amounts).map((o) => o.label)).toEqual(["RM", "RM thousands", "RM millions"]);
+      pickOption(amounts, "RM'000,000");
+      await start();
+      expect(sent.body).toMatchObject({ unit: "RM'000,000" });
+    });
+
+    it("starts on RM millions when the Reader read millions", async () => {
+      await open({ unit: finding("RM'000,000") });
+      expect(valueOf(screen.getByLabelText("Amounts in"))).toBe("RM'000,000");
     });
   });
 

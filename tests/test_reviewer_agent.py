@@ -84,7 +84,7 @@ async def test_a_seeded_wrong_figure_is_corrected_through_a_comment_and_undo_res
     events = [e for e in list_events(run_id=run_id) if e["source"] == "review"]
     kinds = [e["kind"] for e in events]
     assert {"queued", "started", "saved", "answered", "checked", "notice", "done"} <= set(kinds)
-    assert any("1 of 1 comment(s) changed" in e["message"] for e in events if e["kind"] == "done")
+    assert any("1 of 1 comment changed" in e["message"] for e in events if e["kind"] == "done")
     listed = signed_in.get(f"/api/runs/{run_id}/comments").json()["comments"]
     assert [(c["author_kind"], c["status"]) for c in listed] == [("person", "answered"), ("agent", "open")]
     assert listed[1]["author_name"] == "reviewer" and listed[1]["round_id"] == sent["id"]

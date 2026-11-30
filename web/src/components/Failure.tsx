@@ -1,16 +1,11 @@
-import { Panel } from "./Panel";
-import { Status } from "./Status";
+import "./Failure.css";
 
-/** A failure on a screen: the dark-orange label and the server's sentence. */
+/** A failure on a screen: a red-tint box with what did not happen and the server's sentence. */
 export function Failure({ label, children }: { label: string; children: string }) {
   return (
-    <Panel className="sec" role="alert">
-      <div className="line">
-        <span>
-          <Status kind="failure">{label}</Status>
-        </span>
-      </div>
+    <div className="failure-box" role="alert" data-kind="failure">
+      <span className="failure-label">{label}</span>
       <p>{children}</p>
-    </Panel>
+    </div>
   );
 }

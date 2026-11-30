@@ -147,7 +147,7 @@ async def test_half_a_split_note_stays_open_and_is_recorded_open_at_the_end():
     assert point in returns(seen["placing"][-1], "report_coverage")[0]   # a report does not excuse it
     assert record(run_id)["coverage"]["open"] == [point]
     done = next(e for e in list_events(run_id=run_id) if e["kind"] == "done" and e["source"] == "notes")
-    assert "1 point(s) open" in done["message"]
+    assert "1 point open" in done["message"]
 
 
 def _note_six(field: str, double: bool = False) -> tuple:

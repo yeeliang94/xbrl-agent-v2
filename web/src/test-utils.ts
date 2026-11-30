@@ -1,3 +1,4 @@
+import { fireEvent } from "@testing-library/react";
 import { vi } from "vitest";
 import type { Model, Run, Settings, User } from "./api";
 
@@ -62,3 +63,28 @@ export const models: Model[] = [
   { id: "gpt-6.1-terra", provider: "openai", family: "terra", label: "GPT-6.1 Terra", available: true },
   { id: "claude-opus-5-5", provider: "anthropic", family: "claude", label: "Claude Opus 5.5", available: false },
 ];
+
+/** The app's dropdown (components/Select.tsx): its chosen value. */
+export const valueOf = (control: HTMLElement): string => (control as HTMLButtonElement).value;
+
+/** The app's dropdown: its choices, read by opening and closing the list. */
+export function choicesOf(control: HTMLElement): { value: string; label: string; disabled: boolean }[] {
+  fireEvent.click(control);
+  const list = document.getElementById(control.getAttribute("aria-controls") ?? "");
+  const found = Array.from(list?.querySelectorAll<HTMLElement>("[role=option]") ?? []).map((o) => ({
+    value: o.dataset.value ?? "",
+    label: o.textContent ?? "",
+    disabled: o.getAttribute("aria-disabled") === "true",
+  }));
+  fireEvent.click(control);
+  return found;
+}
+
+/** The app's dropdown: opens it and clicks the choice with this value, as a person would. */
+export function pickOption(control: HTMLElement, value: string) {
+  fireEvent.click(control);
+  const list = document.getElementById(control.getAttribute("aria-controls") ?? "");
+  const option = Array.from(list?.querySelectorAll<HTMLElement>("[role=option]") ?? []).find((o) => o.dataset.value === value);
+  if (!option) throw new Error(`The dropdown has no choice "${value}".`);
+  fireEvent.click(option);
+}

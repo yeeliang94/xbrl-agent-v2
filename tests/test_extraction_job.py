@@ -147,7 +147,7 @@ async def test_confirming_the_setup_runs_the_figures_agent_to_a_finished_stage(s
     messages = [e["message"] for e in list_events(run_id=run_id)]
     for expected in ("Extraction is queued: the statement of financial position.", "Saved 2 figure(s), 1 refused.",
                      "Working on the statement of financial position.",
-                     "The statement of financial position is filled, with 1 point(s) left open.",
+                     "The statement of financial position is filled, with 1 point left open.",
                      "Extraction is finished. The run is ready for review."):
         assert expected in messages, expected
     record = json.loads((output_dir() / "runs" / f"run-{run_id}" / "extraction-SOFP.json").read_text())

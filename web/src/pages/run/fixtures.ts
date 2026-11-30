@@ -104,7 +104,7 @@ export const guidance = (lines: string[], version = 1, company_id: number | null
 export const runDetail = (over: Partial<RunDetail> = {}): RunDetail => ({
   ...run({ id: 1 }),
   statements: [{ statement: "SOFP", name: "statement of financial position", layout: "CuNonCu", layout_label: "Current and non-current", pages: [7] }],
-  failure: null, working_on: null, open_question_id: null,
+  failure: null, working_on: null, working_on_all: [], open_question_id: null,
   stages: [{ name: "extract", status: "done", started_at: "2026-11-22T09:00:00Z", finished_at: "2026-11-22T09:01:00Z", error: null }],
   ...over,
 });

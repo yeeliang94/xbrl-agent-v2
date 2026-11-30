@@ -26,7 +26,7 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
   }, [field?.field_id, field?.revision, field?.value]);
   useEffect(() => setError(""), [field?.field_id]);
 
-  if (!field) return null;
+  if (!field) return <div className="empty">Pick a field to see its source</div>;
   const status = fieldStatus(field);
   const text = field.kind === "html";
 

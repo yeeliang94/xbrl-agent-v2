@@ -169,7 +169,7 @@ def test_model_list_on_the_gateway(client, monkeypatch):
 
 def test_run_list_is_empty_at_first(client):
     _sign_in(client, admin=False)
-    assert client.get("/api/runs").json() == {"runs": []}
+    assert client.get("/api/runs").json() == {"runs": [], "total": 0, "page": 0, "per_page": 25}
 
 
 def test_run_list_shape(client):
@@ -186,7 +186,7 @@ def test_run_list_shape(client):
         "id": 1, "company": "Acme Berhad", "year": 2025, "standard": "MFRS", "level": "Group",
         "status": "in_review", "updated_at": stamp, "owner_name": "ana", "owner_email": "ana@firm.com",
         "filename": None, "failed_stage": None,
-    }]}
+    }], "total": 1, "page": 0, "per_page": 25}
 
 
 def test_a_layout_the_standard_does_not_have_is_refused_when_the_run_is_created():
@@ -194,3 +194,19 @@ def test_a_layout_the_standard_does_not_have_is_refused_when_the_run_is_created(
         make_run([("SOFP", "CuNonCu"), ("SOCIE", "SoRE")], standard="MFRS")
     assert str(caught.value) == ("The SoRE layout of SOCIE does not exist for MFRS filings, "
                                  "so choose another layout.")
+
+
+def test_model_list_names_dated_ids_without_the_date_and_hides_dated_copies(client, monkeypatch):
+    _sign_in(client, admin=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+    async def fake_ids(provider):
+        return {"openai": [],
+                "anthropic": ["claude-haiku-4-5-20251001", "claude-sonnet-4-6", "claude-sonnet-4-6-20260101"]}[provider]
+
+    monkeypatch.setattr(catalog, "_ids_from", fake_ids)
+    models = {m["id"]: m for m in client.get("/api/models").json()["models"]}
+    assert models["claude-haiku-4-5-20251001"]["label"] == "Claude Haiku 4.5"   # only the dated id: kept
+    assert "claude-sonnet-4-6-20260101" not in models                          # the plain name is listed
+    assert models["claude-sonnet-4-6"]["label"] == "Claude Sonnet 4.6"
+    assert catalog.label("gpt-4o-2024-08-06") == "GPT-4o"

@@ -1,7 +1,7 @@
 """The "Needs you" list: everything that waits for a person, in one list
 (decision record 3, item 4; document-agent-lessons 5.2).
 
-Order: failed checks, Unsure figures, open agent comments, notes (too long,
+Order: failed checks, Unsure figures, Unsure report fields, open agent comments, notes (too long,
 to check, not placed, source gaps, missing required fields), then one group of alike lines answered at once. It ends with `passed`, the
 figures holding a value that no item names. Each item carries what the
 browser needs to open it.
@@ -13,6 +13,7 @@ import sqlite3
 from typing import Optional
 
 from app.catalog import lookup
+from app.catalog.reports import REPORTS, report_fields
 from app.checks.runner import read_checks
 from app.figures import store
 from app.notes import field_text, note_figures, store_reports
@@ -98,6 +99,38 @@ def _note_item(kind: str, title: str, message: str, **where) -> dict:
     return {"kind": kind, "title": title, "message": message, **_NO_FIGURE, **where}
 
 
+def _note_name(n) -> str:
+    """A note's title, with its part when it is split across fields, so two parts are told apart."""
+    title = note_parts.note_title(n)
+    return f"{title}, part {n['part']}" if n["parts"] > 1 else title
+
+
+def _first_sentence(text: str, limit: int = 90) -> str:
+    """The start of an agent's comment, as the title of a comment that names no figure or note."""
+    flat = " ".join((text or "").split())
+    sentence = re.split(r"(?<=[.;])\s", flat, maxsplit=1)[0].rstrip(".;")
+    return sentence if len(sentence) <= limit else sentence[:limit].rsplit(" ", 1)[0] + "…"
+
+
+def report_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
+    """Report fields the reports agent left Unsure: each waits for a person, like an Unsure figure."""
+    rows = {(r["report"], r["element_id"]): r for r in conn.execute(
+        "SELECT report, element_id, reason FROM report_fields WHERE run_id = ? AND status = 'unsure'", (run_id,))}
+    if not rows:
+        return []
+    run = conn.execute("SELECT standard FROM runs WHERE id = ?", (run_id,)).fetchone()
+    if run is None or not run["standard"]:
+        return []
+    out = []
+    for report in REPORTS:
+        for f in report_fields(report, run["standard"].lower()):
+            row = rows.get((report, f.element_id))
+            if row is not None:
+                out.append({"kind": "unsure", "title": f.label, "message": row["reason"], **_NO_FIGURE,
+                            "statement": report, "field_id": f.field_id})
+    return out
+
+
 def notes_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
     """What the notes need from a person, in order: fields too long for mTool, notes to check, notes in no
     field, open source gaps, and required fields no note fills that nobody left empty."""
@@ -109,7 +142,7 @@ def notes_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
     seen: set[str] = set()
     house = field_text.house(conn)
     for n in notes:
-        title = note_parts.note_title(n)
+        title = _note_name(n)
         uuid = n["node_uuid"]
         if uuid is None:
             loose.append(_note_item("unplaced_note", title, "This note is in no field, so mTool will not get it.",
@@ -135,8 +168,11 @@ def notes_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
             continue
         if r["kind"] == "source_gap":
             note = next((n for n in notes if n["id"] == r["note_id"]), None)
-            gaps.append(_note_item("note_gap", note_parts.note_title(note) if note else
-                                   (f"Note {r['note_number']}" if r["note_number"] else "The notes"),
+            # A gap with no note (a note the report lacks) is titled by its own first sentence, so two such
+            # gaps are told apart in the list.
+            gaps.append(_note_item("note_gap", _note_name(note) if note else
+                                   (f"Note {r['note_number']}" if r["note_number"]
+                                    else _first_sentence(r["reason"]) or "The notes"),
                                    r["reason"], note_id=r["note_id"], report_id=r["id"]))
         elif r["kind"] == "missing_mandatory_field" and not any(n["node_uuid"] == r["node_uuid"] for n in notes):
             missing.append(_note_item("missing_field", r["field_label"] or "A required field", r["reason"],
@@ -157,12 +193,14 @@ def needs_you(conn: sqlite3.Connection, run_id: int) -> dict:
     for r in conn.execute("SELECT * FROM figures WHERE run_id = ? AND certainty = 'unsure' ORDER BY id", (run_id,)):
         items.append({"kind": "unsure", "title": fields.title(r["concept_uuid"], r["period"]), "message": r["reason"],
                       **fields.where(r["concept_uuid"], r["period"], r["entity_scope"], r["id"])})
+    items += report_items(conn, run_id)
     for c in comments.list_comments(conn, run_id, ["open"]):
         if c["author_kind"] != "agent":
             continue
         t = c["target"]
         if t["statement"] == PROSE_STATEMENT:   # the notes agent's comment on the notes as a whole
-            items.append({"kind": "agent_comment", "title": "The notes", "message": c["text"],
+            items.append({"kind": "agent_comment", "title": _first_sentence(c["text"]) or "The notes",
+                          "message": c["text"],
                           "comment_id": c["id"], **_NO_FIGURE, "statement": PROSE_STATEMENT, "target_kind": "notes"})
             continue
         items.append({"kind": "agent_comment", "title": fields.title(t["concept_uuid"], t["period"]),

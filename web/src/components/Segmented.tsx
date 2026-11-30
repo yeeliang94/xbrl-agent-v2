@@ -1,9 +1,12 @@
 import { useRef, type KeyboardEvent } from "react";
+import { Count } from "./Count";
 import "./Segmented.css";
 
 export interface SegmentOption<T extends string> {
   value: T;
   label: string;
+  /** A small number after the label. Nothing is shown for zero. */
+  count?: number;
 }
 
 export interface SegmentedProps<T extends string> {
@@ -52,6 +55,7 @@ export function Segmented<T extends string>({ label, options, value, onChange, d
             onKeyDown={(event) => onKeyDown(event, index)}
           >
             {option.label}
+            {option.count !== undefined && <Count value={option.count} />}
           </button>
         );
       })}
