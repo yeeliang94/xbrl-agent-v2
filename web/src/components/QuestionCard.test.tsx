@@ -53,6 +53,16 @@ describe("Question card", () => {
     expect(onOther).toHaveBeenCalledWith("Ringgit, as printed");
   });
 
+  it("leaves a number typed into a dropdown to the dropdown", () => {
+    const { onChoose } = setup();
+    const box = document.createElement("button");
+    box.setAttribute("role", "combobox");
+    document.body.append(box);
+    fireEvent.keyDown(box, { key: "1" });
+    expect(onChoose).not.toHaveBeenCalled();
+    box.remove();
+  });
+
   it("ignores numbers beyond the choices", () => {
     const { onChoose } = setup();
     fireEvent.keyDown(document.body, { key: "4" });

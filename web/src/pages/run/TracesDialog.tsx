@@ -4,7 +4,7 @@ import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Switch } from "../../components/Switch";
 
-/** "Download traces": one zip of everything recorded for the run, the PDF only when switched on. */
+/** "Download run log": one zip of everything recorded for the run, the PDF only when switched on. */
 export function TracesDialog({ runId, open, onClose }: { runId: number; open: boolean; onClose: () => void }) {
   const [pdf, setPdf] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -26,7 +26,7 @@ export function TracesDialog({ runId, open, onClose }: { runId: number; open: bo
   return (
     <Dialog
       open={open}
-      title="Download traces"
+      title="Download run log"
       onClose={onClose}
       actions={
         <>

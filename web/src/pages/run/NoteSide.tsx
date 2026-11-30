@@ -79,7 +79,7 @@ function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note
     <div className="det">
       <div className="dh">
         <h3>{row.field_label}</h3>
-        {unsure && <Status kind="attention">Unsure</Status>}
+        {unsure && <Status kind="neutral">Unsure</Status>}
       </div>
       <div className="frow">
         <span>{column.label}</span>

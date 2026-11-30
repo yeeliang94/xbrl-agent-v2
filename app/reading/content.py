@@ -8,7 +8,7 @@ HTML holding only table structure: rows, cells and their spans.
 from __future__ import annotations
 
 import re
-from html import escape
+from html import escape, unescape
 from html.parser import HTMLParser
 from typing import Literal, Optional
 
@@ -149,12 +149,31 @@ class Block(BaseModel):
     def _shape(self):
         self.text = clean_text(self.text)
         self.items = [clean_text(i) for i in self.items if clean_text(i)]
+        # A heading's or paragraph's words given in html or items are still its words, plainly: take them as
+        # its text. Refusing them failed pages 1, 3, 10, 12 and 15 of Doc 4 with Claude Haiku 5.5 (30 November
+        # 2026), which kept the words in html after being told, then gave up. A table in there is not taken.
+        if self.type in ("heading", "paragraph") and not self.text and "<table" not in self.html.lower():
+            words = clean_text(unescape(re.sub(r"<[^>]+>", " ", self.html))) or " ".join(self.items)
+            if words:
+                self.text, self.html, self.items = words, "", []
+        # Each message names the field to fill and the field the words were put in (live run, 30 November
+        # 2026: "A heading block needs its text" did not say the words sat in html, and the model repeated it).
+        misplaced = next((name for name, value in (("html", self.html), ("items", self.items), ("text", self.text))
+                          if value), None)
+        if self.type in ("heading", "paragraph") and not self.text and "<table" in self.html.lower():
+            raise ValueError(f"This {self.type} block holds a table in its html; set its type to table.")
         if self.type in ("heading", "paragraph") and not self.text:
-            raise ValueError(f"A {self.type} block needs its text.")
+            raise ValueError(f"A {self.type} block's words go in its text field"
+                             + (f", not in {misplaced}; move them to text." if misplaced
+                                else "; give the words as printed."))
         if self.type == "heading" and self.level == 0:
             self.level = 2
         if self.type == "list" and not self.items:
-            raise ValueError("A list block needs its items.")
+            raise ValueError("A list block's entries go in its items field, one string per entry"
+                             + (f", not in {misplaced}; move them to items." if misplaced else "."))
+        if self.type == "table" and not self.html.strip() and misplaced:
+            raise ValueError(f"A table block goes in its html field as a <table>, not in {misplaced}; "
+                             "move it to html.")
         if self.type == "table":
             html, _, problems = read_table(self.html)
             if problems:

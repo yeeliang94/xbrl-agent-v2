@@ -10,7 +10,8 @@ An orchestrating session reads `docs/HANDOFF.md` before anything else.
 2. `docs/requirements.md` section 3: the lessons from v1 that must hold.
 3. `docs/api-contract.md`: what the browser and the server say to each other.
 4. `docs/build-log.md`: which step is in progress and what is already done.
-5. `prototypes/review-prototype-v3.html`: the approved look and behaviour (v3 supersedes v2); `prototypes/review-prototype-v4.html` for the notes screens.
+5. `prototypes/new-look-prototype.html`: the approved look (it redraws v3 in the new look). `prototypes/review-prototype-v3.html` and `prototypes/review-prototype-v4.html` (the notes screens) still set the behaviour.
+6. `docs/design.md`: how the browser app looks. Read it before any UI work.
 
 v1's latest code is in `.v1-reference/` inside this repository (commit
 `4bb9c6bf`, not committed here). Read v1 from there. The copy on the Desktop
@@ -89,15 +90,20 @@ badly when they are boxed in by rules written for last month's document.
 
 ## Browser app
 
-- Colours, spacing and type come from `web/src/styles/tokens.css` only. The
-  values are those in the prototype's `:root`.
+- `docs/design.md` is the design system (owner approved its direction on
+  30 November 2026). It sets the colours, the four font sizes, the two
+  corner sizes, the alignment checks and the wording.
+- Colours, spacing and type come from `web/src/styles/tokens.css` only.
+  The tokens and the shared parts hold the new look. Never type a value
+  into a component or screen.
 - One component per job: one button, one switch, one dropdown, one table,
   one status, one dialog. Reuse before adding.
-- No helper text under fields, no small labels above titles, no coloured
-  edge lines, no tinted status pills. A status is a dot and a word. A
-  failure is the one exception: a filled dark-orange label with white text,
-  as in the prototype.
-- Sentence case. Two weights: regular and medium.
+- No helper text under fields, no small labels above titles, no small
+  print under rows, no coloured edge lines, no dots, no pills. A status is
+  a word in a small label: grey normally, orange tint when the user must
+  review, red tint for a failure.
+- Sentence case. Two weights: regular and semibold. Semibold is for titles
+  only.
 
 ## Tests
 

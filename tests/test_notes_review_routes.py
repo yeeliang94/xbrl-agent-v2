@@ -196,6 +196,18 @@ def test_the_notes_needs_you_items_appear_and_clear(client):
     assert items() == []
 
 
+def test_gaps_on_notes_the_report_lacks_are_told_apart_by_their_reason(client):
+    """Live run, 30 November 2026: two gaps with no note were both listed as "The notes"."""
+    run_id = _review_run(client)
+    with db.connect(immediate=True) as conn:
+        for reason in ("The report shows no share capital note. It is limited by guarantee.",
+                       "The report shows no related-party note. Page 6 names a holding company."):
+            store_reports.add_report(conn, run_id, "source_gap", reason=reason, actor_name="notes", pages=[18])
+    found = client.get(f"/api/runs/{run_id}/needs-you").json()["items"]
+    assert [i["title"] for i in found if i["kind"] == "note_gap"] == [
+        "The report shows no share capital note", "The report shows no related-party note"]
+
+
 def test_a_field_too_long_for_mtool_is_a_needs_you_item(client, monkeypatch):
     from app.notes.render import fit
 

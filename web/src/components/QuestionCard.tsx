@@ -28,7 +28,9 @@ export interface QuestionCardProps {
   disabled?: boolean;
 }
 
-const typing = (target: EventTarget | null) => target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName);
+// A field or a dropdown takes its own keys: a digit typed there is not an answer.
+const typing = (target: EventTarget | null) =>
+  target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.getAttribute("role") === "combobox");
 
 /** A scope question: evidence with page links, choices with key numbers, and "Something else". */
 export function QuestionCard({ question, evidence, choices, onChoose, onOther, onPage, inset = false, disabled = false }: QuestionCardProps) {

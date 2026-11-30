@@ -19,7 +19,7 @@ export interface NotesNav {
   /** The open template, and the note or missing field open in it. */
   template: string | null;
   open: { kind: NoteItem["kind"]; id: number } | null;
-  /** The notes agent is placing notes: each template shows a spinner. */
+  /** The notes agent is placing notes: the Notes heading shows a spinner. */
   working: boolean;
   onTemplate: (group: NoteGroup) => void;
   onItem: (item: NoteItem) => void;
@@ -33,8 +33,8 @@ export interface RunNavProps {
   layouts?: Layouts;
   section: Section | null;
   counts: Partial<Record<Section, number>>;
-  /** The statement the agent is working on, marked with a spinner. */
-  working: Section | null;
+  /** The statements the figures agent is filling now: one agent fills them all at once, so each spins. */
+  working: Section[];
   onSection: (section: Section) => void;
   notes?: NotesNav;
   /** The three reports, once the run has them; `reportsWorking` while the reports agent fills them. */
@@ -46,10 +46,13 @@ export interface RunNavProps {
 function NotesLinks({ notes }: { notes: NotesNav }) {
   return (
     <>
-      <div className="nav-group">Notes</div>
+      <div className="nav-group">
+        <span>Notes</span>
+        {notes.working && <Spinner />}
+      </div>
       <button type="button" className={notes.map.on ? "nav-link on" : "nav-link"} aria-current={notes.map.on ? "page" : undefined} onClick={notes.map.onOpen}>
         <span>Placement map</span>
-        {notes.working ? <Spinner /> : <Count value={notes.map.count} />}
+        {!notes.working && <Count value={notes.map.count} />}
       </button>
       {notes.groups.map((g) => {
         const open = notes.template === g.templateId;
@@ -59,7 +62,7 @@ function NotesLinks({ notes }: { notes: NotesNav }) {
           <div key={g.templateId || "not-placed"} className="nav-tree">
             <button type="button" className={on ? "nav-link on" : "nav-link"} title={g.name} aria-current={on ? "page" : undefined} aria-expanded={multi ? open : undefined} onClick={() => notes.onTemplate(g)}>
               <span>{g.name}</span>
-              {notes.working ? <Spinner /> : open && multi ? null : <Count value={g.count} />}
+              {notes.working || (open && multi) ? null : <Count value={g.count} />}
             </button>
             {open &&
               multi &&
@@ -93,7 +96,7 @@ function NotesLinks({ notes }: { notes: NotesNav }) {
 export function RunNav({ statements, layouts, section, counts, working, onSection, notes, reports = [], reportsWorking = false }: RunNavProps) {
   const slot = useContext(NavSlot);
   if (!slot) return null;
-  const link = (key: Section, label: string, spin = working === key) => (
+  const link = (key: Section, label: string, spin = working.includes(key)) => (
     <button key={key} type="button" className={section === key ? "nav-link on" : "nav-link"} title={label} aria-current={section === key ? "page" : undefined} onClick={() => onSection(key)}>
       <span>{label}</span>
       {spin ? <Spinner /> : <Count value={counts[key] ?? 0} />}
@@ -106,8 +109,13 @@ export function RunNav({ statements, layouts, section, counts, working, onSectio
       {link("checks", "Checks")}
       {link("guidance", "Guidance")}
       {link("compare", "Compare")}
-      {reports.length > 0 && <div className="nav-group">Reports</div>}
-      {reports.map((r) => link(r.report, r.name, reportsWorking))}
+      {reports.length > 0 && (
+        <div className="nav-group">
+          <span>Reports</span>
+          {reportsWorking && <Spinner />}
+        </div>
+      )}
+      {reports.map((r) => link(r.report, r.name, false))}
       {notes && notes.groups.length > 0 && <NotesLinks notes={notes} />}
     </>,
     slot,

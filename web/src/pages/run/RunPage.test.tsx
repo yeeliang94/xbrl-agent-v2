@@ -54,7 +54,7 @@ describe("Run screen", () => {
     expect(screen.queryByText("Filed as Cash and cash equivalents")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Other payables and accruals, Last year" })).toHaveTextContent("389,200");
     expect(screen.getByText("Does not tally").closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
-    expect(screen.getByRole("button", { name: "Download traces" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download run log" })).toBeInTheDocument();
   });
 
   it("lists what needs a person, ends with the passed count, and opens an item's figure", async () => {
@@ -62,7 +62,7 @@ describe("Run screen", () => {
     render(<RunPage runId={1} user={admin} />);
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
     expect(screen.queryByText(/passed their checks/)).not.toBeInTheDocument();
-    expect(tab("Needs you")).toHaveTextContent("3");
+    expect(tab("For review")).toHaveTextContent("3");
     expect(screen.getByText("Check failed")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Other receivables, this year"));
     expect(tab("Source")).toHaveAttribute("aria-selected", "true");
@@ -90,10 +90,10 @@ describe("Run screen", () => {
       </NavSlot.Provider>,
     );
     fireEvent.click(await within(slot).findByRole("button", { name: /Checks/ }));
-    fireEvent.click(tab("Needs you"));
+    fireEvent.click(tab("For review"));
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
     expect(screen.queryByText("Check failed")).not.toBeInTheDocument();
-    expect(tab("Needs you")).toHaveTextContent("2");
+    expect(tab("For review")).toHaveTextContent("2");
     slot.remove();
   });
 
@@ -111,7 +111,7 @@ describe("Run screen", () => {
     fireEvent.keyDown(screen.getByRole("button", { name: "Cash and bank balances, This year" }), { key: "Escape" });
     expect(screen.getByRole("button", { name: "Cash and bank balances, This year" })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByRole("button", { name: "Cash and bank balances, This year" })).toHaveFocus();
-    expect(tab("Needs you")).toHaveAttribute("aria-selected", "true");
+    expect(tab("For review")).toHaveAttribute("aria-selected", "true");
   });
 
   it("moves through Needs you with the arrow keys, opening each figure and keeping the list in view", async () => {
@@ -120,7 +120,7 @@ describe("Run screen", () => {
     const first = (await screen.findByText("Total assets equal total equity and liabilities")).closest("button")!;
     first.focus();
     fireEvent.keyDown(first, { key: "ArrowDown" });
-    expect(tab("Needs you")).toHaveAttribute("aria-selected", "true");
+    expect(tab("For review")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByText("Other receivables, this year").closest("button")).toHaveFocus();
     expect(await screen.findByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("aria-pressed", "true");
   });
@@ -133,7 +133,7 @@ describe("Run screen", () => {
     fireEvent.keyDown(second, { key: "ArrowUp" });
     await waitFor(() => expect(screen.getByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true"));
     expect(fetch.mock.calls.some(([u]) => String(u).includes("order=template"))).toBe(false);
-    expect(tab("Needs you")).toHaveAttribute("aria-selected", "true");
+    expect(tab("For review")).toHaveAttribute("aria-selected", "true");
     const first = screen.getByText("Total assets equal total equity and liabilities").closest("button")!;
     fireEvent.keyDown(first, { key: "Escape" });
     expect(screen.getByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "false");
@@ -145,7 +145,7 @@ describe("Run screen", () => {
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Show each" }));
     fireEvent.keyDown(within(document.querySelector(".alike") as HTMLElement).getByRole("button", { name: /Cash and bank balances/ }), { key: "ArrowDown" });
-    expect(tab("Needs you")).toHaveAttribute("aria-selected", "true");
+    expect(tab("For review")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
   });
 
@@ -160,12 +160,51 @@ describe("Run screen", () => {
     await waitFor(() => expect(screen.getByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveFocus());
   });
 
-  it("opens an agent's comment on the notes as a whole in Comments", async () => {
-    const onNotes = { kind: "agent_comment" as const, title: "The notes", message: "Note 4 repeats note 3.", statement: "NOTES" as const, comment_id: 9 };
-    mockFetch(routes({}, { "GET /api/runs/1/needs-you": { body: { items: [onNotes], passed: 0 } } }));
+  it("opens an agent's comment on the notes as a whole in Comments, where it shows with Done", async () => {
+    const onNotes = { kind: "agent_comment" as const, title: "Note 4 repeats note 3", message: "Note 4 repeats note 3.", statement: "NOTES" as const, comment_id: 9 };
+    const onNotesTarget = { kind: "statement" as const, statement: "NOTES" as const, concept_uuid: null, period: null, entity_scope: null, dimension_key: "", field_label: "The notes", figure_id: null };
+    const earlier = comment({ id: 8, author_kind: "agent", author_name: "notes", text: "Note 2 sits whole in one field.", target: onNotesTarget });
+    const agentComment = comment({ id: 9, author_kind: "agent", author_name: "notes", text: "Note 4 repeats note 3.", target: onNotesTarget });
+    mockFetch(routes({ comments: [earlier, agentComment] }, { "GET /api/runs/1/needs-you": { body: { items: [onNotes], passed: 0 } } }));
     render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByText("The notes"));
+    fireEvent.click(await screen.findByText("Note 4 repeats note 3"));
     expect(tab("Comments")).toHaveAttribute("aria-selected", "true");
+    expect(tab("Comments")).toHaveTextContent("2");
+    // The comment opened is listed first, so it is in view; the other stays below it.
+    const shown = screen.getAllByText(/Note 4 repeats note 3\.|Note 2 sits whole/).map((e) => e.textContent);
+    expect(shown).toEqual(["Note 4 repeats note 3.", "Note 2 sits whole in one field."]);
+    expect(screen.getAllByRole("button", { name: "Done" })).toHaveLength(2);
+    expect(screen.queryByText("No comments")).toBeNull();
+  });
+
+  it("opens an agent's comment on a line the report does not print in the template order, with the comment", async () => {
+    const onTotal = { kind: "agent_comment" as const, title: "Total liabilities, this year", message: "The printed total leaves out the lease.", comment_id: 6, statement: "SOFP" as const, concept_uuid: "tl", period: "CY" as const, entity_scope: "Company" as const, figure_id: 50 };
+    const total = { ...sofp.rows[4], label: "Total liabilities", field_label: "Total liabilities", printed_label: "Total liabilities", concept_uuid: "tl", cells: { "Company:CY": { ...sofp.rows[4].cells["Company:CY"], figure_id: 50 }, "Company:PY": { ...sofp.rows[4].cells["Company:PY"], figure_id: 51 } } };
+    const agentComment = comment({ id: 6, author_kind: "agent", author_name: "figures", text: "The printed total leaves out the lease.", target: { kind: "figure", statement: "SOFP", concept_uuid: "tl", period: "CY", entity_scope: "Company", dimension_key: "", field_label: "Total liabilities", figure_id: 50 } });
+    const fetch = mockFetch(
+      routes({ comments: [agentComment] }, {
+        "GET /api/runs/1/needs-you": { body: { items: [onTotal], passed: 0 } },
+        "GET /api/runs/1/statements/SOFP?order=template": { body: { ...sofp, order: "template", rows: [...sofp.rows, total] } },
+      }),
+    );
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Total liabilities, this year"));
+    await waitFor(() => expect(fetch.mock.calls.some(([u]) => String(u) === "/api/runs/1/statements/SOFP?order=template")).toBe(true));
+    expect(await screen.findByRole("button", { name: "Total liabilities, This year" })).toHaveAttribute("aria-pressed", "true");
+    expect(screen.getByText("The printed total leaves out the lease.")).toBeInTheDocument();
+  });
+
+  it("opens a report field the agent left Unsure on its report", async () => {
+    const field = { report: "AUDITORS_REPORT", field_id: "AUD-5", element_id: "x", label: "Disclosure of auditor's report to members", kind: "text", choices: [], row: 5, status: "unsure", value: null, reason: "The opinion page is cut.", pages: [10], revision: 1, updated_by: "reports", actor_kind: "agent", updated_at: null };
+    const reports = ["DIRECTORS_REPORT", "STATEMENT_BY_DIRECTORS", "AUDITORS_REPORT"].map((code, i) => ({
+      report: code, name: ["Directors' report", "Statement by directors", "Auditors' report"][i], sheet: "S", fields: i === 2 ? [field] : [], assessed: 1, total: 22,
+    }));
+    const item = { kind: "unsure" as const, title: field.label, message: field.reason, statement: "AUDITORS_REPORT" as const, field_id: "AUD-5" };
+    mockFetch(routes({}, { "GET /api/runs/1/needs-you": { body: { items: [item], passed: 0 } }, "GET /api/runs/1/reports": { body: { stage: { status: "done", error: null }, reports } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText(field.label));
+    expect(tab("Source")).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("The opinion page is cut.")).toBeInTheDocument();
   });
 
   it("unfolds the explanation of a check that has no line to open", async () => {
@@ -200,8 +239,8 @@ describe("Run screen", () => {
     mockFetch(routes({ status: "extracting", events: [event(1, "Extraction is queued: the balance sheet.")] }));
     render(<RunPage runId={1} user={admin} />);
     expect(await screen.findByText("Extraction is queued: the balance sheet.")).toBeInTheDocument();
-    fireEvent.click(tab("Needs you"));
-    expect(screen.getByText("Shown when the agent finishes")).toBeInTheDocument();
+    fireEvent.click(tab("For review"));
+    expect(screen.getByText("Shown when the agents finish")).toBeInTheDocument();
   });
 
   it("confirms a figure when the person says it is right", async () => {
@@ -315,18 +354,17 @@ describe("Run screen", () => {
     await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/5/reply")).toEqual([{ text: "The payables lines." }]));
   });
 
-  it("folds a finished run's activity into one line and unfolds it", async () => {
+  it("lists a finished run's agents and shows the picked one's steps, without the loop's counters", async () => {
     const events = [event(1, "Mapped 48 pages."), event(2, "Step 1 of at most 40.", { kind: "step" }), event(3, "Read page 7.", { pages: [7] }), event(4, "Saved 12 figure(s)."), event(10, "Extraction is finished.")];
     mockFetch(routes({ events }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    const fold = await screen.findByRole("button", { name: /Worked through 4 steps/ });
-    expect(fold).toHaveTextContent("00:09");
-    expect(screen.queryByText("Read page 7.")).toBeNull();
-    fireEvent.click(fold);
-    expect(screen.getByText("Read page 7.")).toBeInTheDocument();
+    const agent = await screen.findByRole("listitem");
+    expect(agent).toHaveTextContent("Figures");
+    expect(agent).toHaveTextContent("00:09");
+    expect(screen.getByText(/Read page 7\./)).toBeInTheDocument();
     expect(screen.queryByText("Step 1 of at most 40.")).toBeNull();
-    // Chips come from the event's pages, not from its wording.
+    // Page links come from the event's pages, not from its wording.
     expect(screen.getAllByRole("button", { name: /^Page / })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Page 7" }));
     expect(screen.getByRole("dialog", { name: "Page 7" })).toBeInTheDocument();
@@ -381,7 +419,7 @@ describe("Run screen", () => {
   });
 
   it("puts the spinner on the statement the agent is working on", async () => {
-    mockFetch(routes({ status: "extracting", detail: { working_on: "SOFP" } }));
+    mockFetch(routes({ status: "extracting", detail: { working_on: "SOFP", working_on_all: ["SOFP"] } }));
     const slot = document.createElement("div");
     document.body.appendChild(slot);
     render(
@@ -414,14 +452,14 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({ events: [event(1, "Checking the payables against note 14.", { kind: "looked", source: "reviewer", pages: [7, 21] })] }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    const line = (await screen.findByText("Checking the payables against note 14.")).closest(".fl") as HTMLElement;
+    const line = (await screen.findAllByText(/Checking the payables against note 14\./)).map((e) => e.closest(".st")).find(Boolean) as HTMLElement;
     expect(within(line).getByRole("button", { name: "Page 7" })).toBeInTheDocument();
     expect(within(line).getByRole("button", { name: "Page 21" })).toBeInTheDocument();
     const reads = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/events"));
     expect(reads.every((u) => u.includes("hide_internal=true"))).toBe(true);
   });
 
-  it("shows a stopped round with a plain dot, not the failure label", async () => {
+  it("shows a stopped round with a grey label, not the failure label", async () => {
     mockFetch(routes({ comments: [comment({ status: "open" })], rounds: [round({ status: "stopped", summary: null, error: "Stopped on request." })] }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
@@ -437,7 +475,7 @@ describe("Run screen", () => {
     fetch.mockImplementation((input, init) => (String(input) === "/api/runs/1/needs-you" ? needsYou : real(input, init)));
     render(<RunPage runId={1} user={admin} />);
     expect(screen.getByRole("heading", { name: "Loading run" })).toBeInTheDocument();
-    expect(await screen.findByText("Loading what needs you")).toBeInTheDocument();
+    expect(await screen.findByText("Loading items for review")).toBeInTheDocument();
     answer(new Response(JSON.stringify(needs), { status: 200, headers: { "Content-Type": "application/json" } }));
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
     expect(screen.queryByText(/passed their checks/)).not.toBeInTheDocument();
@@ -457,7 +495,7 @@ describe("Run screen", () => {
     const fetch = vi.mocked(globalThis.fetch);
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    await screen.findByRole("button", { name: /Worked through 25 steps/ });
+    await screen.findByText(/Step 25\./);
     const urls = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/events"));
     expect(urls[0]).toContain("limit=500");
     expect(urls[1]).toContain("after_id=1");
@@ -569,8 +607,8 @@ describe("Run screen", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Download traces" }));
-    const dialog = screen.getByRole("dialog", { name: "Download traces" });
+    fireEvent.click(await screen.findByRole("button", { name: "Download run log" }));
+    const dialog = screen.getByRole("dialog", { name: "Download run log" });
     fireEvent.click(within(dialog).getByRole("switch", { name: "Include the uploaded PDF" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
     await waitFor(() => expect(fetch.mock.calls.map(([u]) => String(u))).toContain("/api/runs/1/traces?include_pdf=1"));
@@ -728,7 +766,7 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({}, { "GET /api/runs/1/statements/SOFP": { body: { ...sofp, rows } }, "POST /api/runs/1/figures/31/confirm": { body: { figure: {} } } }));
     render(<RunPage runId={1} user={admin} />);
     await openCell("Other payables and accruals, Last year");
-    expect(screen.getByText("Needs a person").closest("[data-kind]")).toHaveAttribute("data-kind", "attention");
+    expect(screen.getByText("Needs a person").closest("[data-kind]")).toHaveAttribute("data-kind", "neutral");
     expect(screen.getByText("Kept as filed in last year's workbook.")).toBeInTheDocument();
     expect(screen.getByText("Report, page 13").nextSibling).toHaveTextContent("389,200");
     fireEvent.click(screen.getByRole("button", { name: "Keep the workbook's" }));

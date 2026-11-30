@@ -1,16 +1,24 @@
-import { useRef, useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { api, errorMessage, type RunDocument } from "../../api";
 import { Button } from "../../components/Button";
 import { Failure } from "../../components/Failure";
 import { Panel } from "../../components/Panel";
 import { Status } from "../../components/Status";
 import { navigate } from "../../router";
+import { ACCEPT } from "../NewRunPage";
 
 /**
  * The run's document. With `runId` (setup ready, or reading failed; never
- * while reading), Replace uploads another PDF as a new run, deletes this run
+ * while reading), Replace uploads another file as a new run, deletes this run
  * and opens the new run's setup page.
  */
+/** "38 pages", or for a workbook its sheets: "10 sheets". */
+export function documentCount(document: RunDocument): string {
+  const count = document.kind === "excel" && document.sheets ? document.sheets.length : document.page_count;
+  const word = document.kind === "excel" && document.sheets ? "sheet" : "page";
+  return `${count} ${word}${count === 1 ? "" : "s"}`;
+}
+
 export function DocumentPanel({ document, runId }: { document: RunDocument | null; runId?: number }) {
   const input = useRef<HTMLInputElement>(null);
   const [replacing, setReplacing] = useState("");
@@ -41,7 +49,7 @@ export function DocumentPanel({ document, runId }: { document: RunDocument | nul
       <Panel title="Document">
         <div className="line">
           <span>{document?.filename ?? ""}</span>
-          {document && <span className="meta mono">{document.page_count} pages</span>}
+          {document && <span className="meta mono">{documentCount(document)}</span>}
           {runId !== undefined &&
             (replacing ? (
               <Status kind="working">{`Uploading ${replacing}`}</Status>
@@ -54,29 +62,41 @@ export function DocumentPanel({ document, runId }: { document: RunDocument | nul
             <input
               ref={input}
               type="file"
-              accept=".pdf,application/pdf"
-              aria-label="Replacement PDF"
+              accept={ACCEPT}
+              aria-label="Replacement file"
               hidden
               onChange={(event) => void replace(event.target.files?.[0])}
             />
           )}
         </div>
+        {/* An Excel sheet whose formulas were saved without a result: those cells read as empty. */}
+        {document?.sheets?.filter((s) => s.notice).map((s) => (
+          <p key={s.name}>{s.notice}</p>
+        ))}
       </Panel>
     </>
   );
 }
 
-export function SetupHeader({ onStart, starting = false, ready = false }: { onStart?: () => void; starting?: boolean; ready?: boolean }) {
+/** The setup page's header. With `onStart` (the setup form) it offers Cancel and Start run; while the
+ * document is read it offers only `action`: Stop or Try again, or nothing. */
+export function SetupHeader({ onStart, starting = false, ready = false, action }: { onStart?: () => void; starting?: boolean; ready?: boolean; action?: ReactNode }) {
   return (
     <div className="page-header">
       <h1>New run</h1>
       <span className="spacer" />
-      <Button variant="quiet" onClick={() => navigate({ name: "runs" })}>
-        Cancel
-      </Button>
-      <Button variant="primary" disabled={!ready || starting} onClick={onStart}>
-        Start run
-      </Button>
+      {onStart ? (
+        <>
+          <Button variant="quiet" onClick={() => navigate({ name: "runs" })}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!ready || starting} onClick={onStart}>
+            Start run
+          </Button>
+        </>
+      ) : (
+        action
+      )}
     </div>
   );
 }

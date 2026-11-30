@@ -75,15 +75,17 @@ def test_a_persons_confirm_marks_every_not_sure_look_done_and_undo_brings_them_a
     assert looked["history_id"] == client.get(f"{base}/history").json()["history"][-1]["id"]
 
 
-def test_the_notes_agents_comment_on_the_notes_as_a_whole_is_titled_the_notes_in_needs_you(client):
+def test_the_notes_agents_comment_on_the_notes_as_a_whole_is_titled_by_its_first_sentence_in_needs_you(client):
     run_id = _review_run(client)
     target = {"kind": "statement", "statement": "NOTES", "concept_uuid": None, "period": None,
               "entity_scope": None, "dimension_key": ""}
     with db.connect(immediate=True) as conn:
-        comment_id = comments.add_agent_comment(conn, run_id, "notes", target, "Note 9 is printed twice.")
+        comment_id = comments.add_agent_comment(conn, run_id, "notes", target,
+                                                "Note 9 is printed twice. Keep the first one.")
     item = next(i for i in client.get(f"/api/runs/{run_id}/needs-you").json()["items"]
                 if i.get("comment_id") == comment_id)
-    assert item["title"] == "The notes" and item["statement"] == "NOTES" and item["target_kind"] == "notes"
+    assert item["title"] == "Note 9 is printed twice" and item["message"].endswith("Keep the first one.")
+    assert item["statement"] == "NOTES" and item["target_kind"] == "notes"
     assert item["concept_uuid"] is None and item["figure_id"] is None
 
 

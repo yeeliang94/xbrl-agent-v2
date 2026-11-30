@@ -4,11 +4,11 @@ import type { StatusKind } from "../components/Status";
 /** How each run status reads in the list. */
 export const RUN_STATUS: Record<RunStatus, { label: string; kind: StatusKind }> = {
   reading: { label: "Reading", kind: "working" },
-  setup: { label: "Setup", kind: "attention" },
+  setup: { label: "Setup", kind: "neutral" },
   ready: { label: "Ready", kind: "neutral" },
   extracting: { label: "Extracting", kind: "working" },
-  needs_answer: { label: "Needs you", kind: "attention" },
-  in_review: { label: "In review", kind: "attention" },
+  needs_answer: { label: "Review required", kind: "attention" },
+  in_review: { label: "In review", kind: "neutral" },
   correcting: { label: "Correcting", kind: "working" },
   filed: { label: "Filed", kind: "finished" },
   failed: { label: "Failed", kind: "failure" },

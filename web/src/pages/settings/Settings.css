@@ -1,0 +1,52 @@
+/* The Settings page's sections (prototypes/admin-prototype.html). */
+.settings-tabs { flex: none; margin-bottom: var(--space-5); }
+
+/* The full-width column for the sections that hold a table. */
+.settings-col {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  overflow: auto;
+  padding-bottom: var(--space-7);
+}
+.settings-col > * { flex: none; }
+
+/* A short form, as on the Account section: label left, control right, the button at the bottom right. */
+.form { display: flex; flex-direction: column; gap: var(--space-4); }
+.form .btn { align-self: flex-end; }
+
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); color: var(--muted); }
+
+/* A short list where exactly one choice is on, each with what it means: bordered rows, as a question's answers. */
+.role-opts { display: flex; flex-direction: column; gap: var(--space-2); }
+.role-opt {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--row-h);
+  padding: var(--space-2) var(--space-4);
+  border: var(--hairline) solid var(--edge);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  cursor: pointer;
+  text-align: left;
+  transition: background var(--fast), border-color var(--fast);
+}
+.role-opt:hover { background: var(--tint); }
+.role-opt.on { border-color: var(--ink); box-shadow: 0 0 0 var(--hairline) var(--ink); }
+.role-opt span:nth-of-type(1) { width: var(--opt-name-w); flex: none; }
+.role-opt span:nth-of-type(2) { color: var(--muted); }
+.role-opt:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+
+/* A temporary password, shown once */
+.secret {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  background: var(--bg);
+  border-radius: var(--radius);
+  padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
+}
+.secret span { flex: 1; font-variant-numeric: tabular-nums; }

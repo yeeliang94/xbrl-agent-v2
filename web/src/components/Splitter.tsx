@@ -126,7 +126,7 @@ export function useSidePanel(key: string, widthToken: string, minToken: string) 
     setBox(el);
   }, []);
   // Sizes from tokens.css, read once.
-  const [sizes] = useState(() => ({ min: tokenPx(minToken, 320), initial: tokenPx(widthToken, 420), work: tokenPx("--work-min-w", 480), gap: tokenPx("--space-4", 16) }));
+  const [sizes] = useState(() => ({ min: tokenPx(minToken, 320), initial: tokenPx(widthToken, 420), work: tokenPx("--work-min-w", 480), gap: tokenPx("--panel-gap", 24) }));
   const { min } = sizes;
   const [width, setWidth] = usePanelWidth(key, sizes.initial, min);
   const max = () => (node.current?.clientWidth ?? Infinity) - sizes.work - sizes.gap;
@@ -157,7 +157,7 @@ export function useSidePanel(key: string, widthToken: string, minToken: string) 
       panel="end"
       onChange={setWidth}
       onPreview={(w) => node.current?.style.setProperty(widthToken, `${w}px`)}
-      at={`calc(var(${widthToken}) + var(--space-4) / 2)`}
+      at={`calc(var(${widthToken}) + var(--panel-gap) / 2)`}
     />
   );
   return { ref, style, splitter };

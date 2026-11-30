@@ -68,7 +68,10 @@ def _category(dimension_key: str) -> str:
 
 class PriorYearComparativesCheck:
     name = "prior_year_comparatives"
-    title = "Last year's figures agree with the report"
+    # Named for what it compares: the figures kept from last year's workbook. Read as "last year's figures"
+    # it looked like a check of the report's comparative column and was taken as cover for a wrong one
+    # (live run, 30 November 2026).
+    title = "Figures kept from last year's workbook agree with the report"
     required_statements: set = set()
 
     def applies_to(self, ctx: CheckContext) -> bool:
@@ -77,7 +80,8 @@ class PriorYearComparativesCheck:
     def run(self, ctx: CheckContext, tolerance: float) -> CheckResult:
         items = ctx.comparisons
         if not items:
-            return CheckResult(self.name, "not_applicable", message="No figures were kept from last year's workbook.")
+            return CheckResult(self.name, "not_applicable", message=(
+                "No figures were kept from a starting workbook, so there is nothing to compare."))
         label_of = {line.concept_uuid: line.label.lstrip("*").strip()
                     for lines in ctx.lines.values() for line in lines}
         compared = [i for i in items if i["report_value"] is not None]

@@ -39,6 +39,7 @@ from app.runs.events import add_event
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
+from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -165,7 +166,7 @@ async def run_reports(run_id: int, job_id: Optional[int] = None, *, model: Any =
     open_points = len((deps.finish or {}).get("unresolved") or [])
     if outcome.status == loop.COMPLETED:
         message = "The reports are filled" + (f", {left} field(s) not assessed" if left else "") + \
-                  (f", {open_points} point(s) for a person." if open_points else ".")
+                  (f", {counted(open_points, 'point')} for a person." if open_points else ".")
     else:
         message = f"The reports are partly filled, {left} field(s) not assessed. {outcome.message}"
     _event(run_id, job_id, "done", message, {"status": outcome.status, "not_assessed": left,

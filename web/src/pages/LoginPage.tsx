@@ -22,18 +22,22 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (user: User) => void }) 
     }
   }
 
+  // A refused sign-in turns both fields red; the sentence below says why.
+  const invalid = error ? true : undefined;
+  const describedBy = error ? "login-error" : undefined;
+
   return (
     <AuthLayout title="Log in" onSubmit={submit}>
       <label className="field">
         <span>Email</span>
-        <TextInput type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+        <TextInput type="email" autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} aria-invalid={invalid} aria-describedby={describedBy} autoFocus />
       </label>
       <label className="field">
         <span>Password</span>
-        <TextInput type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        <TextInput type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={invalid} aria-describedby={describedBy} />
       </label>
       {error && (
-        <p className="error" role="alert">
+        <p className="error" role="alert" id="login-error">
           {error}
         </p>
       )}
