@@ -1,4 +1,4 @@
-import { createContext, useRef, useState, type ReactNode } from "react";
+import { createContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { User } from "../api";
 import { Splitter, tokenPx, usePanelWidth } from "./Splitter";
 import { ReportIssueDialog } from "./ReportIssueDialog";
@@ -32,20 +32,40 @@ function initials(user: User): string {
  * links (the run screen lists its statements there). Null outside the shell. */
 export const NavSlot = createContext<HTMLElement | null>(null);
 
-/** The black sidebar and the main column. */
+/** Marks the screen's links with `scrolls` when they do not all fit, for a scroll bar that stays drawn, and
+ * with `more` while some sit below the fold, for a line under them. */
+function useMoreBelow(slot: HTMLElement | null) {
+  useEffect(() => {
+    if (!slot) return;
+    const update = () => {
+      slot.classList.toggle("scrolls", slot.scrollHeight > slot.clientHeight + 1);
+      slot.classList.toggle("more", slot.scrollTop + slot.clientHeight < slot.scrollHeight - 1);
+    };
+    update();
+    slot.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    const changed = new MutationObserver(update);
+    changed.observe(slot, { childList: true, subtree: true });
+    return () => {
+      slot.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+      changed.disconnect();
+    };
+  }, [slot]);
+}
+
+/** The white sidebar and the main column. */
 export function AppShell({ user, nav, onLogout, runId = null, version = null, children }: AppShellProps) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
   const app = useRef<HTMLDivElement>(null);
   const [sizes] = useState(() => ({ min: tokenPx("--sidebar-min-w", 184), max: tokenPx("--sidebar-max-w", 360), initial: tokenPx("--sidebar-w", 232) }));
   const [width, setWidth] = usePanelWidth("sidebar", sizes.initial, sizes.min);
   const [reporting, setReporting] = useState(false);
+  useMoreBelow(slot);
   return (
     <div className="app" ref={app} style={{ ["--sidebar-w" as string]: `${width}px` }}>
       <nav className="nav" aria-label="Main">
-        <div className="brand">
-          <i aria-hidden="true" />
-          XBRL Agent
-        </div>
+        <div className="brand">XBRL Agent</div>
         {nav.map((item) => (
           <a key={item.href} href={item.href} className={item.active ? "on" : undefined} aria-current={item.active ? "page" : undefined}>
             <span>{item.label}</span>

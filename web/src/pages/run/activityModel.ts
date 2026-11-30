@@ -9,8 +9,8 @@ const ENDS = new Set(["finished", "completed", "step_limit", "time_limit", "stop
 /** A row with no agent name belongs to the stage that wrote it. Rows of setup and of a stage's own
  * bookkeeping (queued, placed) go to the run. */
 const SOURCES: Record<string, { name: string; stage?: string }> = {
-  reading: { name: "Reading the PDF", stage: "read" },
-  transcription: { name: "Reading the PDF", stage: "read" },
+  reading: { name: "Reading the document", stage: "read" },
+  transcription: { name: "Reading the document", stage: "read" },
   extraction: { name: "Figures", stage: "extract" },
   reports: { name: "Reports", stage: "reports" },
   review: { name: "Corrections" },
@@ -20,7 +20,8 @@ const SOURCES: Record<string, { name: string; stage?: string }> = {
 const AGENT_STAGES: Record<string, string> = { extraction: "extract", notes: "notes", reports: "reports" };
 export const RUN = "Run";
 
-export type AgentState = "working" | "waiting" | "done" | "attention" | "failed";
+/** "asked": the agent stopped to ask a person a question. */
+export type AgentState = "working" | "waiting" | "done" | "asked" | "failed";
 
 export interface AgentBlock {
   key: string;
@@ -45,13 +46,13 @@ function ending(lines: RunEvent[]): { state: AgentState; words: string } {
   const finished = lines.find((e) => e.kind === "finished");
   if (finished) {
     const open = Number(/(\d+) points?\b/.exec(finished.message)?.[1] ?? 0);
-    return open ? { state: "attention", words: `Done, ${plural(open, "point")} to check` } : { state: "done", words: "Done" };
+    return { state: "done", words: open ? `Done, ${plural(open, "point")} to check` : "Done" };
   }
   const failed = lines.find((e) => e.kind === "failed");
   if (failed) return { state: "failed", words: failed.message };
-  if (lines.some((e) => e.kind === "step_limit" || e.kind === "time_limit")) return { state: "attention", words: "Partly done" };
+  if (lines.some((e) => e.kind === "step_limit" || e.kind === "time_limit")) return { state: "done", words: "Partly done" };
   if (lines.some((e) => e.kind === "completed")) return { state: "done", words: "Done" };
-  if (lines.some((e) => e.kind === "asked")) return { state: "attention", words: "Stopped to ask" };
+  if (lines.some((e) => e.kind === "asked")) return { state: "asked", words: "Stopped to ask" };
   return { state: "done", words: "Stopped" };
 }
 

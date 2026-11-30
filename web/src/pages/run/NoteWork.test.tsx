@@ -2,7 +2,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-li
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Note, RunDetail } from "../../api";
 import { NavSlot } from "../../components/AppShell";
-import { admin, mockFetch } from "../../test-utils";
+import { admin, mockFetch, pickOption, choicesOf } from "../../test-utils";
 import { needs, report, round, runDetail, sofp } from "./fixtures";
 import { allNotes, contingent, corp, heading, instruments, noteFields, noteReports, related1, revenue, reviewOf, summary } from "./noteFixtures";
 import { RunPage } from "./RunPage";
@@ -87,7 +87,8 @@ describe("Notes screen", () => {
     expect(await nav.findByRole("button", { name: /^List of notes\s*3$/ })).toBeInTheDocument();
     await openNote(nav, "List of notes", "Revenue");
     expect(await screen.findByText("17. Revenue")).toBeInTheDocument();
-    expect(screen.getByText("Check formatting").closest("[data-kind]")).toHaveAttribute("data-kind", "attention");
+    // Orange is kept for "Review required": a note's flag is a grey label.
+    expect(screen.getByText("Check formatting").closest("[data-kind]")).toHaveAttribute("data-kind", "neutral");
     expect(nav.getByRole("button", { name: /^Not placed/ })).toBeInTheDocument();
   });
 
@@ -189,7 +190,7 @@ describe("Notes screen", () => {
     // A new look change can be undone again; a field change after it ends that.
     fireEvent.click(screen.getByRole("button", { name: "Underline" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
-    fireEvent.change(screen.getByRole("combobox", { name: "Field" }), { target: { value: "f-other" } });
+    pickOption(screen.getByRole("combobox", { name: "Field" }), "f-other");
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/field")).toHaveLength(1));
     await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled());
     fireEvent.keyDown(window, { key: "z", metaKey: true });
@@ -200,9 +201,9 @@ describe("Notes screen", () => {
     const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/field": reply({ ...revenue, field: null, template_id: null }) } });
     await openNote(nav, "List of notes", "Revenue");
     const field = await screen.findByRole("combobox", { name: "Field" });
-    expect(within(field).getByRole("option", { name: /Significant accounting policies/ })).toBeDisabled();
-    fireEvent.change(field, { target: { value: "f-other" } });
-    fireEvent.change(field, { target: { value: "" } });
+    expect(choicesOf(field).find((o) => /Significant accounting policies/.test(o.label))?.disabled).toBe(true);
+    pickOption(field, "f-other");
+    pickOption(field, "");
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/field")).toEqual([{ node_uuid: "f-other" }, { node_uuid: null }]));
   });
 
@@ -290,10 +291,10 @@ describe("Notes screen", () => {
     await openNote(nav, "Related parties", "Related parties, part 1");
     const pick = await screen.findByRole("combobox", { name: "Part" });
     expect(screen.queryByRole("radio", { name: "Part 1" })).toBeNull();
-    expect(within(pick).getAllByRole("option").map((o) => o.textContent)).toContain("Part 8 of 8");
+    expect(choicesOf(pick).map((o) => o.label)).toContain("Part 8 of 8");
     expect(screen.getByRole("combobox", { name: "Field" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeInTheDocument();
-    fireEvent.change(pick, { target: { value: "44" } });
+    pickOption(pick, "44");
     expect(await screen.findByText("Part 5 of the note")).toBeInTheDocument();
     // Each part's link names its part, and says so in full when it is cut short.
     expect(nav.getByRole("button", { name: /^Related parties, part 5/ })).toHaveAttribute("title", "Related parties, part 5");
@@ -304,7 +305,7 @@ describe("Notes screen", () => {
     const { fetch, nav } = show({ notes: [unsure, revenue], extra: { "POST /api/runs/1/notes/1/confirm": () => answer({ ...unsure, certainty: "sure" }) } });
     expect(await nav.findByRole("button", { name: /^Corporate information\s*1$/ })).toBeInTheDocument();
     await openNote(nav, "Corporate information");
-    expect((await screen.findByText("Check field")).closest("[data-kind]")).toHaveAttribute("data-kind", "attention");
+    expect((await screen.findByText("Check field")).closest("[data-kind]")).toHaveAttribute("data-kind", "neutral");
     expect(screen.getByText("The note reads like a basis of preparation note.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/1/confirm")).toHaveLength(1));

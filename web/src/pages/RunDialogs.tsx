@@ -15,7 +15,7 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 export function whatGoes(run: Run, found: RunDeletion): string {
   if (!run.company) return "the uploaded PDF and everything read from it";
   const files = found.filled_workbook ? "the uploaded PDF and filled workbook" : "the uploaded PDF";
-  return `its ${count(found.figures, "figure", "figures")} and ${count(found.notes, "note", "notes")}, ${files}, and the agents' traces`;
+  return `its ${count(found.figures, "figure", "figures")} and ${count(found.notes, "note", "notes")}, ${files}, and the run log`;
 }
 
 export interface DeleteAsk {
@@ -86,7 +86,7 @@ export function DeleteRunDialog({ ask, onClose, onDeleted }: { ask: DeleteAsk | 
         </>
       }
     >
-      <p>{`This removes ${whatGoes(run, found)}. It can't be undone.`}</p>
+      <p>{`This removes ${whatGoes(run, found)}. This cannot be undone.`}</p>
     </Dialog>
   );
 }
@@ -136,7 +136,7 @@ export function ClearDraftsDialog({ open, onClose, onCleared }: { open: boolean;
   if (error) words = error;
   else if (found === 0) words = "No runs at setup are that old.";
   else if (found !== null) {
-    words = `${count(n, "run is", "runs are")} still at setup and ${n === 1 ? "has" : "have"} not been touched for ${days} days or more. Their uploaded PDFs and everything read from them are removed. It can't be undone.`;
+    words = `${count(n, "run is", "runs are")} still at setup and ${n === 1 ? "has" : "have"} not been touched for ${days} days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.`;
   }
 
   return (

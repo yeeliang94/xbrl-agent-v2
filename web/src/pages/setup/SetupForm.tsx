@@ -4,7 +4,6 @@ import { Panel } from "../../components/Panel";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { Failure } from "../../components/Failure";
-import { PageDialog } from "../../components/PagePicture";
 import { QuestionCard } from "../../components/QuestionCard";
 import { useSidePanel } from "../../components/Splitter";
 import { Switch } from "../../components/Switch";
@@ -55,7 +54,7 @@ type Selected = number | "notes" | null;
 
 function Label({ text, finding }: { text: string; finding?: Finding }) {
   return (
-    <span>
+    <span className="lbl">
       {text}
       {finding?.unsure && <Unsure reason={finding.reason} />}
     </span>
@@ -96,6 +95,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
   const [done, setDone] = useState<Set<number>>(new Set());
+  /** A page opened from a question card's link, shown in the Source panel until a statement is chosen. */
   const [page, setPage] = useState<number | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
   const [workbookBusy, setWorkbookBusy] = useState(false);
@@ -114,7 +114,14 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
 
   const setRow = (index: number, row: StatementRow) =>
     setForm((old) => ({ ...old, statements: old.statements.map((r, i) => (i === index ? row : r)) }));
-  const pick = (next: Selected) => setSelected((old) => (old === next ? null : next));
+  const pick = (next: Selected) => {
+    setPage(null);
+    setSelected((old) => (old === next ? null : next));
+  };
+  const showPage = (next: number) => {
+    setSelected(null);
+    setPage(next);
+  };
   // An Excel run: a statement's source is a sheet (go-live plan C6).
   const excel = document.kind === "excel";
   const sheetNames = (pages: number[]) => sheetsOf(document, pages).join(", ");
@@ -147,7 +154,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
     }
   }
 
-  let side = <SourcePanel />;
+  let side = <SourcePanel runId={runId} page={page} pageCount={document.page_count} kind={document.kind} />;
   if (selected === "notes") {
     side = (
       <NotesPanel
@@ -199,45 +206,44 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
               onChoose={(i) => answer(open.index, open.card.choices[i])}
               // The person's own words leave the field for them to set by hand.
               onOther={() => answer(open.index, null)}
-              onPage={setPage}
+              onPage={showPage}
             />
           )}
           <DocumentPanel runId={runId} document={document} />
+          {/* One label column, as on Settings: each label on the left, its control in the column beside it. */}
           <Panel title="Filing">
-            <div className="g2">
-              <label className="field span2">
-                <Label text="Company" finding={setup.company} />
-                <TextInput value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} />
-              </label>
-              <label className="field">
-                <Label text="Year end" finding={setup.year_end} />
-                <TextInput type="date" value={form.yearEnd} onChange={(e) => setForm({ ...form, yearEnd: e.target.value })} />
-              </label>
-              <div className="field">
-                <Label text="Standard" finding={setup.standard} />
-                <div>
-                  <Segmented label="Standard" disabled={locked("standard")} options={STANDARDS} value={form.standard} onChange={(v) => setForm(withStandard(form, v))} />
-                </div>
+            <label className="frm">
+              <Label text="Company" finding={setup.company} />
+              <TextInput value={form.company} onChange={(e) => setForm({ ...form, company: e.target.value })} />
+            </label>
+            <label className="frm">
+              <Label text="Year end" finding={setup.year_end} />
+              <TextInput type="date" value={form.yearEnd} onChange={(e) => setForm({ ...form, yearEnd: e.target.value })} />
+            </label>
+            <div className="frm">
+              <Label text="Standard" finding={setup.standard} />
+              <div>
+                <Segmented label="Standard" disabled={locked("standard")} options={STANDARDS} value={form.standard} onChange={(v) => setForm(withStandard(form, v))} />
               </div>
-              <div className="field">
-                <Label text="Level" finding={setup.level} />
-                <div>
-                  <Segmented label="Level" disabled={locked("level")} options={LEVELS} value={form.level} onChange={(v) => setForm({ ...form, level: v })} />
-                </div>
+            </div>
+            <div className="frm">
+              <Label text="Level" finding={setup.level} />
+              <div>
+                <Segmented label="Level" disabled={locked("level")} options={LEVELS} value={form.level} onChange={(v) => setForm({ ...form, level: v })} />
               </div>
-              <label className="field">
-                <Label text="Amounts in" finding={setup.unit} />
-                <Select disabled={locked("unit")} options={UNITS} value={form.unit} onChange={(v) => setForm({ ...form, unit: v as Unit })} />
-              </label>
-              <div className="field span2">
-                <span>
-                  Reporting period
-                  {locked("period") && <Unsure reason={setup.first_statements?.reason} />}
-                </span>
-                <div>
-                  {/* Until the card is answered, neither choice is on. */}
-                  <Segmented label="Reporting period" disabled={locked("period")} options={PERIODS} value={locked("period") ? "" : form.period} onChange={(v) => setForm({ ...form, period: v as Period })} />
-                </div>
+            </div>
+            <label className="frm">
+              <Label text="Amounts in" finding={setup.unit} />
+              <Select disabled={locked("unit")} options={UNITS} value={form.unit} onChange={(v) => setForm({ ...form, unit: v as Unit })} />
+            </label>
+            <div className="frm">
+              <span className="lbl">
+                Reporting period
+                {locked("period") && <Unsure reason={setup.first_statements?.reason} />}
+              </span>
+              <div>
+                {/* Until the card is answered, neither choice is on. */}
+                <Segmented label="Reporting period" disabled={locked("period")} options={PERIODS} value={locked("period") ? "" : form.period} onChange={(v) => setForm({ ...form, period: v as Period })} />
               </div>
             </div>
           </Panel>
@@ -252,7 +258,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
                   className={selected === index ? "line pick sel" : "line pick"}
                   onClick={(event) => !fromControl(event) && pick(index)}
                 >
-                  <span>
+                  <span className="lbl">
                     <button type="button" className="pick-name" aria-pressed={selected === index} onClick={() => pick(index)}>
                       {name}
                     </button>
@@ -295,7 +301,6 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
         </div>
         <div className="setup-side">{side}</div>
       </div>
-      <PageDialog runId={runId} page={page} onClose={() => setPage(null)} />
     </>
   );
 }

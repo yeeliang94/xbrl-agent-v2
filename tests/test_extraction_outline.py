@@ -166,3 +166,45 @@ def test_separately_printed_lines_that_end_up_in_one_face_field_get_advice(sofp)
     note_lines = [CoverageLine(label=x.label, page=17, action="written", fields=x.fields) for x in face_lines]
     assert checking.shared_face_fields(deps, note_lines) == []
     assert checking.shared_face_fields(deps, face_lines[:1]) == []
+
+
+def test_folding_a_printed_face_line_into_payables_shows_the_filed_amount_and_the_empty_face_fields(sofp):
+    """Live run, 30 November 2026: deferred income printed on its own went into payables' breakdown."""
+    from types import SimpleNamespace
+
+    from app.extraction import checking
+
+    outline = sofp[0]
+    deps = SimpleNamespace(outline=outline, statement_pages=[14])
+    lines = [CoverageLine(label="Deferred income", page=14, action="written", fields=["FP-s429"]),
+             CoverageLine(label="Other payables and accruals", page=14, action="written", fields=["FP-s427"])]
+    payables = outline.fields["FP-s437"]
+    saved = {(payables.concept_uuid, "PY"): {"value": 4271921.0}, (payables.concept_uuid, "CY"): {"value": 401922.0}}
+    [advice] = checking.shared_face_fields(deps, lines, saved)
+    assert "4,271,921 last year" in advice and "Contract liabilities" in advice
+    assert "Trade and other non-current payables" not in advice      # another total's face fields are not offered
+
+
+def test_the_equity_grid_s_year_blocks_get_no_face_line_advice():
+    from types import SimpleNamespace
+
+    from app.extraction import checking
+
+    cell = SimpleNamespace(id="CE-6-C", on_face=True, parent=None, used_by=[], kind="line", name="Equity")
+    deps = SimpleNamespace(outline=SimpleNamespace(get=lambda fid: cell), statement_pages=[16])
+    lines = [CoverageLine(label="As at 1 January 2020", page=16, action="written", fields=["CE-6-C"]),
+             CoverageLine(label="As at 1 January 2021", page=16, action="written", fields=["CE-6-C"])]
+    assert checking.shared_face_fields(deps, lines) == []
+
+
+def test_a_printed_total_skipped_with_amounts_gets_advice_to_save_it_as_printed():
+    from types import SimpleNamespace
+
+    from app.extraction import checking
+
+    deps = SimpleNamespace(statement_pages=[14])
+    printed = [coverage.Printed("Total liabilities", 14, 0)]
+    lines = [CoverageLine(label="Total liabilities", page=14, action="skipped", reason="The template works it out."),
+             CoverageLine(label="Current liabilities (heading)", page=14, action="skipped", reason="Heading.")]
+    [advice] = checking.skipped_with_amounts(deps, lines, printed)
+    assert "'Total liabilities'" in advice and 'total "printed"' in advice

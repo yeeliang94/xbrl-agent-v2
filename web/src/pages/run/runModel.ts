@@ -13,6 +13,7 @@ import type {
   StatementColumn,
   StatementRow,
 } from "../../api";
+import { isReport } from "./reportModel";
 import type { StatusKind } from "../../components/Status";
 
 export const STATEMENT_ORDER: StatementCode[] = ["SOFP", "SOPL", "SOCI", "SOCF", "SOCIE"];
@@ -84,7 +85,7 @@ export function selectionFor(place: FigurePlace, fallback: StatementCode): Selec
   if (!place.concept_uuid) return null;
   return {
     kind: "cell",
-    statement: place.statement && place.statement !== "NOTES" ? place.statement : fallback,
+    statement: place.statement && place.statement !== "NOTES" && !isReport(place.statement) ? place.statement : fallback,
     concept_uuid: place.concept_uuid,
     period: place.period ?? "CY",
     entity_scope: place.entity_scope ?? "Company",
@@ -192,11 +193,11 @@ export function changedCells(report: RoundReport | null): Set<string> {
 export const isUnsure = (row: StatementRow, key?: string) =>
   row.status === "unsure" || row.certainty === "unsure" || (key !== undefined && row.cells[key]?.certainty === "unsure");
 
-/** The line's status word. `quietUnsure` leaves "Unsure" out when the grid marks the figures with a dot. */
+/** The line's status word. `quietUnsure` leaves "Unsure" out when the grid marks the figures with a grey corner mark. */
 export function rowStatus(statement: Statement, row: StatementRow, changed: Set<string>, quietUnsure = false): { kind: StatusKind; word: string } | null {
   if (row.status === "does_not_tally") return { kind: "failure", word: "Does not tally" };
-  if (row.status === "differs_from_report") return { kind: "attention", word: "Differs from report" };
-  if (!quietUnsure && isUnsure(row)) return { kind: "attention", word: "Unsure" };
+  if (row.status === "differs_from_report") return { kind: "neutral", word: "Differs from report" };
+  if (!quietUnsure && isUnsure(row)) return { kind: "neutral", word: "Unsure" };
   if (statement.columns.some((c) => changed.has(cellKey(cellPlace(statement, row, c))))) return { kind: "neutral", word: "Changed" };
   if (row.status === "edited" || row.edited) return { kind: "neutral", word: "Edited" };
   return null;
@@ -205,7 +206,7 @@ export function rowStatus(statement: Statement, row: StatementRow, changed: Set<
 /** A comment still in play: not accepted, undone or marked done. */
 export const isLive = (c: Comment) => c.status !== "accepted" && c.status !== "undone" && c.status !== "done";
 
-/** The orange dots: which cells and lines carry a live comment. */
+/** The orange corner marks: which cells and lines carry a live comment. */
 export function commentMarks(comments: Comment[], statement: StatementCode) {
   const cells = new Set<string>();
   const lines = new Set<string>();

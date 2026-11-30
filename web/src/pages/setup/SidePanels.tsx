@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { api, type MapNote, type SourceKind } from "../../api";
 import { Button } from "../../components/Button";
-import { copyLine } from "../../components/PagePicture";
+import { copyLine, PagePicture } from "../../components/PagePicture";
 import { Icon, IconButton } from "../../components/IconButton";
 import { Panel } from "../../components/Panel";
 import { Segmented } from "../../components/Segmented";
@@ -11,9 +11,17 @@ import { Unsure } from "./Unsure";
 import "../../components/PagePicture.css";
 import { addNote, notesCount, pagesText, parsePages, parseStatementPages, statementName, type StatementRow } from "./setupModel";
 
-export function SourcePanel() {
+/** The side panel before a statement is chosen: the page a question card's link points to, or one
+ * sentence saying how to see a page here. */
+export function SourcePanel({ runId, page, pageCount, kind }: { runId: number; page: number | null; pageCount: number; kind?: SourceKind }) {
   return (
-    <Panel title="Source">{null}</Panel>
+    <Panel className="sec">
+      <div className="line">
+        <h2>Source</h2>
+        {page !== null && <span className="meta mono">{`Page ${page} of ${pageCount}`}</span>}
+      </div>
+      {page === null ? <p className="meta">Choose a statement or a page to see it here.</p> : <PagePicture runId={runId} page={page} titled={false} kind={kind} />}
+    </Panel>
   );
 }
 

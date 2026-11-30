@@ -78,18 +78,25 @@ export function DocumentPanel({ document, runId }: { document: RunDocument | nul
   );
 }
 
-export function SetupHeader({ onStart, starting = false, ready = false, action }: { onStart?: () => void; starting?: boolean; ready?: boolean; /** Stop or Try again, while the document is still being read. */ action?: ReactNode }) {
+/** The setup page's header. With `onStart` (the setup form) it offers Cancel and Start run; while the
+ * document is read it offers only `action`: Stop or Try again, or nothing. */
+export function SetupHeader({ onStart, starting = false, ready = false, action }: { onStart?: () => void; starting?: boolean; ready?: boolean; action?: ReactNode }) {
   return (
     <div className="page-header">
       <h1>New run</h1>
       <span className="spacer" />
-      <Button variant="quiet" onClick={() => navigate({ name: "runs" })}>
-        Cancel
-      </Button>
-      {action}
-      <Button variant="primary" disabled={!ready || starting} onClick={onStart}>
-        Start run
-      </Button>
+      {onStart ? (
+        <>
+          <Button variant="quiet" onClick={() => navigate({ name: "runs" })}>
+            Cancel
+          </Button>
+          <Button variant="primary" disabled={!ready || starting} onClick={onStart}>
+            Start run
+          </Button>
+        </>
+      ) : (
+        action
+      )}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { RunDetail, RunEvent, RunStage } from "../../api";
 import { Status } from "../../components/Status";
+import { RUN_STATUS } from "../runStatus";
 import { agentBlocks } from "./activityModel";
 import { clock, isBusy } from "./runModel";
 
@@ -14,9 +15,10 @@ function latest(stages: RunStage[]): RunStage[] {
   return [...by.values()];
 }
 
-/** The run's state in one line beside its name: running with how many agents and for how long, waiting for
- * a person, failed or stopped with which agent, or finished. Running is the server's word (`run.status`,
- * which stays "extracting" while the notes or reports agent works); the stages say which agent stopped. */
+/** The run's state in one line beside its name, in the runs list's words (`RUN_STATUS`), so one run reads
+ * the same on both screens: working with how many agents and for how long, waiting for a person, failed or
+ * stopped with which agent, or in review with how long its agents ran. The server keeps the run
+ * "extracting" while the notes or reports agent works; the stages say which agent stopped. */
 export function RunState({ run, events, asking }: { run: RunDetail; events: RunEvent[]; asking: boolean }) {
   const running = isBusy(run);
   const [, setNow] = useState(0);
@@ -34,12 +36,13 @@ export function RunState({ run, events, asking }: { run: RunDetail; events: RunE
   const since = starts[0];
   const ended = stages.find((s) => s.status === "failed") ?? stages.find((s) => s.status === "stopped");
 
-  if (asking) return <Status kind="attention">Waiting for you</Status>;
+  const word = RUN_STATUS[run.status] ?? { label: run.status, kind: "neutral" as const };
+  if (asking) return <Status kind="attention">{RUN_STATUS.needs_answer.label}</Status>;
   if (running) {
     const agents = agentBlocks(events, true, run.stages).filter((b) => b.state === "working").length;
     return (
       <span className="run-state">
-        <Status kind="working">Running</Status>
+        <Status kind="working">{word.label}</Status>
         <span className="meta">
           {agents > 0 ? `${agents} ${agents === 1 ? "agent" : "agents"} working` : "Starting"}
           {since && <span className="mono">{` · ${clock(since, Date.now())}`}</span>}
@@ -56,11 +59,18 @@ export function RunState({ run, events, asking }: { run: RunDetail; events: RunE
       </span>
     );
   }
-  if (run.status === "stopped") return <Status kind="neutral">Stopped</Status>;
+  if (run.status === "stopped") return <Status kind="neutral">{word.label}</Status>;
+  // In review is the run's resting state, and the For review tab already says what needs a look: only the
+  // run time shows. Filed keeps its word.
   return (
     <span className="run-state">
-      <Status kind="finished">Finished</Status>
-      {since && ends.length > 0 && <span className="meta mono">{clock(since, ends[ends.length - 1])}</span>}
+      {run.status !== "in_review" && <Status kind={word.kind}>{word.label}</Status>}
+      {since && ends.length > 0 && (
+        <span className="meta">
+          {"Run time "}
+          <span className="mono">{clock(since, ends[ends.length - 1])}</span>
+        </span>
+      )}
     </span>
   );
 }

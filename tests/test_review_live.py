@@ -6,7 +6,10 @@ out of the default run.
     LIVE_DOCS="Doc_2" ...     # only the documents whose names contain these (default Doc_1)
 
 It starts from a run the extraction live test left (LIVE_EXTRACTION/<name>-extraction,
-copied under LIVE_OUT, never into the repository). The largest figure the
+copied under LIVE_OUT, never into the repository). That test runs only the
+figures job, so the run's notes and reports agents are still waiting; they are
+stopped as a person would stop them, which puts the run in review with its
+figures, without paying for agents this test does not judge. The largest figure the
 figures agent saved is made wrong by RM 1,000, as a person's mistaken edit, and a
 person's comment says the figure does not agree with its page. The real Reviewer
 works the round through the job. It passes when the round is done, the
@@ -30,6 +33,7 @@ from app.figures import store
 from app.jobs import worker
 from app.models import usage as model_usage
 from app.review import changes, comments, rounds
+from app.runs import extraction
 from app.utils.paths import PROJECT_ROOT
 
 pytestmark = pytest.mark.live
@@ -58,8 +62,11 @@ async def test_a_real_round_corrects_a_seeded_wrong_figure(name, monkeypatch, tm
     loader.load_catalogue()
 
     with db.connect(immediate=True) as conn:
-        run = conn.execute("SELECT * FROM runs WHERE status = 'in_review' ORDER BY id DESC LIMIT 1").fetchone()
-        assert run is not None, "the extraction run is not in review"
+        run_id = conn.execute("SELECT MAX(id) FROM runs").fetchone()[0]
+        if conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()["status"] == "extracting":
+            assert extraction.stop_extraction(conn, run_id), "the waiting agents did not stop at once"
+        run = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+        assert run["status"] == "in_review", f"the extraction run is {run['status']}, not in review"
         figure = conn.execute("SELECT * FROM figures WHERE run_id = ? AND origin = 'agent' AND value IS NOT NULL "
                               "AND period = 'CY' ORDER BY ABS(value) DESC LIMIT 1", (run["id"],)).fetchone()
         right = figure["value"]

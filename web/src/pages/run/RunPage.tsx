@@ -3,6 +3,7 @@ import { api, errorMessage, type Check, type FigurePlace, type NoteDifference, t
 import { Button } from "../../components/Button";
 import { QuestionCard } from "../../components/QuestionCard";
 import { PageDialog } from "../../components/PagePicture";
+import { Failure } from "../../components/Failure";
 import { Status } from "../../components/Status";
 import { ActivityTab } from "./ActivityTab";
 import { CostFold } from "./CostFold";
@@ -13,7 +14,7 @@ import { checkStatement, ChecksView } from "./ChecksView";
 import { CompareNoteSide } from "./CompareNoteSide";
 import { CompareView } from "./CompareView";
 import { GuidanceView } from "./GuidanceView";
-import { CommentsTab, liveComments } from "./CommentsTab";
+import { CommentsTab, liveComments, notesAgentComments } from "./CommentsTab";
 import { NeedsYouTab, type OpenOptions } from "./NeedsYouTab";
 import { noteGroups, NOT_PLACED } from "./noteList";
 import type { NoteSelection } from "./noteModel";
@@ -30,7 +31,7 @@ import { ReportSide } from "./ReportSide";
 import { ReportWork } from "./ReportView";
 import { useReports } from "./useReports";
 import type { Layouts } from "../setup/setupModel";
-import { changedCells, extractionFailed, isBusy, isExtracting, selectionFor, type Selection } from "./runModel";
+import { changedCells, extractionFailed, findCell, isBusy, isExtracting, selectionFor, type Selection } from "./runModel";
 import { SidePanel, type Tab } from "./SidePanel";
 import { SourceTab } from "./SourceTab";
 import { useSidePanel } from "../../components/Splitter";
@@ -57,11 +58,15 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const [arrival, setArrival] = useState<{ id: number; focus: boolean } | null>(null);
   // Counts every opening and is never reset, so no two openings share an id.
   const arrivals = useRef(0);
+  // The opening last checked against the As printed rows, so a person's own switch back is left alone.
+  const placed = useRef(0);
   const [section, setSection] = useState<Section | null>(null);
   const [order, setOrder] = useState<Order>("report");
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab | null>(null);
+  // The agent comment opened from For review, shown first on the Comments tab.
+  const [firstComment, setFirstComment] = useState<number | null>(null);
   const [traces, setTraces] = useState(false);
   const [filling, setFilling] = useState(false);
   const [redoAsked, setRedoAsked] = useState(false);
@@ -99,6 +104,15 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   const lastRound = rounds[rounds.length - 1];
   const roundWorking = run?.status === "correcting" && lastRound !== undefined && (lastRound.status === "sent" || lastRound.status === "working");
   const changed = changedCells(report);
+
+  // A line opened from a list that the report does not print (a template total, a split line) is not among
+  // the As printed rows: the template order shows it, so the person lands on it either way.
+  useEffect(() => {
+    if (!arrival || placed.current === arrival.id || selection?.kind !== "cell") return;
+    if (!statement || statement.statement !== selection.statement || statement.order !== order) return;
+    placed.current = arrival.id;
+    if (order === "report" && !findCell(statement, selection)) setOrder("template");
+  }, [arrival, selection, statement, order]);
 
   // Open the first statement, and the tab that fits the run's state.
   useEffect(() => {
@@ -170,11 +184,12 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   /** Opens a figure from a list. A failed check's line is a template total, which only the template order
    * shows, so it opens there with the check's explanation; everything else opens where the report prints it.
    * `stay` keeps the side panel on Needs you, for moving through that list with the keyboard. */
-  function open(place: FigurePlace, { failure, stay = false, comments = false }: OpenOptions = {}) {
+  function open(place: FigurePlace, { failure, stay = false, comment }: OpenOptions = {}) {
     setWhy(failure ?? null);
     reach(place, failure, stay);
+    setFirstComment(comment ?? null);
     if (stay) setTab("needs");
-    else if (comments) setTab("comments");
+    else if (comment !== undefined) setTab("comments");
   }
 
   /** Escape in the grid: nothing selected, and the side panel back on what needs the person. */
@@ -188,6 +203,15 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   function reach(place: FigurePlace, failure?: string, stay = false) {
     if (place.note_id) return showNote({ kind: "note", id: place.note_id });
     if (place.report_id) return showNote({ kind: "missing", id: place.report_id });
+    // An Unsure report field opens on its report, with the field picked.
+    if (isReport(place.statement ?? null)) {
+      setSection(place.statement as Section);
+      setReportField(place.field_id ?? null);
+      setReportText(false);
+      setSelection(null);
+      setTab("source");
+      return;
+    }
     // A comment on the notes as a whole opens the notes list at its first entry.
     if (place.statement === "NOTES") return openNotes();
     const fallback = statements[0] ?? "SOFP";
@@ -246,6 +270,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   }
 
   const live = liveComments(comments);
+  const fromAgents = notesAgentComments(comments);
   const open_ = live.filter((c) => c.status === "open").length;
   // Accept all takes exactly what the server says it would accept now.
   const answered = data.acceptAll.comment_ids.length;
@@ -365,7 +390,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
   if (shownTab === "needs") {
     body = <NeedsYouTab needs={sideNeeds} extracting={extracting} busy={busy} onOpen={open} onAcceptAlike={() => act(() => api.acceptAlike(runId))} others={(sideNeeds?.items.length ?? 0) < (needs?.items.length ?? 0)} onClear={clear} />;
   } else if (shownTab === "comments") {
-    body = <CommentsTab runId={runId} comments={comments} rounds={rounds} report={report} working={roundWorking} onOpen={open} onChanged={data.refresh} layouts={layouts} />;
+    body = <CommentsTab runId={runId} comments={comments} rounds={rounds} report={report} working={roundWorking} onOpen={open} onChanged={data.refresh} layouts={layouts} first={firstComment} />;
   } else if (shownTab === "activity") {
     body = (
       <>
@@ -431,9 +456,8 @@ export function RunPage({ runId }: { runId: number; user: User }) {
             </div>
           )}
           {failed && (
-            <div className="work-failure" role="alert">
-              <Status kind="failure">Extraction failed</Status>
-              <p>{run.failure?.sentence ?? extractStage?.error ?? "Extraction stopped."}</p>
+            <div className="work-failure">
+              <Failure label="Extraction failed">{run.failure?.sentence ?? extractStage?.error ?? "Extraction stopped."}</Failure>
             </div>
           )}
           {stopped && (
@@ -522,7 +546,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
             />
           )}
         </section>
-        <SidePanel tab={shownTab} counts={{ needs: extracting ? 0 : sideNeeds?.items.length ?? 0, comments: live.length }} onTab={setTab}>
+        <SidePanel tab={shownTab} counts={{ needs: extracting ? 0 : sideNeeds?.items.length ?? 0, comments: live.length + fromAgents.length }} onTab={setTab}>
           {body}
         </SidePanel>
       </div>

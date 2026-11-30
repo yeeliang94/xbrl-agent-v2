@@ -32,11 +32,11 @@ type Show = "filled" | "all" | "attention";
 const SHOW_TEMPLATE = [
   { value: "filled", label: "Filled fields" },
   { value: "all", label: "All fields" },
-  { value: "attention", label: "Needs you" },
+  { value: "attention", label: "For review" },
 ];
 const SHOW_REPORT = [
   { value: "all", label: "All lines" },
-  { value: "attention", label: "Needs you" },
+  { value: "attention", label: "For review" },
 ];
 
 
@@ -123,7 +123,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
     statement.columns.some((c) => sameCell(selection, cellPlace(statement, row, c)));
   const drawn = gridRows(statement.rows, order, empties, (row) => attention(row) || selected(row));
   const rows = filter === "all" ? drawn : drawn.filter((r) => r.kind !== "heading" && attention(r));
-  const empty = filter === "attention" ? "Nothing needs you" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
+  const empty = filter === "attention" ? "Nothing to review" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
 
   return (
     <>

@@ -39,6 +39,10 @@ class RoundFailed(RuntimeError):
     """The round did not finish; `str()` is the plain sentence already recorded."""
 
 
+def _comments(n: int) -> str:
+    return f"{n} comment{'' if n == 1 else 's'}"
+
+
 def _record(run_id: int, number: int, outcome: Optional[loop.AgentOutcome], deps, seconds: float) -> dict:
     with db.connect() as conn:
         report = changes.report(conn, run_id, deps.round_id) if deps is not None else None
@@ -104,7 +108,7 @@ def _settle(round_id: int, run_id: int, number: int, outcome: loop.AgentOutcome,
         summary = deps.outline.readable((deps.finish or {}).get("summary") or "") or "Finished."   # read by a person
         rounds.end(round_id, "done", summary=summary, data={**counts, **usage},
                    message=f"Correction round {number} is finished: {counts.get('changed', 0)} of "
-                           f"{counts.get('comments', 0)} comment(s) changed.")
+                           f"{_comments(counts.get('comments', 0))} changed.")
         return
     if outcome.status == loop.STOPPED:
         rounds.end(round_id, "stopped", error=f"Stopped on request; {KEPT}", data=usage)
@@ -114,7 +118,7 @@ def _settle(round_id: int, run_id: int, number: int, outcome: loop.AgentOutcome,
         counts = (record["report"] or {}).get("counts", {})
         rounds.end(round_id, "done", summary=outcome.message, data={**counts, **usage},
                    message=f"Correction round {number} is finished at its limit: {counts.get('changed', 0)} of "
-                           f"{counts.get('comments', 0)} comment(s) changed.")
+                           f"{_comments(counts.get('comments', 0))} changed.")
         return
     sentence = f"{outcome.message.rstrip('.')}; {KEPT}"
     rounds.end(round_id, "failed", error=sentence, data=usage)

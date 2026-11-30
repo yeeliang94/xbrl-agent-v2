@@ -12,6 +12,6 @@
   transition: background var(--fast), color var(--fast);
 }
 .icon-btn:hover, .icon-btn.on { background: var(--bg); color: var(--ink); }
-.icon-btn:disabled { opacity: .4; cursor: default; background: none; }
-.icon-btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: 0; }
+.icon-btn:disabled { color: var(--faint); cursor: default; background: none; }
+.icon-btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 .icon-btn svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

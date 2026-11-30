@@ -1390,9 +1390,9 @@ a line or the statement.
 | `GET /api/runs/{run_id}/needs-you` | `{"items": NeedsYouItem[], "passed": 214}` |
 | `POST /api/runs/{run_id}/needs-you/alike/accept` | the same, after the alike lines are confirmed |
 
-Items come in this order: failed checks, Unsure figures, open agent
-comments, (notes to check and unplaced notes, from step 6), then one alike
-group. `passed` is the number of figures holding a value that no item names.
+Items come in this order: failed checks, Unsure figures, Unsure report
+fields, open agent comments, (notes to check and unplaced notes, from step
+6), then one alike group. `passed` is the number of figures holding a value that no item names.
 
 `NeedsYouItem` is:
 
@@ -1413,6 +1413,11 @@ group. `passed` is the number of figures holding a value that no item names.
 - A failed check is one whose status is `"failed"`. Its figure is the one
   at the check's `target_concept_uuid` for its period, or null.
 - An Unsure figure is one whose certainty is unsure.
+- An Unsure report field is `"unsure"` too, with the report code as its
+  `statement` and the field's `field_id`; its title is the field's label.
+- An agent comment on the notes as a whole is titled by its first sentence,
+  so several of them are told apart. A note split across fields is titled
+  with its part ("…, part 2").
 - The alike group lists figures saved from a printed line whose label is
   not the template field's, apart from case, spacing and punctuation, and
   that no person has confirmed since their last change. It is left out when
@@ -2636,8 +2641,8 @@ opposite sign. A sign-only difference marks the figure `sign_question: true`
 and unsure; only a person settles it, by confirming the figure. The kept
 figure never changes.
 
-New check `prior_year_comparatives` ("Last year's figures agree with the
-report"), once per entity: `not_applicable` with no kept figures,
+New check `prior_year_comparatives` ("Figures kept from last year's
+workbook agree with the report"), once per entity: `not_applicable` with no kept figures,
 `not_assessed` when none is compared yet, `warning` for each open
 difference or while some kept figures are not compared, `passed` otherwise.
 A difference a person confirmed after the reading counts as accepted.

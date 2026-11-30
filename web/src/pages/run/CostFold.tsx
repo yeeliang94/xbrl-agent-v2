@@ -13,14 +13,15 @@ interface Row {
 
 /** "38:12": minutes and seconds an agent spent waiting on the model. */
 export const span = (seconds: number) => `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
-/** "$0.94". Blank when no price is known: a missing cost is not zero. "$0.94+" when some calls have no price. */
-export const money = (usd: number | null, unpriced = 0) => (usd === null ? "" : `$${usd.toFixed(2)}${unpriced > 0 ? "+" : ""}`);
+/** "$0.94". A dash when no price is known: a missing cost is not zero (docs/design.md, Figures). "$0.94+"
+ * when some calls have no price. */
+export const money = (usd: number | null, unpriced = 0) => (usd === null ? "-" : `$${usd.toFixed(2)}${unpriced > 0 ? "+" : ""}`);
 
 const figure = (text: string, row: Row) => <span className={row.total ? "mono cost-total" : "mono"}>{text}</span>;
 
 const COLUMNS: Column<Row>[] = [
   { key: "agent", header: "Agent", render: (row) => (row.total ? <span className="cost-whole">{row.agent}</span> : row.agent) },
-  { key: "time", header: "Time", align: "right", nowrap: true, render: (row) => figure(span(row.seconds), row) },
+  { key: "time", header: "Model time", align: "right", nowrap: true, render: (row) => figure(span(row.seconds), row) },
   { key: "cost", header: "Cost", align: "right", nowrap: true, render: (row) => figure(money(row.cost_usd, row.unpriced), row) },
 ];
 
@@ -44,7 +45,8 @@ export function CostFold({ runId }: { runId: number }) {
     };
   }, [open, runId]);
 
-  const rows: Row[] = cost ? [...cost.agents, { agent: "Whole run", ...cost.total, total: true }] : [];
+  // The agents' model time added up: agents work side by side, so it is longer than the run's own time.
+  const rows: Row[] = cost ? [...cost.agents, { agent: "All agents", ...cost.total, total: true }] : [];
 
   return (
     <div className="costs">

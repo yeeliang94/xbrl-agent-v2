@@ -95,7 +95,7 @@ def test_a_settings_change_writes_an_audit_row_for_each_value_that_changed(admin
     assert {(r["target"], r["detail"]["setting"], r["detail"]["from"], r["detail"]["to"]) for r in rows} == {
         ("login.idle_timeout_minutes", "Sign out after idle", "1 hour", "2 hours"),
         ("code_workbench", "Code workbench", "on", "off"),
-        ("models.review", "Review model", "gpt-6-luna", "gpt-6.1-terra"),
+        ("models.review", "Review model", "GPT-6 Luna", "GPT-6.1 Terra"),
     }   # max_attempts was sent with the value it already had: no row
     assert all(r["action"] == "setting_changed" and r["actor_email"] == "mira@samplefirm.example" for r in rows)
 

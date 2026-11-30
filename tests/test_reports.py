@@ -209,3 +209,13 @@ def test_the_routes_list_edit_and_clear_with_revisions(signed_in):
 def test_the_routes_need_a_session(client):
     run_id = reports_run()
     assert client.get(f"/api/runs/{run_id}/reports").status_code == 401
+
+
+def test_an_unsure_report_field_is_listed_for_review_under_its_report():
+    from app.review.needs_you import needs_you
+    run_id = reports_run()
+    _save(run_id, "AUDITORS_REPORT", "ssmt_NameOfAuditFirm", store.FieldWrite("unsure", reason="Two firms sign."))
+    with db.connect() as conn:
+        items = [i for i in needs_you(conn, run_id)["items"] if i["statement"] == "AUDITORS_REPORT"]
+    assert [(i["kind"], i["message"]) for i in items] == [("unsure", "Two firms sign.")]
+    assert items[0]["field_id"] and items[0]["figure_id"] is None

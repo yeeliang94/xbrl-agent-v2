@@ -1,5 +1,6 @@
 // Shapes from docs/api-contract.md.
 import type { NotePart } from "./noteTypes";
+import type { ReportCode } from "./reportTypes";
 
 export interface User {
   email: string;
@@ -489,7 +490,8 @@ export interface RoundReport {
 
 /** Where a Needs you item, a change or a check points. */
 export interface FigurePlace {
-  statement?: PlaceStatement | null;
+  /** A report code only for an Unsure report field, with its `field_id`. */
+  statement?: PlaceStatement | ReportCode | null;
   concept_uuid?: string | null;
   period?: Period | null;
   entity_scope?: EntityScope | null;
@@ -498,6 +500,8 @@ export interface FigurePlace {
   note_id?: number | null;
   /** A notes report, for a source gap or a missing mandatory field (step 6e). */
   report_id?: number | null;
+  /** A report field the reports agent left Unsure. */
+  field_id?: string | null;
 }
 
 export interface AlikeLine extends FigurePlace {

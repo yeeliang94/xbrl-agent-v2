@@ -1,27 +1,23 @@
+/* A status is a word in a small label, with no dot: grey normally, orange tint
+   when the user must review, red tint for a failure. Working keeps its spinner. */
 .status {
   display: inline-flex;
   align-items: center;
-  gap: var(--status-gap);
+  gap: var(--space-2);
   height: var(--status-h);
-  font-size: var(--text);
-  white-space: nowrap;
-  color: var(--ink);
-}
-.status-dot {
-  width: var(--dot);
-  height: var(--dot);
-  border-radius: var(--radius-round);
-  box-shadow: inset 0 0 0 var(--dot-ring) var(--faint);
-  flex: none;
-}
-.status.finished .status-dot { background: var(--ink); box-shadow: none; }
-.status.attention .status-dot { background: var(--accent); box-shadow: none; }
-.status.check { color: var(--muted); }
-.status.check .status-dot { box-shadow: inset 0 0 0 var(--dot-ring) var(--accent); }
-.status.failure {
-  background: var(--accent-text);
-  color: var(--on-ink);
   padding: 0 var(--space-2);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
+  background: var(--bg);
+  color: var(--ink);
   font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
 }
+.status.attention { background: var(--accent-soft); color: var(--accent-text); }
+.status.failure { background: var(--err-soft); color: var(--err); }
+.status .spin { color: var(--muted); }
+/* On a grey surface (a selected row, a tinted card) the grey label turns white so it still shows. */
+.cm .status, .stat .status, .qc.inset .status, .gl .status,
+.tbl tr.sel .status, .grid tr.rsel .status, .ftbl tr.sel .status { background: var(--panel); }
+.cm .status.failure, .stat .status.failure, .qc.inset .status.failure, .gl .status.failure,
+.tbl tr.sel .status.failure, .grid tr.rsel .status.failure, .ftbl tr.sel .status.failure { background: var(--err-soft); }

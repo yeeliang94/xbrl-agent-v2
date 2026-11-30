@@ -12,7 +12,7 @@ from typing import Any
 
 from app import db
 from app.auth import store as accounts
-from app.models import factory
+from app.models import catalog, factory
 
 logger = logging.getLogger(__name__)
 
@@ -125,6 +125,8 @@ def _count(number: int, unit: str) -> str:
 def _words(group: str, name: str, value: Any) -> str:
     if isinstance(value, bool):
         return "on" if value else "off"
+    if group == "models":
+        return catalog.label(str(value))   # the name Settings shows, not the provider's id
     if group == "login" and name.endswith("_minutes"):
         return _count(value // 60, "hour") if value % 60 == 0 else _count(value, "minute")
     if name.endswith("_pt"):

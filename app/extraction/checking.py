@@ -23,7 +23,7 @@ from app.checks.framework import DEFAULT_TOLERANCE
 from app.checks.runner import all_checks, read_checks
 from app.extraction import coverage
 from app.extraction.coverage import CoverageLine
-from app.extraction.outline import LINE
+from app.extraction.outline import HEADING, LINE
 from app.extraction.state import FiguresDeps
 from app.figures import store
 from app.figures.sums import fmt_amount
@@ -154,25 +154,72 @@ def _face_of(deps: FiguresDeps, field_id: str):
     return f if f is not None and f.on_face else None
 
 
-def shared_face_fields(deps: FiguresDeps, lines: list[CoverageLine]) -> list[str]:
+def _grid_cell(field) -> bool:
+    """An equity-grid cell (`CE-6-C`): its rows are movements the report prints once per year's block, so
+    two printed lines landing in one cell are the same movement in two years, not two face lines."""
+    return field.id.count("-") >= 2
+
+
+def _amounts(face, saved: dict) -> str:
+    years = [(word, (saved.get((face.concept_uuid, period)) or {}).get("value"))
+             for period, word in (("CY", "this year"), ("PY", "last year"))]
+    shown = [f"{fmt_amount(v)} {word}" for word, v in years if v is not None]
+    return f", so the filed face shows {' and '.join(shown)} on a line the report never prints" if shown else ""
+
+
+def _empty_beside(deps: FiguresDeps, face, saved: dict) -> list[str]:
+    """Face fields under the same total as `face` that hold nothing yet: where a separately printed line
+    could go instead."""
+    held = {uuid for (uuid, _), r in saved.items() if r.get("value") is not None}
+    total = face.used_by[0] if face.used_by else None   # the nearest total that adds it up
+    return [f.name for f in deps.outline.fields.values()
+            if total and f.on_face and f.kind != HEADING and f.used_by[:1] == [total] and f.id != face.id
+            and f.concept_uuid not in held and not _grid_cell(f)]
+
+
+def shared_face_fields(deps: FiguresDeps, lines: list[CoverageLine], saved: dict | None = None) -> list[str]:
     """Advice, never a refusal: separately printed lines that all end up in one face field.
     Right when the template's face is coarser than the report's; wrong when one of them has a
-    face field of its own (v2 live run, 18 November 2026: a separately printed line was folded
-    into payables, and no check can see it because the total stays the same)."""
+    face field of its own (v2 live runs, 18 and 30 November 2026: a separately printed deferred income
+    was folded into payables, and no check can see it because every total stays the same). The advice
+    shows what the filed face now says and the empty face fields beside it, so the agent can see the
+    consequence and the alternatives. `saved`: the agent's current figures by (concept, period)."""
+    saved = saved or {}
     by_face: dict[str, list[str]] = {}
     for line in lines:
         if line.action != "written" or line.page not in deps.statement_pages:
             continue
-        faces = {face.id for face in (_face_of(deps, fid) for fid in line.fields) if face is not None}
+        faces = {face.id for face in (_face_of(deps, fid) for fid in line.fields)
+                 if face is not None and not _grid_cell(face)}
         for face_id in faces:
             by_face.setdefault(face_id, []).append(line.label)
     out = []
     for face_id, labels in by_face.items():
         if len(set(labels)) > 1:
             face = deps.outline.get(face_id)
-            out.append(f"{', '.join(repr(x) for x in dict.fromkeys(labels))} are printed as separate lines but all "
-                       f"end up in {face.id} {face.name}. That is right when the template has no face field of their "
-                       "own; check whether one of them has.")
+            beside = _empty_beside(deps, face, saved)
+            options = (f" Face fields beside it that hold nothing: {', '.join(beside[:8])}"
+                       f"{', …' if len(beside) > 8 else ''}." if beside else "")
+            out.append(f"{', '.join(repr(x) for x in dict.fromkeys(labels))} are printed as separate face lines but "
+                       f"all end up in {face.id} {face.name}{_amounts(face, saved)}. That is right only when no face "
+                       f"field covers one of them.{options} Check what the notes say each line is against those "
+                       "definitions.")
+    return out
+
+
+def skipped_with_amounts(deps: FiguresDeps, lines: list[CoverageLine], printed: list) -> list[str]:
+    """Advice: a statement line printed with amounts that the agent skipped. A printed total skipped
+    because "the template works it out" never reaches the checks, so a report total that disagrees
+    with the template's sum showed as passed (v2 live run, 30 November 2026: Total liabilities)."""
+    out = []
+    for line in lines:
+        if line.action != "skipped" or line.page not in deps.statement_pages:
+            continue
+        if any(p.page == line.page and coverage.same_line(p.label, line.label) for p in printed):
+            out.append(f"{line.label!r} (page {line.page}) is printed with amounts but skipped. If it is a total, "
+                       "save its printed amount on the field it totals with total \"printed\", so the checks "
+                       "compare it with the template's sum and a person sees any difference; skipping is right "
+                       "only for a line of a statement you do not fill.")
     return out
 
 
@@ -213,7 +260,7 @@ def _coverage(deps: FiguresDeps, lines: list[CoverageLine]) -> str:
     deps.event("coverage", f"Coverage: {counted(written, 'printed line')} written, {len(lines) - written} skipped, "
                            f"{len(deps.coverage_open)} still open.",
                {"written": written, "skipped": len(lines) - written, "open": len(deps.coverage_open)})
-    advice = shared_face_fields(deps, lines)
+    advice = shared_face_fields(deps, lines, _current(deps)) + skipped_with_amounts(deps, lines, printed)
     if not printed:
         head = ("The code found no table lines on the statement pages to compare with, so your report is kept "
                 "as given.")

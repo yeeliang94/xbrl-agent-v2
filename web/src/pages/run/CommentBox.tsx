@@ -65,9 +65,9 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
       {chips && (
         <div className="chips">
           {(chips === true ? CHIPS : chips).map((word) => (
-            <button key={word} type="button" className="chip" onClick={() => chip(word)}>
+            <Button key={word} size="small" onClick={() => chip(word)}>
               {word}
-            </button>
+            </Button>
           ))}
         </div>
       )}
