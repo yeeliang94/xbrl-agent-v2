@@ -27,6 +27,7 @@
 
   /* Accent */
   --accent: #FD5108;
+  --unsure: #F59E0B;      /* amber, apart from the comment mark's orange: a figure the agent was unsure of */
   --accent-text: #D64000;
   --accent-soft: #FFF5ED;
   --accent-mid: #FFE8D4;
@@ -63,6 +64,7 @@
   --work-head-h: 64px;
   --grid-row-h: 36px;
   --grid-head-h: 32px;
+  --grid-rule-w: 88px;    /* the shortest rule above a total's figure */
   --grid-num-w: 124px;
   --grid-num-narrow-w: 112px;
   --grid-label-min-w: 240px;
@@ -87,6 +89,8 @@
   --avatar: 24px;
   --brand-mark: 14px;
   --dot: 6px;
+  --dot-sm: 4px;          /* the unsure mark in a figure's corner */
+  --steps-time-w: 44px;   /* the time column of an agent's steps in Activity */
   --dot-ring: 1.5px;
   --spinner: 12px;
   --spinner-sm: 10px;

@@ -29,6 +29,7 @@ from app.reading import reader, store, transcribe
 from app.reading.map_schema import statement_name
 from app.runs.events import add_event
 from app.settings import store as settings
+from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
 
@@ -138,7 +139,8 @@ def _report_map(run_id: int, job_id: Optional[int], doc_map: dict, open_points: 
         first, last = min(n["first_page"] for n in notes), max(n["last_page"] for n in notes)
         _event(run_id, job_id, "found", f"{len(notes)} notes, pages {first} to {last}.", pages=[first, last])
     if open_points:
-        _event(run_id, job_id, "notice", f"{len(open_points)} point(s) about the notes list are left for review.",
+        _event(run_id, job_id, "notice", f"{counted(len(open_points), 'point')} about the notes list "
+               f"{'is' if len(open_points) == 1 else 'are'} left for review.",
                {"open_points": open_points})
 
 

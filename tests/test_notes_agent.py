@@ -100,7 +100,7 @@ async def test_a_scripted_run_places_every_note_with_history_events_transcript_a
     assert not any("LIST-" in e["message"] or "p23b" in e["message"] for e in events), [
         e["message"] for e in events if "LIST-" in e["message"] or "p23b" in e["message"]]
     done = next(e for e in events if e["kind"] == "done" and e["source"] == "notes")
-    assert done["message"].startswith("The notes are placed: 3 of 3 listed note(s) placed")
+    assert done["message"].startswith("The notes are placed: 3 of 3 listed notes placed")
 
     # Every preview picture, transcript and the session record are kept for the run's export.
     folder = output_dir() / "runs" / f"run-{run_id}"

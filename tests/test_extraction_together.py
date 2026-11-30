@@ -119,8 +119,14 @@ async def test_the_job_runs_one_agent_for_all_the_statements_of_an_entity(two):
         "Working on the statement of financial position and statement of profit or loss."]
     done = next(e for e in events if e["kind"] == "finished")
     assert done["message"] == ("The statement of financial position and statement of profit or loss are filled, "
-                               "with 1 point(s) left open.")
+                               "with 1 point left open.")
     assert done["data"]["statements"] == ["SOFP", "SOPL"]
+    # The agent's own lines carry its name, so Activity shows them in the agent's block.
+    started = next(e for e in list_events(run_id=two) if e["kind"] == "started")
+    assert started["data"]["agent"] == done["data"]["agent"] == "Figures"
+    # The tools' own rows (saved, checked, coverage) carry it too, so nothing lands in a stray block.
+    tool_rows = [e for e in list_events(run_id=two) if e["kind"] in ("saved", "checked", "coverage")]
+    assert tool_rows and all(e["data"]["agent"] == "Figures" for e in tool_rows)
 
 
 async def test_a_statement_the_finish_does_not_cover_stays_unfinished(two):

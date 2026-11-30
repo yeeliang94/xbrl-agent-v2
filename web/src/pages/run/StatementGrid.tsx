@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from "react";
 import type { Comment, Statement, StatementRow } from "../../api";
 import { Icon, IconButton } from "../../components/IconButton";
 import { Segmented } from "../../components/Segmented";
+import { Select } from "../../components/Select";
+import { Spinner } from "../../components/Spinner";
 import { Status } from "../../components/Status";
-import { Switch } from "../../components/Switch";
 import {
   cellPlace,
   commentMarks,
   gridRows,
   hasValue,
+  isUnsure,
   lineEntity,
   rowStatus,
   ruled,
@@ -22,13 +24,22 @@ export type Order = "report" | "template";
 export type Filter = "all" | "attention";
 
 const ORDERS = [
-  { value: "report" as const, label: "Report" },
+  { value: "report" as const, label: "As printed" },
   { value: "template" as const, label: "Template" },
 ];
-const FILTERS = [
-  { value: "all" as const, label: "All" },
-  { value: "attention" as const, label: "Needs you" },
+/** One dropdown for which lines show. The template's empty fields are hidden unless asked. */
+type Show = "filled" | "all" | "attention";
+const SHOW_TEMPLATE = [
+  { value: "filled", label: "Filled fields" },
+  { value: "all", label: "All fields" },
+  { value: "attention", label: "Needs you" },
 ];
+const SHOW_REPORT = [
+  { value: "all", label: "All lines" },
+  { value: "attention", label: "Needs you" },
+];
+
+
 
 export interface StatementGridProps {
   statement: Statement | null;
@@ -46,6 +57,8 @@ export interface StatementGridProps {
   /** Escape in the grid. */
   onClear: () => void;
   busy: boolean;
+  /** The figures agent is filling this statement now. */
+  working?: boolean;
   /** Opens the question before this statement is filled again. Without it there is no Redo button. */
   onRedo?: () => void;
   /** The agent is filling this statement again. */
@@ -55,10 +68,15 @@ export interface StatementGridProps {
 }
 
 /** The statement as a grid. Template order hides the empty fields unless asked. */
-export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, onRedo, redoing = false, kept }: StatementGridProps) {
+export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, working = false, onRedo, redoing = false, kept }: StatementGridProps) {
   const name = statement ? statementName(statement.statement, statement.variant) : "";
   const body = useRef<HTMLDivElement>(null);
   const [empties, setEmpties] = useState(false);
+  const show: Show = filter === "attention" ? "attention" : order === "template" && !empties ? "filled" : "all";
+  function pick(next: Show) {
+    onFilter(next === "attention" ? "attention" : "all");
+    if (next !== "attention") setEmpties(next === "all");
+  }
 
   // A figure opened from a list is brought into view, and takes the keyboard once per opening, in the
   // order it was opened in: a later refresh must not pull the keyboard back from, say, the comment box.
@@ -82,14 +100,14 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
           <Icon name="redo" />
         </IconButton>
       )}
-      {order === "template" && filter === "all" && (
-        <span className="switch-with-label">
-          Empty fields
-          <Switch label="Empty fields" checked={empties} onChange={setEmpties} />
-        </span>
-      )}
       <Segmented label="Order" options={ORDERS} value={order} onChange={onOrder} />
-      <Segmented label="Show" options={FILTERS} value={filter} onChange={onFilter} />
+      <Select aria-label="Show" options={order === "template" ? SHOW_TEMPLATE : SHOW_REPORT} value={show} onChange={(v) => pick(v as Show)} />
+    </div>
+  );
+  const note = working && (
+    <div className="grid-note">
+      <Spinner small />
+      <span>The figures agent is working on this statement</span>
     </div>
   );
   if (!statement) return head;
@@ -105,12 +123,13 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
     statement.columns.some((c) => sameCell(selection, cellPlace(statement, row, c)));
   const drawn = gridRows(statement.rows, order, empties, (row) => attention(row) || selected(row));
   const rows = filter === "all" ? drawn : drawn.filter((r) => r.kind !== "heading" && attention(r));
-  const empty = filter === "attention" ? "Nothing needs you" : busy ? "Figures appear here as the agent saves them" : "No figures";
+  const empty = filter === "attention" ? "Nothing needs you" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
 
   return (
     <>
       {head}
       <div className="wb" ref={body}>
+        {rows.length > 0 && note}
         {rows.length === 0 ? (
           <div className="empty">{empty}</div>
         ) : (
@@ -124,12 +143,13 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             ruled={(row) => ruled(row, order)}
             isOn={(row, column) => sameCell(selection, cellPlace(statement, row, column))}
             cellMarked={(row, column) => marks.cell(cellPlace(statement, row, column))}
+            cellUnsure={(row, column) => isUnsure(row, column.key)}
             lineMarked={(row) => marks.line(row.concept_uuid, lineEntity(statement, row))}
             lineSelected={(row) => selection?.kind === "line" && selection.concept_uuid === row.concept_uuid && selection.entity_scope === lineEntity(statement, row)}
             status={(row) =>
               redoing && kept && Object.values(row.cells).some((c) => c.figure_id !== null && kept.has(c.figure_id))
                 ? { kind: "neutral", word: "Kept" }
-                : rowStatus(statement, row, changed)
+                : rowStatus(statement, row, changed, hasValue(row))
             }
             faint={(row) => order === "template" && !hasValue(row)}
             onLine={(row) => onSelect({ kind: "line", statement: statement.statement, concept_uuid: row.concept_uuid, entity_scope: lineEntity(statement, row) })}

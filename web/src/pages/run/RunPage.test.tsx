@@ -54,7 +54,7 @@ describe("Run screen", () => {
     expect(screen.queryByText("Filed as Cash and cash equivalents")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Other payables and accruals, Last year" })).toHaveTextContent("389,200");
     expect(screen.getByText("Does not tally").closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
-    expect(screen.getByRole("button", { name: "Download traces" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Download run log" })).toBeInTheDocument();
   });
 
   it("lists what needs a person, ends with the passed count, and opens an item's figure", async () => {
@@ -315,18 +315,17 @@ describe("Run screen", () => {
     await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/5/reply")).toEqual([{ text: "The payables lines." }]));
   });
 
-  it("folds a finished run's activity into one line and unfolds it", async () => {
+  it("lists a finished run's agents and shows the picked one's steps, without the loop's counters", async () => {
     const events = [event(1, "Mapped 48 pages."), event(2, "Step 1 of at most 40.", { kind: "step" }), event(3, "Read page 7.", { pages: [7] }), event(4, "Saved 12 figure(s)."), event(10, "Extraction is finished.")];
     mockFetch(routes({ events }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    const fold = await screen.findByRole("button", { name: /Worked through 4 steps/ });
-    expect(fold).toHaveTextContent("00:09");
-    expect(screen.queryByText("Read page 7.")).toBeNull();
-    fireEvent.click(fold);
-    expect(screen.getByText("Read page 7.")).toBeInTheDocument();
+    const agent = await screen.findByRole("listitem");
+    expect(agent).toHaveTextContent("Figures");
+    expect(agent).toHaveTextContent("00:09");
+    expect(screen.getByText(/Read page 7\./)).toBeInTheDocument();
     expect(screen.queryByText("Step 1 of at most 40.")).toBeNull();
-    // Chips come from the event's pages, not from its wording.
+    // Page links come from the event's pages, not from its wording.
     expect(screen.getAllByRole("button", { name: /^Page / })).toHaveLength(1);
     fireEvent.click(screen.getByRole("button", { name: "Page 7" }));
     expect(screen.getByRole("dialog", { name: "Page 7" })).toBeInTheDocument();
@@ -381,7 +380,7 @@ describe("Run screen", () => {
   });
 
   it("puts the spinner on the statement the agent is working on", async () => {
-    mockFetch(routes({ status: "extracting", detail: { working_on: "SOFP" } }));
+    mockFetch(routes({ status: "extracting", detail: { working_on: "SOFP", working_on_all: ["SOFP"] } }));
     const slot = document.createElement("div");
     document.body.appendChild(slot);
     render(
@@ -414,7 +413,7 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({ events: [event(1, "Checking the payables against note 14.", { kind: "looked", source: "reviewer", pages: [7, 21] })] }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    const line = (await screen.findByText("Checking the payables against note 14.")).closest(".fl") as HTMLElement;
+    const line = (await screen.findAllByText(/Checking the payables against note 14\./)).map((e) => e.closest(".st")).find(Boolean) as HTMLElement;
     expect(within(line).getByRole("button", { name: "Page 7" })).toBeInTheDocument();
     expect(within(line).getByRole("button", { name: "Page 21" })).toBeInTheDocument();
     const reads = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/events"));
@@ -457,7 +456,7 @@ describe("Run screen", () => {
     const fetch = vi.mocked(globalThis.fetch);
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("tab", { name: "Activity" }));
-    await screen.findByRole("button", { name: /Worked through 25 steps/ });
+    await screen.findByText(/Step 25\./);
     const urls = fetch.mock.calls.map(([u]) => String(u)).filter((u) => u.includes("/events"));
     expect(urls[0]).toContain("limit=500");
     expect(urls[1]).toContain("after_id=1");
@@ -569,8 +568,8 @@ describe("Run screen", () => {
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }));
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Download traces" }));
-    const dialog = screen.getByRole("dialog", { name: "Download traces" });
+    fireEvent.click(await screen.findByRole("button", { name: "Download run log" }));
+    const dialog = screen.getByRole("dialog", { name: "Download run log" });
     fireEvent.click(within(dialog).getByRole("switch", { name: "Include the uploaded PDF" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Download" }));
     await waitFor(() => expect(fetch.mock.calls.map(([u]) => String(u))).toContain("/api/runs/1/traces?include_pdf=1"));
