@@ -118,8 +118,6 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   if (!statement) return head;
 
   const marks = commentMarks(comments, statement.statement);
-  // The one cell drawn as selected: the clicked printed line's, else the figure's first.
-  const picked = findCell(statement, selection);
   const attention = (row: StatementRow) =>
     rowStatus(statement, row, changed) !== null ||
     marks.line(row.concept_uuid, lineEntity(statement, row)) ||
@@ -131,6 +129,9 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
     statement.columns.some((c) => sameCell(selection, cellPlace(statement, row, c)));
   const drawn = gridRows(statement.rows, order, empties, (row) => attention(row) || selected(row));
   const rows = filter === "all" ? drawn : drawn.filter((r) => r.kind !== "heading" && attention(r));
+  // The one cell drawn as selected: the clicked printed line's, else the figure's first. Found among the rows
+  // drawn, which can be copies (a template total printed as a plain line), so the highlight finds its row.
+  const picked = findCell({ ...statement, rows }, selection);
   const empty = filter === "attention" ? "Nothing to review" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
 
   return (
