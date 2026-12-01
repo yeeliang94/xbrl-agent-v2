@@ -73,6 +73,14 @@ async function copyPrepared(runId: number, noteId: number, shown: string | null,
   }
 }
 
+/** A note figure's name: its printed words, unless another row prints the same words (a share count and
+ * its amount from one line), when the field's own name tells them apart (live run, 1 December 2026). */
+export function noteFigureLabel(rows: StatementRow[], row: StatementRow): string {
+  const printed = row.printed_label;
+  if (!printed) return row.label;
+  return rows.some((r) => r !== row && r.printed_label === printed) ? row.label : printed;
+}
+
 const figureUnsure = (row: StatementRow) => row.certainty === "unsure" || Object.values(row.cells).some((c) => c.certainty === "unsure");
 
 function NoteFiguresTable({ figures, sel, comments, onSelect }: { figures: NoteFigures; sel: NoteSelection; comments: Comment[]; onSelect: NoteWorkProps["onSelect"] }) {
@@ -84,7 +92,7 @@ function NoteFiguresTable({ figures, sel, comments, onSelect }: { figures: NoteF
         columns={figures.columns}
         rows={figures.rows}
         first="Line in note"
-        labels={(row) => row.printed_label || row.label}
+        labels={(row) => noteFigureLabel(figures.rows, row)}
         isOn={(row, column) => sel?.kind === "figure" && sel.row === figures.rows.indexOf(row) && sel.column === column.key}
         cellMarked={(row, column) => marked.has(row.cells[column.key]?.figure_id ?? -1)}
         cellUnsure={(row, column) => isUnsure(row, column.key)}

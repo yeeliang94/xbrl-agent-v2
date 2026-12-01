@@ -84,6 +84,10 @@ def test_built_browser_app_is_served_with_single_page_fallback(client, tmp_path,
     assert client.get("/assets/app.js").text == "console.log(1)"
     assert client.get("/../../etc/passwd").text == "<html>app</html>"
     assert client.get("/api/nothing-here").status_code == 401
+    # The page is checked again after an update; the build's named files may be kept.
+    assert client.get("/").headers["cache-control"] == "no-cache"
+    assert client.get("/index.html").headers["cache-control"] == "no-cache"
+    assert "cache-control" not in client.get("/assets/app.js").headers
 
 
 def test_a_plain_message_when_the_browser_app_is_not_built(client, tmp_path, monkeypatch):

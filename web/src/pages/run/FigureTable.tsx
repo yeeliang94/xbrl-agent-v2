@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
-import type { StatementColumn, StatementRow } from "../../api";
+import type { Cell, StatementColumn, StatementRow } from "../../api";
 import type { StatusKind } from "../../components/Status";
 import { FigureRow, WRITE_AS, type CellView, type RowActions } from "./FigureRow";
 import { formatAmount, parseAmount } from "./runModel";
@@ -65,7 +65,7 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
   button.click();
 }
 
-/** Above this many figure columns the table scrolls sideways and the line names stay pinned on the left. */
+/** Above this many figure columns (or on the equity grid) the table scrolls sideways and the line names stay pinned on the left. */
 const WIDE = 4;
 
 const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
@@ -75,6 +75,9 @@ const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
 export function figureText(value: number | null | undefined): string {
   return formatAmount(value) || "-";
 }
+
+/** The amount a grid cell shows: the printed line's own amount where its field adds up several lines. */
+export const shownAmount = (cell: Cell | undefined) => (cell?.part != null ? cell.part : cell?.value);
 
 /** The columns under one heading per entity, when the figures are the Group's and the Company's by year:
  * [{ entity: "Group", span: 2 }, …]. Null for any other set of columns. */
@@ -176,7 +179,8 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
     });
     return null;
   }
-  const wide = columns.length > WIDE;
+  // The equity grid always scrolls sideways: its component names need the room a figure column gets there.
+  const wide = columns.length > WIDE || columns.some((c) => c.matrix_col);
   const span = columns.length + 1;
   // Widths are set once, on the table's columns, so a Group and Company heading row above the period row
   // cannot even them out. Few columns: each takes a share of the panel but never less than a figure's
@@ -223,7 +227,9 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
           if (row.kind === "heading") {
             return (
               <tr key={key} className={index === 0 ? "hd first" : "hd"}>
-                <td colSpan={span}>{row.label}</td>
+                <td colSpan={span}>
+                  <span className="hd-in">{row.label}</span>
+                </td>
               </tr>
             );
           }
@@ -237,7 +243,7 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
               label: column.label,
               className: ["v", starts.has(column.key) ? "split" : "", on ? "sel" : "", marked ? "mk" : "", unsure ? "un" : ""].filter(Boolean).join(" "),
               on,
-              text: figureText(row.cells[column.key]?.value),
+              text: figureText(shownAmount(row.cells[column.key])),
               hint: marked || unsure ? cellHint?.(row, column) ?? null : null,
             };
           });

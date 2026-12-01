@@ -144,6 +144,9 @@ describe("Run screen", () => {
   it("keeps the order on screen while stepping through Needs you, and Escape clears the figure", async () => {
     const fetch = mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);
+    // Step only once the statement is on screen: before it loads, a failed check rightly opens the Template
+    // order, as there is no As printed grid yet to keep (the test raced the statement's fetch).
+    await screen.findByRole("button", { name: "Total equity and liabilities, Last year" });
     const second = (await screen.findByText("Other receivables, this year")).closest("button")!;
     second.focus();
     fireEvent.keyDown(second, { key: "ArrowUp" });

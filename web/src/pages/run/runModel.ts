@@ -52,7 +52,8 @@ export interface CellPlace {
 }
 
 export type Selection =
-  | ({ kind: "cell" } & CellPlace)
+  // `line`: the printed line clicked, where one figure is shown on several (As printed, a combined figure).
+  | ({ kind: "cell"; line?: string } & CellPlace)
   | { kind: "line"; statement: StatementCode; concept_uuid: string; entity_scope: EntityScope }
   | null;
 
@@ -96,13 +97,27 @@ export function selectionFor(place: FigurePlace, fallback: StatementCode): Selec
 /** The cell a selection points at in a loaded statement, if it is shown. */
 export function findCell(statement: Statement, selection: Selection): { row: StatementRow; column: StatementColumn } | null {
   if (!selection || selection.kind !== "cell") return null;
+  let first: { row: StatementRow; column: StatementColumn } | null = null;
   for (const row of statement.rows) {
     if (row.kind === "heading") continue;
     for (const column of statement.columns) {
-      if (sameCell(selection, cellPlace(statement, row, column))) return { row, column };
+      if (!sameCell(selection, cellPlace(statement, row, column))) continue;
+      if (!selection.line || selection.line === row.label) return { row, column };
+      first ??= { row, column };
     }
   }
-  return null;
+  return first;
+}
+
+/** The places of a row's cell: its own figure, and on As printed the same column of every field merged into
+ * the row, so a comment on any of them marks the cell. */
+export function cellPlaces(statement: Statement, row: StatementRow, column: StatementColumn): CellPlace[] {
+  const own = cellPlace(statement, row, column);
+  // A merged equity row names its fields per column (`places`); another statement's, one field per row.
+  const merged = (row.other_fields ?? []).map((f) => f.places?.[column.key] ?? f.concept_uuid)
+    .filter((uuid): uuid is string => !!uuid && uuid !== own.concept_uuid)
+    .map((uuid) => ({ ...own, concept_uuid: uuid, figure_id: null }));
+  return [own, ...merged];
 }
 
 export function findLine(statement: Statement, selection: Selection): StatementRow | null {

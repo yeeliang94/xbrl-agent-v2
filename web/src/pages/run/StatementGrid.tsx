@@ -7,7 +7,9 @@ import { Spinner } from "../../components/Spinner";
 import { Status } from "../../components/Status";
 import {
   cellPlace,
+  cellPlaces,
   commentMarks,
+  findCell,
   gridRows,
   hasValue,
   isUnsure,
@@ -119,13 +121,17 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   const attention = (row: StatementRow) =>
     rowStatus(statement, row, changed) !== null ||
     marks.line(row.concept_uuid, lineEntity(statement, row)) ||
-    statement.columns.some((c) => marks.cell(cellPlace(statement, row, c)));
+    statement.columns.some((c) => cellPlaces(statement, row, c).some(marks.cell)) ||
+    (row.other_fields ?? []).some((f) => f.concept_uuid && marks.line(f.concept_uuid, lineEntity(statement, row)));
   // An empty field still shows when it needs you or is the one selected.
   const selected = (row: StatementRow) =>
     (selection?.kind === "line" && selection.concept_uuid === row.concept_uuid) ||
     statement.columns.some((c) => sameCell(selection, cellPlace(statement, row, c)));
   const drawn = gridRows(statement.rows, order, empties, (row) => attention(row) || selected(row));
   const rows = filter === "all" ? drawn : drawn.filter((r) => r.kind !== "heading" && attention(r));
+  // The one cell drawn as selected: the clicked printed line's, else the figure's first. Found among the rows
+  // drawn, which can be copies (a template total printed as a plain line), so the highlight finds its row.
+  const picked = findCell({ ...statement, rows }, selection);
   const empty = filter === "attention" ? "Nothing to review" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
 
   return (
@@ -145,11 +151,11 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
-            isOn={(row, column) => sameCell(selection, cellPlace(statement, row, column))}
-            cellMarked={(row, column) => marks.cell(cellPlace(statement, row, column))}
+            isOn={(row, column) => picked?.row === row && picked.column.key === column.key}
+            cellMarked={(row, column) => cellPlaces(statement, row, column).some(marks.cell)}
             cellUnsure={(row, column) => isUnsure(row, column.key)}
             cellHint={(row, column) => {
-              const comment = marks.cellComment(cellPlace(statement, row, column));
+              const comment = cellPlaces(statement, row, column).map(marks.cellComment).find(Boolean) ?? null;
               if (comment) return { title: comment.author_kind === "agent" ? "Agent comment" : comment.author_name || "Comment", text: comment.text };
               const reason = row.cells[column.key]?.reason || row.reason;
               return reason ? { title: "Unsure", text: reason } : null;
@@ -163,7 +169,8 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             }
             faint={(row) => order === "template" && !hasValue(row)}
             onLine={(row) => onSelect({ kind: "line", statement: statement.statement, concept_uuid: row.concept_uuid, entity_scope: lineEntity(statement, row) })}
-            onCell={(row, column) => onSelect({ kind: "cell", ...cellPlace(statement, row, column) })}
+            // As printed can show one figure on several printed lines: the selection keeps the line clicked.
+            onCell={(row, column) => onSelect({ kind: "cell", ...cellPlace(statement, row, column), ...(order === "report" ? { line: row.label } : {}) })}
             editable={(row, column) => editableInPlace(row, column, busy)}
             onEdit={onEdit}
           />
