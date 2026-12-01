@@ -50,6 +50,13 @@ describe("Page picture", () => {
     expect(screen.getByRole("img", { name: "Page 31" })).toBeInTheDocument();
     expect(box).toHaveValue("31");
 
+    // Another figure on the same source page brings the panel back to that page (pull request 3 review).
+    rerender(<PagePicture runId={21} page={13} opened="a" />);
+    fireEvent.load(screen.getByRole("img", { name: "Page 13", hidden: true }));
+    fireEvent.click(screen.getByRole("button", { name: "Next page" }));
+    expect(screen.getByRole("img", { name: "Page 14" })).toBeInTheDocument();
+    rerender(<PagePicture runId={21} page={13} opened="b" />);
+    expect(screen.getByRole("img", { name: "Page 13", hidden: true })).toBeInTheDocument();
     // Another figure picked opens its own page.
     rerender(<PagePicture runId={21} page={5} />);
     expect(screen.getByRole("img", { name: "Page 5", hidden: true })).toBeInTheDocument();
