@@ -113,17 +113,64 @@ describe("Notes screen", () => {
       extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue), "POST /api/runs/1/notes/2/undo": reply(revenue) },
     });
     await openNote(nav, "List of notes", "Revenue");
-    expect(await screen.findByRole("button", { name: "Undo" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByText("17. Revenue"));
     fireEvent.click(screen.getByRole("button", { name: "Underline" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(screen.getByRole("button", { name: "Underline" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
     fireEvent.keyDown(window, { key: "z", metaKey: true });
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toEqual([{ history_id: 900 + revenue.revision + 2 }]));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toHaveLength(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "true"));
+  });
+
+  it("sets bold with Ctrl+B on the selected block, and says pressed only for buttons that stay on or off", async () => {
+    const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue) } });
+    await openNote(nav, "List of notes", "Revenue");
+    const toolbar = await screen.findByRole("toolbar", { name: "Format" });
+    // One Tab stop for the whole toolbar: the browser moves along it with the arrow keys.
+    expect(toolbar).toHaveAttribute("focusgroup", "toolbar wrap");
+    expect(within(toolbar).getByRole("button", { name: "Increase indent" })).not.toHaveAttribute("aria-pressed");
+    expect(within(toolbar).getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-pressed");
+    expect(within(toolbar).getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "false");
+    const figure = screen.getByText("11,930,400");
+    fireEvent.click(figure);
+    fireEvent.keyDown(figure, { key: "b", ctrlKey: true });
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(1));
+    await waitFor(() => expect(within(toolbar).getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true"));
+  });
+
+  it("keeps an undo for each of two quick changes, so both can be taken back", async () => {
+    const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue), "POST /api/runs/1/notes/2/undo": reply(revenue) } });
+    await openNote(nav, "List of notes", "Revenue");
+    fireEvent.click(await screen.findByText("11,930,400"));
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toHaveLength(2));
+    const [first, second] = posts(fetch, "/api/runs/1/notes/2/undo").map((b) => b.history_id);
+    expect(first).toBeGreaterThan(second);
+  });
+
+  it("builds a change made during an undo on the undo's result, so the undone style stays undone", async () => {
+    const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue), "POST /api/runs/1/notes/2/undo": reply(revenue) } });
+    await openNote(nav, "List of notes", "Revenue");
+    fireEvent.click(await screen.findByText("11,930,400"));
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    // Undo the bold, and set italic before the undo has come back.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
+    const bolds = (blocks: unknown) => (JSON.stringify(blocks).match(/"bold":true/g) ?? []).length;
+    expect(bolds(posts(fetch, "/api/runs/1/notes/2/look")[1].blocks)).toBe(bolds(revenue.blocks));
   });
 
   it("draws the server's review text, with the house style's double line", async () => {
@@ -182,17 +229,17 @@ describe("Notes screen", () => {
     await openNote(nav, "List of notes", "Revenue");
     fireEvent.click(await screen.findByText("17. Revenue"));
     fireEvent.click(screen.getByRole("button", { name: "Underline" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/confirm")).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "true"));
     fireEvent.keyDown(window, { key: "z", ctrlKey: true });
     // A new look change can be undone again; a field change after it ends that.
     fireEvent.click(screen.getByRole("button", { name: "Underline" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
     pickOption(screen.getByRole("combobox", { name: "Field" }), "f-other");
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/field")).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "true"));
     fireEvent.keyDown(window, { key: "z", metaKey: true });
     expect(posts(fetch, "/api/runs/1/notes/2/undo")).toEqual([]);
   });
@@ -237,7 +284,7 @@ describe("Notes screen", () => {
     await openNote(first.nav, "List of notes");
     await waitFor(() => expect(screen.getByRole("status", { name: "Notes are being placed" })).toBeInTheDocument());
     expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Bold" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("says when a template has no notes", async () => {
@@ -317,14 +364,14 @@ describe("Notes screen", () => {
     await openNote(nav, "List of notes", "Revenue");
     fireEvent.click(await screen.findByText("11,930,400"));
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
-    // While the first change is on its way the toolbar waits, so a quick second click is not raced.
-    expect(screen.getByRole("button", { name: "Italic" })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Italic" })).toBeEnabled());
-    expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(1);
+    // The toolbar stays usable while the first change is on its way, and the keyboard stays where it was.
+    // A quick second change waits its turn: it is sent after the first, never raced and never dropped.
+    expect(screen.getByRole("button", { name: "Italic" })).not.toHaveAttribute("aria-disabled");
     fireEvent.click(screen.getByRole("button", { name: "Italic" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).toBeEnabled());
+    const [first, second] = posts(fetch, "/api/runs/1/notes/2/look");
+    expect(JSON.stringify(second.blocks)).not.toEqual(JSON.stringify(first.blocks));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(screen.getByRole("button", { name: "Undo" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toEqual([{ history_id: 900 + revenue.revision + 2 }]));
     expect(fetch.mock.calls.some(([url]) => String(url).endsWith("/history"))).toBe(false);
@@ -336,8 +383,8 @@ describe("Notes screen", () => {
     fireEvent.click(await screen.findByText("11,930,400"));
     fireEvent.click(screen.getByRole("button", { name: "Bold" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(1));
-    await waitFor(() => expect(screen.getByRole("button", { name: "Bold" })).toBeEnabled());
-    expect(screen.getByRole("button", { name: "Undo" })).toBeDisabled();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Bold" })).not.toHaveAttribute("aria-disabled"));
+    expect(screen.getByRole("button", { name: "Undo" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("says so when the notes cannot be read, rather than showing no notes", async () => {

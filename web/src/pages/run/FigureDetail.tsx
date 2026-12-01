@@ -20,6 +20,8 @@ export interface DetailProps {
   onChanged: () => Promise<void>;
   onSelect: (selection: Selection) => void;
   onComment: (text: string, scope: CommentScope) => Promise<void>;
+  /** Right was saved: the review panel moves on to the next item for review. */
+  onConfirmed?: () => void;
 }
 
 /** Done on an agent's comment, shown where it points. */
@@ -115,7 +117,7 @@ function FromWorkbook({ cell, busy, onKeep }: { cell: Cell; busy: boolean; onKee
 
 /** One figure: its value (editable by a person), its field, the agent's doubts, and Right or Wrong. */
 export function FigureDetail({ row, column, ...props }: DetailProps & { row: StatementRow; column: StatementColumn }) {
-  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment } = props;
+  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed } = props;
   const cell = row.cells[column.key];
   const place = cellPlace(statement, row, column);
   const status = rowStatus(statement, row, changed);
@@ -144,13 +146,15 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
 
   useEffect(() => setVerdict(""), [place.concept_uuid, place.period, place.entity_scope]);
 
-  async function act(work: () => Promise<unknown>) {
+  async function act(work: () => Promise<unknown>): Promise<boolean> {
     setError("");
     try {
       await work();
       await onChanged();
+      return true;
     } catch (failure) {
       setError(errorMessage(failure));
+      return false;
     }
   }
 
@@ -177,7 +181,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
 
   function choose(next: "right" | "wrong") {
     setVerdict(next);
-    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!));
+    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!)).then((saved) => saved && onConfirmed?.());
   }
 
   return (
@@ -260,6 +264,8 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
         </div>
       )}
       {!busy && (verdict === "wrong" || !editable || !cell?.figure_id) && (
+        // Under Wrong the box opens by growing; where it is always shown it is simply there.
+        <div className={verdict === "wrong" ? "reveal det" : "det"}>
         <CommentBox
           chips
           scoped={row.kind === "line"}
@@ -269,6 +275,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
             setVerdict("");
           }}
         />
+        </div>
       )}
     </div>
   );

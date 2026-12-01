@@ -6,7 +6,8 @@ export type Route =
   | { name: "runs" }
   | { name: "new-run" }
   | { name: "setup"; runId: number }
-  | { name: "run"; runId: number }
+  /** `view` is what the run screen shows: a statement, a note ("notes/12"), a report or a page such as "checks". */
+  | { name: "run"; runId: number; view?: string }
   | { name: "settings" };
 
 export function routeFromHash(hash: string): Route {
@@ -16,8 +17,9 @@ export function routeFromHash(hash: string): Route {
   if (parts[0] === "runs" && /^\d+$/.test(parts[1] ?? "") && parts[2] === "setup") {
     return { name: "setup", runId: Number(parts[1]) };
   }
-  if (parts[0] === "runs" && /^\d+$/.test(parts[1] ?? "") && parts.length === 2) {
-    return { name: "run", runId: Number(parts[1]) };
+  if (parts[0] === "runs" && /^\d+$/.test(parts[1] ?? "")) {
+    const view = parts.slice(2).join("/");
+    return view ? { name: "run", runId: Number(parts[1]), view } : { name: "run", runId: Number(parts[1]) };
   }
   return { name: "runs" };
 }
@@ -29,7 +31,7 @@ export function hrefFor(route: Route): string {
     case "setup":
       return `#/runs/${route.runId}/setup`;
     case "run":
-      return `#/runs/${route.runId}`;
+      return route.view ? `#/runs/${route.runId}/${route.view}` : `#/runs/${route.runId}`;
     default:
       return `#/${route.name}`;
   }

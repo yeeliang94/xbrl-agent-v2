@@ -18,6 +18,9 @@
 .status .spin { color: var(--muted); }
 /* On a grey surface (a selected row, a tinted card) the grey label turns white so it still shows. */
 .cm .status, .stat .status, .qc.inset .status, .gl .status,
-.tbl tr.sel .status, .grid tr.rsel .status, .ftbl tr.sel .status { background: var(--panel); }
+.tbl tr.sel .status, .grid tr.rsel .status, .ftbl tr.sel .status,
+.grid tbody tr:hover .status, .nyi:hover .status, .ro:hover .status { background: var(--panel); }
 .cm .status.failure, .stat .status.failure, .qc.inset .status.failure, .gl .status.failure,
-.tbl tr.sel .status.failure, .grid tr.rsel .status.failure, .ftbl tr.sel .status.failure { background: var(--err-soft); }
+.tbl tr.sel .status.failure, .grid tr.rsel .status.failure, .ftbl tr.sel .status.failure,
+.grid tbody tr:hover .status.failure, .nyi:hover .status.failure { background: var(--err-soft); }
+.grid tbody tr:hover .status.attention, .nyi:hover .status.attention { background: var(--accent-soft); }

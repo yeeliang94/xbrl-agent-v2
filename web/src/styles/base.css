@@ -1,5 +1,10 @@
 *, *::before, *::after { box-sizing: border-box; }
 
+/* Lets a part grow to its natural height (the comment box under Wrong, a fold) instead of appearing at once. */
+:root { interpolate-size: allow-keywords; }
+.reveal { display: flex; flex-direction: column; gap: inherit; overflow: clip; transition: height var(--enter) var(--ease), opacity var(--enter); }
+@starting-style { .reveal { height: 0; opacity: 0; } }
+
 html, body, #root { height: 100%; margin: 0; }
 
 body {
@@ -96,8 +101,25 @@ button, input, select, textarea { font: inherit; color: inherit; }
 @keyframes fade { from { opacity: 0; } }
 @keyframes pop { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
 
+/* Less motion: nothing moves or slides. A spinner still turns, slowly, so work in progress never looks
+   frozen (Modern Web Guidance, spinner). */
 @media (prefers-reduced-motion: reduce) {
   * { animation: none !important; transition: none !important; }
+  .spin { animation: rot 3s linear infinite !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Windows high contrast drops fills and shadows. What carries meaning that way gets a line instead
+   (Modern Web Guidance, colour and forced colours). */
+@media (forced-colors: active) {
+  .in:focus { outline: var(--focus-ring) solid Highlight; outline-offset: 0; }
+  .status, .cnt { border: var(--hairline) solid CanvasText; }
+  .switch { border: var(--hairline) solid ButtonText; }
+  .switch[aria-checked="true"] { forced-color-adjust: none; background: Highlight; }
+  .switch::after { forced-color-adjust: none; background: ButtonText; }
+  .switch[aria-checked="true"]::after { background: HighlightText; }
+  .tbl tbody tr.sel td:first-child, .grid tr.rsel > :first-child { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
+  .spin { forced-color-adjust: none; color: CanvasText; }
 }
 
 /* A panel title with its action on the same line */

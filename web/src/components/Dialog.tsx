@@ -1,4 +1,4 @@
-import { useEffect, useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import "./Dialog.css";
 
 export interface DialogProps {
@@ -14,72 +14,59 @@ export interface DialogProps {
   titleAside?: ReactNode;
 }
 
-const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+/** How long the closing fade takes (--exit in tokens.css): the dialog leaves the page after it. */
+const EXIT_MS = 100;
 
-/** One dialog for the whole app. Escape or a click outside closes it. */
+/** One dialog for the whole app: the browser's own, opened with showModal() (Modern Web Guidance, dialog).
+ * The browser closes off the page behind it (no scrolling, clicking or reading it), keeps focus inside,
+ * starts on the first button or field, gives focus back to what opened it, and closes it on Escape or a
+ * click outside. It sits in the top layer, so nothing covers it and a dropdown inside it opens above it. */
 export function Dialog({ open, title, onClose, children, actions, wide = false, titleAside }: DialogProps) {
-  const box = useRef<HTMLDivElement>(null);
+  const box = useRef<HTMLDialogElement>(null);
+  const titleId = useId();
+  // Stays drawn for the closing fade after `open` turns false.
+  const [shown, setShown] = useState(open);
+  if (open && !shown) setShown(true);
+  const isOpen = useRef(open);
+  isOpen.current = open;
+  const close = useRef(onClose);
+  close.current = onClose;
+
+  useLayoutEffect(() => {
+    const dialog = box.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    else if (!open && dialog.open) dialog.close();
+  }, [open, shown]);
 
   useEffect(() => {
-    if (!open) return;
-    const before = document.activeElement as HTMLElement | null;
-    const first = box.current?.querySelector<HTMLElement>(FOCUSABLE);
-    (first ?? box.current)?.focus();
-    return () => before?.focus?.();
-  }, [open]);
+    if (open || !shown) return;
+    const timer = window.setTimeout(() => setShown(false), EXIT_MS);
+    return () => window.clearTimeout(timer);
+  }, [open, shown]);
 
-  if (!open) return null;
+  // Escape or a click outside closes it in the browser: the owner is told, once.
+  useEffect(() => {
+    const dialog = box.current;
+    if (!dialog) return;
+    const closed = () => isOpen.current && close.current();
+    dialog.addEventListener("close", closed);
+    return () => dialog.removeEventListener("close", closed);
+  }, [shown]);
 
-  function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
-    if (event.key === "Escape") {
-      event.stopPropagation();
-      onClose();
-      return;
-    }
-    if (event.key !== "Tab" || !box.current) return;
-    const items = Array.from(box.current.querySelectorAll<HTMLElement>(FOCUSABLE));
-    if (items.length === 0) {
-      event.preventDefault();
-      return;
-    }
-    const first = items[0];
-    const last = items[items.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  }
-
+  if (!shown) return null;
   return (
-    <div
-      className="scrim"
-      onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
-      }}
-    >
-      <div
-        ref={box}
-        className={wide ? "dlg wide" : "dlg"}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="dialog-title"
-        tabIndex={-1}
-        onKeyDown={onKeyDown}
-      >
-        {titleAside ? (
-          <div className="line dlg-title">
-            <h2 id="dialog-title">{title}</h2>
-            {titleAside}
-          </div>
-        ) : (
-          <h2 id="dialog-title">{title}</h2>
-        )}
-        {children}
-        {actions && <div className="dlg-actions">{actions}</div>}
-      </div>
-    </div>
+    <dialog ref={box} className={wide ? "dlg wide" : "dlg"} aria-labelledby={titleId} {...{ closedby: "any" }}>
+      {titleAside ? (
+        <div className="line dlg-title">
+          <h2 id={titleId}>{title}</h2>
+          {titleAside}
+        </div>
+      ) : (
+        <h2 id={titleId}>{title}</h2>
+      )}
+      {children}
+      {actions && <div className="dlg-actions">{actions}</div>}
+    </dialog>
   );
 }

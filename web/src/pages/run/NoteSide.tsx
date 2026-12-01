@@ -209,7 +209,7 @@ export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onCh
             Show
           </Button>
           {!busy && (
-            <Button size="small" onClick={() => void data.changeLook(keepUnsure(blocks, item))}>
+            <Button size="small" onClick={() => void data.changeLook((now) => keepUnsure(now, item))}>
               Keep
             </Button>
           )}
