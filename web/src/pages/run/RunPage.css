@@ -68,6 +68,14 @@
 /* Many figure columns (changes in equity): the line names stay pinned while the figures scroll sideways. */
 .grid.wide th.lab, .grid.wide td.lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
 .grid.wide th.lab { z-index: 3; }
+/* The names stick at the panel's inner edge; the panel's padding to their left is painted over too, so
+   figures scrolled sideways do not show through it. */
+.grid.wide th.lab { overflow: visible; vertical-align: bottom; padding-bottom: var(--space-2); }
+/* A section heading spans every column: its words stay in view, pinned like the names. */
+.grid.wide tr.hd .hd-in { position: sticky; left: var(--space-3); display: inline-block; }
+.grid.wide th.lab::before, .grid.wide td.lab::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--space-5); background: var(--panel); pointer-events: none; }
+/* A component name wraps under its column rather than being cut short. */
+.grid.wide th.n { white-space: normal; height: auto; min-height: var(--grid-head-h); padding-top: var(--space-2); padding-bottom: var(--space-2); vertical-align: bottom; }
 .grid tr:not(.hd):hover td { background: var(--tint); }
 .grid tr.rsel td, .grid.wide tr.rsel td.lab { background: var(--accent-soft); }
 .grid.wide tr:not(.hd):not(.rsel):hover td.lab { background: var(--tint); }
@@ -184,7 +192,7 @@ button.nyi:hover { background: var(--tint); }
 .steps .qa { display: flex; flex-direction: column; gap: var(--space-1); }
 .steps .qa span:last-child { color: var(--ink); }
 .pgs { display: inline; }
-.pgl { border: 0; background: none; padding: 0; margin-right: var(--space-2); font: inherit; color: var(--muted); white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: var(--underline-offset); }
+.pgl { border: 0; background: none; padding: 0; font: inherit; color: var(--muted); white-space: nowrap; cursor: pointer; text-decoration: underline; text-decoration-color: var(--edge); text-underline-offset: var(--underline-offset); }
 .pgl:hover { color: var(--ink); }
 /* A fold that opens a section below it (the run's cost under Activity). */
 .fold { display: flex; align-items: center; gap: var(--space-2); border: 0; background: none; padding: 0; cursor: pointer; color: var(--ink); text-align: left; font: inherit; }

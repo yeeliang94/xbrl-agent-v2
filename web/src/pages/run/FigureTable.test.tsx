@@ -27,3 +27,13 @@ describe("Figure values in the grid", () => {
     expect(screen.getAllByRole("button", { name: "Cash and bank balances, Last year" })[1]).toHaveTextContent(/^-$/);
   });
 });
+
+describe("shownAmount", () => {
+  it("shows a printed line's own amount where its field adds up several lines", async () => {
+    const { shownAmount } = await import("./FigureTable");
+    const cell = (value: number | null, part?: number | null) => ({ value, part }) as unknown as import("../../api").Cell;
+    expect(shownAmount(cell(3826, 2300))).toBe(2300);
+    expect(shownAmount(cell(3826, null))).toBe(3826);
+    expect(shownAmount(cell(null))).toBeNull();
+  });
+});

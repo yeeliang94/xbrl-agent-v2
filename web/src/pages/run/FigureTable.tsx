@@ -1,5 +1,5 @@
 import type { KeyboardEvent } from "react";
-import type { StatementColumn, StatementRow } from "../../api";
+import type { Cell, StatementColumn, StatementRow } from "../../api";
 import { Status, type StatusKind } from "../../components/Status";
 import { formatAmount } from "./runModel";
 
@@ -55,7 +55,7 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
   button.click();
 }
 
-/** Above this many figure columns the table scrolls sideways and the line names stay pinned on the left. */
+/** Above this many figure columns (or on the equity grid) the table scrolls sideways and the line names stay pinned on the left. */
 const WIDE = 4;
 
 const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
@@ -65,6 +65,9 @@ const PERIODS: Record<string, string> = { CY: "This year", PY: "Last year" };
 export function figureText(value: number | null | undefined): string {
   return formatAmount(value) || "-";
 }
+
+/** The amount a grid cell shows: the printed line's own amount where its field adds up several lines. */
+export const shownAmount = (cell: Cell | undefined) => (cell?.part != null ? cell.part : cell?.value);
 
 /** The columns under one heading per entity, when the figures are the Group's and the Company's by year:
  * [{ entity: "Group", span: 2 }, …]. Null for any other set of columns. */
@@ -84,7 +87,8 @@ export function entityHeads(columns: StatementColumn[]): { entity: string; span:
  * Company's, and totals in medium weight. The figure columns share the panel's width, so they reach its
  * right edge. */
 export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMarked, cellUnsure, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
-  const wide = columns.length > WIDE;
+  // The equity grid always scrolls sideways: its component names need the room a figure column gets there.
+  const wide = columns.length > WIDE || columns.some((c) => c.matrix_col);
   const span = columns.length + 1;
   // Few columns: each takes a share of the panel, so the figures widen with it and end at its right edge;
   // the table never gets narrower than the line names' minimum plus each figure's own minimum.
@@ -122,7 +126,9 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
           if (row.kind === "heading") {
             return (
               <tr key={key} className={index === 0 ? "hd first" : "hd"}>
-                <td colSpan={span}>{row.label}</td>
+                <td colSpan={span}>
+                  <span className="hd-in">{row.label}</span>
+                </td>
               </tr>
             );
           }
@@ -158,7 +164,7 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
                 return (
                   <td key={column.key} className={cls}>
                     <button type="button" className="cell-btn" aria-label={`${label}, ${column.label}`} title={unsure ? "Unsure" : undefined} aria-pressed={on} onClick={() => onCell(row, column)}>
-                      <span>{figureText(row.cells[column.key]?.value)}</span>
+                      <span>{figureText(shownAmount(row.cells[column.key]))}</span>
                     </button>
                   </td>
                 );

@@ -287,6 +287,9 @@ export interface Cell {
   concept_uuid: string;
   value: number | null;
   printed: number | null;
+  /** As printed: the amount this printed line adds to a field that adds up several lines; the grid shows it
+   * in place of the field's sum. Null or absent otherwise. */
+  part?: number | null;
   stated: number | null;
   certainty: "sure" | "unsure";
   reason: string;
@@ -320,6 +323,8 @@ export interface StatementRow {
   certainty: "sure" | "unsure";
   reason: string;
   edited: boolean;
+  /** As printed: the other fields this printed line fills, shown once under the first. */
+  other_fields?: { concept_uuid: string | null; field_label: string }[];
   entity_scope?: EntityScope | null;
   period?: Period | null;
   /** Excel runs: the sheet the line is on, and its row when it could be told. */
@@ -334,6 +339,8 @@ export interface Statement {
   order: "report" | "template";
   columns: StatementColumn[];
   rows: StatementRow[];
+  /** The pages setup recorded for the statement, first page first. Absent on an older server. */
+  pages?: number[];
   /** What the run started from. Absent on an older server: a PDF. */
   source_kind?: SourceKind;
 }

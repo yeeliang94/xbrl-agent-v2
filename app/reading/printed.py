@@ -87,20 +87,30 @@ def printed_rows(content: dict) -> list[PrintedRow]:
     return out
 
 
+def holds(row: PrintedRow, amount: Optional[float]) -> bool:
+    """Whether the row prints this amount, either sign."""
+    return amount is not None and any(abs(abs(p) - abs(amount)) < 0.005 for p in row.amounts)
+
+
 def find_row(rows: Iterable[PrintedRow], label: str, amounts: Iterable[Optional[float]]) -> Optional[PrintedRow]:
     """The printed row a saved line stands for: its label matches and, when several do, the one printing
     most of its amounts (each year's). A row printed with exactly the saved words wins over one that only
     contains them, whatever the amounts, so a wrong amount never moves a line under another line's name
-    ("Current assets" is not "Non-current assets"). A row printed with no label is found by a non-zero amount
+    ("Current assets" is not "Non-current assets"). A row whose words only resemble the saved ones must also
+    print one of its amounts: "Changes in working capital" is not the row "Operating profit before changes in
+    working capital" (live run, 1 December 2026). A row printed with no label is found by a non-zero amount
     alone. The sign is left out: the figure keeps the sign its field needs. None when nothing fits."""
     wanted = [abs(a) for a in amounts if a is not None]
     best, best_score = None, None
     for row in rows:
-        held = [a for a in wanted if any(abs(abs(p) - a) < 0.005 for p in row.amounts)]
-        named = same_line(row.label, label)
+        held = [a for a in wanted if holds(row, a)]
+        exact = bool(row.label) and normalise(row.label) == normalise(label)
+        # A shared nil proves nothing: "Changes in working capital" is not "Operating profit before changes in
+        # working capital" because both print a dash last year (Codex review, 1 December 2026).
+        named = exact or (any(held) and same_line(row.label, label))
         if not named and not (not row.label and any(held)):
             continue
-        score = (named and normalise(row.label) == normalise(label), named, len(held))
+        score = (exact, named, len(held))
         if best_score is None or score > best_score:
             best, best_score = row, score
     return best

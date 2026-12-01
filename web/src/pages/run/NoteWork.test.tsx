@@ -374,3 +374,16 @@ describe("Notes screen", () => {
     await waitFor(() => expect(posts(fetch, "/api/runs/1/comments")).toEqual([{ target: { kind: "statement", statement: "NOTES", report_id: 32 }, text: "Note 2.4 covers the judgements." }]));
   });
 });
+
+describe("noteFigureLabel", () => {
+  it("names a figure by its printed words, and by its field where two rows print the same words", async () => {
+    const { noteFigureLabel } = await import("./NoteWork");
+    const row = (label: string, printed: string) => ({ label, printed_label: printed }) as unknown as import("../../api").StatementRow;
+    const shares = row("Number of shares issued, Ordinary shares", "Issued and paid-up ordinary shares");
+    const amount = row("Amount of shares outstanding, Ordinary shares", "Issued and paid-up ordinary shares");
+    const advance = row("Amounts due from directors", "Advance to a director");
+    const rows = [shares, amount, advance];
+    expect(rows.map((r) => noteFigureLabel(rows, r))).toEqual([
+      "Number of shares issued, Ordinary shares", "Amount of shares outstanding, Ordinary shares", "Advance to a director"]);
+  });
+});
