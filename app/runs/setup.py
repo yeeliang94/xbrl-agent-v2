@@ -49,6 +49,16 @@ class Confirmed:
     notes_included: bool
     notes: list[tuple[str, str, int, int]]    # (number, title, first page, last page)
     first_statements: bool = False            # "This year only": the company's first financial statements
+    policies: str = "whole"                   # the accounting policies note: one of POLICIES
+
+
+# How the notes agent places the accounting policies note (owner, 1 December 2026): whole in the field for
+# the policies as a whole, split by topic into the topic fields, or as last year's workbook placed it. Firms
+# differ, so the person chooses at setup; "as last year" needs a starting workbook to look at.
+POLICIES = ("whole", "by_topic", "as_last_year")
+POLICIES_REFUSED = "Choose how the accounting policies note is placed: whole, by topic or as last year."
+NO_LAST_YEAR = ("No starting workbook is attached, so the accounting policies note cannot follow last year: "
+                "attach last year's workbook, or place the note whole or by topic.")
 
 
 def _text(value: Any) -> str:
@@ -149,8 +159,11 @@ def check(body: Any, page_count: int) -> Confirmed:
     first_statements = body.get("first_statements", False)
     if not isinstance(first_statements, bool):
         raise SetupRefused("Say whether the report covers this year and last year, or this year only.")
+    policies = body.get("policies", "whole")
+    if policies not in POLICIES:
+        raise SetupRefused(POLICIES_REFUSED)
     return Confirmed(company, parsed.isoformat(), standard, level, unit, _statements(body.get("statements"), standard, page_count),
-                     notes_included, _notes(body.get("notes", []), page_count), first_statements)
+                     notes_included, _notes(body.get("notes", []), page_count), first_statements, policies)
 
 
 # Companies -----------------------------------------------------------------
@@ -199,17 +212,22 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
     _ready_to_confirm(conn, run)
     setup = check(body, page_count)
     run_id = int(run["id"])
+    if setup.policies == "as_last_year" and not conn.execute(
+            "SELECT 1 FROM starting_workbooks WHERE run_id = ?", (run_id,)).fetchone():
+        raise SetupRefused(NO_LAST_YEAR)
     conn.execute("SAVEPOINT confirm_setup")   # undone whole if the starting workbook does not fit
     company_id, company_name, existing = match_company(conn, setup.company)
     stamp = now()
     conn.execute("UPDATE runs SET company_id = ?, year = ?, standard = ?, level = ? WHERE id = ?",
                  (company_id, int(setup.year_end[:4]), setup.standard, setup.level, run_id))
     run_status.setup_confirmed(conn, run_id)
-    conn.execute("INSERT INTO run_setup(run_id, unit, year_end, notes_included, first_statements) "
-                 "VALUES (?, ?, ?, ?, ?) "
+    conn.execute("INSERT INTO run_setup(run_id, unit, year_end, notes_included, first_statements, policies) "
+                 "VALUES (?, ?, ?, ?, ?, ?) "
                  "ON CONFLICT(run_id) DO UPDATE SET unit = excluded.unit, year_end = excluded.year_end, "
-                 "notes_included = excluded.notes_included, first_statements = excluded.first_statements",
-                 (run_id, setup.unit, setup.year_end, int(setup.notes_included), int(setup.first_statements)))
+                 "notes_included = excluded.notes_included, first_statements = excluded.first_statements, "
+                 "policies = excluded.policies",
+                 (run_id, setup.unit, setup.year_end, int(setup.notes_included), int(setup.first_statements),
+                  setup.policies))
     conn.execute("DELETE FROM run_statements WHERE run_id = ?", (run_id,))
     conn.executemany("INSERT INTO run_statements(run_id, statement, variant, included, pages_json) "
                      "VALUES (?, ?, ?, ?, ?)",
@@ -253,7 +271,7 @@ def _event_data(setup: Confirmed, actor_email: str, existing: bool) -> str:
     return json.dumps({
         "by": actor_email, "company": setup.company, "company_existing": existing, "year_end": setup.year_end,
         "standard": setup.standard, "level": setup.level, "unit": setup.unit, "notes_included": setup.notes_included,
-        "first_statements": setup.first_statements,
+        "first_statements": setup.first_statements, "policies": setup.policies,
         "statements": [{"statement": s, "layout": layout, "included": on, "pages": pages}
                        for s, layout, on, pages in setup.statements],
         "notes": len(setup.notes),

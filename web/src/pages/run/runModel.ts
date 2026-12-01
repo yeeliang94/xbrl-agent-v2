@@ -208,17 +208,19 @@ export const isLive = (c: Comment) => c.status !== "accepted" && c.status !== "u
 
 /** The orange corner marks: which cells and lines carry a live comment. */
 export function commentMarks(comments: Comment[], statement: StatementCode) {
-  const cells = new Set<string>();
+  const cells = new Map<string, Comment>();
   const lines = new Set<string>();
   let whole = false;
   for (const c of comments) {
     if (!isLive(c) || c.target.statement !== statement) continue;
-    if (c.target.kind === "figure") cells.add(cellKey(c.target));
+    if (c.target.kind === "figure") cells.set(cellKey(c.target), c);
     if (c.target.kind === "line") lines.add(`${c.target.concept_uuid}|${c.target.entity_scope ?? "Company"}`);
     if (c.target.kind === "statement") whole = true;
   }
   return {
     cell: (p: CellPlace) => cells.has(cellKey(p)),
+    /** The latest live comment on a figure, for its hover card. */
+    cellComment: (p: CellPlace) => cells.get(cellKey(p)) ?? null,
     line: (concept: string, entity: EntityScope) => lines.has(`${concept}|${entity}`),
     whole,
   };

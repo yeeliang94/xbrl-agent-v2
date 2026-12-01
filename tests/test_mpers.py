@@ -116,7 +116,7 @@ def test_the_template_works_out_restated_and_closing_retained_earnings_as_mtool_
 
 def test_a_typed_closing_balance_is_refused_and_the_agent_is_told_to_save_its_lines():
     run_id = make_run([("SOCIE", "SoRE")], standard="MPERS")
-    with pytest.raises(store.Refused, match="is added up from the lines under it"):
+    with pytest.raises(store.Refused, match="is worked out by the template's formula, so save its amount on the lines under it"):
         save(run_id, field_by_label(SORE, "Retained earnings at end of period"), 1250)
 
 

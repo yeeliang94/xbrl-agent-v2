@@ -167,7 +167,19 @@ def _socie_cell(conn, template_id, label, col):
 
 
 def test_a_total_given_with_no_breakdown_can_be_edited(client, demo):
-    ppe = next(r for r in _rows(client, demo)["rows"] if r["label"] == "Property, plant and equipment")
+    # Agents never keep a total with no breakdown (owner, 1 December 2026); a person may, here by moving the
+    # demo's one line under property, plant and equipment up onto its total.
+    from app.figures import store
+    person = store.Actor("person", "aina@firm.my")
+    total = field(SOFP, "SOFP-Sub-CuNonCu", 39)
+    with db.connect(immediate=True) as conn:
+        store.save_figures(conn, demo, [store.FigureWrite(field(SOFP, "SOFP-Sub-CuNonCu", 38), "CY", "Company", None)],
+                           person)
+        saved = store.save_figures(conn, demo, [store.FigureWrite(
+            total, "CY", "Company", 4812300, [store.Line("Property, plant and equipment", 7, 4812300)],
+            total="no_breakdown")], person)
+    assert all(r["ok"] for r in saved), saved
+    ppe = next(r for r in _rows(client, demo)["rows"] if r["concept_uuid"] == total)
     assert ppe["kind"] == "total" and ppe["cells"]["Company:CY"]["writable"]
     body = {"concept_uuid": ppe["concept_uuid"], "period": "CY", "entity_scope": "Company", "value": 4800000}
     edited = client.post(f"/api/runs/{demo}/figures", json=body)

@@ -9,8 +9,12 @@
   outline: none;
   transition: border-color var(--fast), box-shadow var(--fast);
 }
+/* A text box grows with its text, from three lines to ten, then scrolls (field-sizing). */
 textarea.in {
-  height: var(--textarea-h);
+  height: auto;
+  min-height: var(--textarea-h);
+  max-height: var(--textarea-max-h);
+  field-sizing: content;
   padding: var(--space-2) var(--space-3);
   resize: none;
   line-height: var(--leading);

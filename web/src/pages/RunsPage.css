@@ -2,7 +2,7 @@
 .runs-panel { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
 .runs-tools { flex: none; height: var(--runs-tools-h); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-5); }
 .runs-tools .runs-search { width: var(--runs-search-w); }
-.runs-tools .sel { width: auto; }
+.runs-tools .sel-box { width: auto; }
 .runs-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-3); }
 .runs-foot { flex: none; height: var(--runs-foot-h); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) 0 var(--space-3); }
 .runs-foot .spacer { flex: 1; }
@@ -19,4 +19,4 @@
 .runs-body .tbl .icon-btn { opacity: 0; transition: background var(--fast), color var(--fast), opacity var(--fast); }
 .runs-body .tbl tr:hover .icon-btn, .runs-body .tbl .icon-btn:focus-visible { opacity: 1; }
 
-.dlg .drafts-age .in { width: var(--dialog-select-w); flex: none; }
+.dlg .drafts-age .sel-box { width: var(--dialog-select-w); flex: none; }

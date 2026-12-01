@@ -1,6 +1,5 @@
 """What "scope" is: the fields of a run's setup a question may be about, the
-values each may take, the words a choice shows, and the setup questions the
-setup screen shows for the Reader's unsure suggestions.
+values each may take, the words a choice shows, and the setup screen's question cards.
 
 Scope is what setup holds: the standard, the level, the year end, the unit,
 and each statement's layout or whether it is printed. Every other doubt is
@@ -13,7 +12,7 @@ import sqlite3
 from datetime import date
 from typing import Mapping, Optional
 
-from app.catalog.statements import NOT_PREPARED, StatementType, layout_choices, layout_label, printed_layouts
+from app.catalog.statements import NOT_PREPARED, StatementType, layout_label, printed_layouts
 from app.reading.map_schema import STATEMENTS
 from app.runs import units
 
@@ -87,19 +86,6 @@ def label(field: str, value: str, statement: Optional[str] = None) -> str:
     return value
 
 
-def effect(field: str, value: str, statement: Optional[str] = None) -> str:
-    """One line on what follows when this value is chosen at setup."""
-    if field == "standard":
-        return f"Files with the {value} templates"
-    if field == "level":
-        return "Files the Company figures only" if value == "Company" else "Files Group and Company figures"
-    if field == "unit":
-        return f"Figures are filed as printed, in {label(field, value)}"
-    if value == NOT_PRINTED:
-        return "Nothing is filed for this statement"
-    return f"Uses the {label(field, value, statement).lower()} template"
-
-
 def setup_value(conn: sqlite3.Connection, run_id: int, field: str, statement: Optional[str] = None) -> str:
     """The run's confirmed value for a field, as a question's choice holds it."""
     if field in ("standard", "level"):
@@ -115,62 +101,15 @@ def setup_value(conn: sqlite3.Connection, run_id: int, field: str, statement: Op
 
 
 def setup_questions(setup: dict) -> list[dict]:
-    """The setup screen's question cards: one per unsure suggestion of the
-    standard, the level, the unit or a statement's layout, with the allowed
-    choices and the suggested one. The year end and the company's name are
-    typed, so they have no card."""
-    out = []
-    standard = setup["standard"]["value"] if setup["standard"]["value"] in STANDARDS else None
-    questions = {"standard": "Which standard applies?", "level": "Is this a Company or a Group filing?",
-                 "unit": "Are the amounts in RM, RM thousands or RM millions?"}
-    for field, question in questions.items():
-        finding = setup[field]
-        if not finding.get("unsure"):
-            continue
-        out.append({"field": field, "statement": None, "question": question, "reason": finding.get("reason"),
-                    "pages": finding.get("pages") or [],
-                    "choices": [{"value": v, "label": label(field, v), "effect": effect(field, v),
-                                 "suggested": v == finding.get("value")} for v in values(field)]})
-    for st in setup["statements"]:
-        if not st.get("unsure"):
-            continue
-        statement = st["statement"]
-        out.append({"field": "layout", "statement": statement,
-                    "question": f"Which layout does the {STATEMENT_WORDS[statement]} use?",
-                    "reason": st.get("reason"), "pages": st.get("pages") or [],
-                    "choices": layout_card_choices(statement, standard or "MFRS", st)})
-    first = setup.get("first_statements") or {}
-    if first.get("value") == "yes":
-        # The Reader found no figures for last year. It only suggests: the person says which it is.
-        out.append({"field": "period", "statement": None,
-                    "question": "No figures for last year were found. Are these the company's first financial "
-                                "statements?",
-                    "reason": first.get("reason"), "pages": first.get("pages") or [],
-                    "choices": [{"value": "only", "label": "Yes, this year only",
-                                 "effect": "Files this year's figures only", "suggested": True},
-                                {"value": "both", "label": "No, this year and last year",
-                                 "effect": "Files this year's and last year's figures", "suggested": False}]})
-    return out
-
-
-def layout_card_choices(statement: str, standard: str, suggestion: dict) -> list[dict]:
-    """A layout card's choices: exactly what `POST .../setup` accepts for the
-    statement under the standard. Each says what it sets on the statement:
-    `layout` and `included`. Where "not printed" is a layout of its own
-    (comprehensive income's NotPrepared), it is one of the layouts; for any
-    other statement it is `included` false, keeping the layout as it is."""
-    suggested = suggestion["layout"] if suggestion.get("found") else None
-    out = []
-    for choice in layout_choices(StatementType(statement))[standard]:
-        printed = choice["value"] != NOT_PREPARED
-        out.append({"value": choice["value"], "label": choice["label"], "layout": choice["value"],
-                    "included": printed, "effect": effect("layout", choice["value"], statement),
-                    "suggested": choice["value"] == (suggested if suggestion.get("found") else NOT_PREPARED)})
-    if not any(c["value"] == NOT_PREPARED for c in out):
-        keep = suggested or (out[0]["layout"] if out else None)
-        out.append({"value": None, "label": "Not printed", "layout": keep, "included": False,
-                    "effect": effect("layout", NOT_PREPARED, statement), "suggested": not suggestion.get("found")})
-    return out
+    """The setup screen's question cards. A card is only for something
+    critical the person must answer, that the setup form itself cannot hold,
+    such as accounts in a currency other than RM (owner, 1 December 2026). An unsure
+    standard, level, unit, layout or reporting period is not asked: the
+    Reader's likelier answer fills the form, the field shows "Check" with
+    the Reader's reason, and the person changes it there if it is wrong.
+    Nothing the Reader records today falls outside the form, so the list is
+    empty until such a finding exists."""
+    return []
 
 
 def current_setup(conn: sqlite3.Connection, run_id: int) -> dict:

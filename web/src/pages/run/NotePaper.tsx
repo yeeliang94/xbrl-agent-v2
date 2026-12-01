@@ -114,7 +114,8 @@ export function NotePaper({ note, review, sel, gaps, marked, onSelect }: NotePap
         if (!cell.textContent?.trim()) cell.setAttribute("aria-label", `Empty cell, row ${r + 1}, column ${c + 1}`);
       });
     });
-  });
+    // Only when what is drawn or marked changes: the server's text, the note, the selection or the marks.
+  }, [chunks, blocks, sel, marked]);
 
   if (!review) return <NoteSkeleton label="Loading the note" />;
 

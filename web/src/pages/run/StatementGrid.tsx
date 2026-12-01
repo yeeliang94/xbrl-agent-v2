@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import type { Comment, Statement, StatementRow } from "../../api";
+import type { Comment, Statement, StatementColumn, StatementRow } from "../../api";
 import { Icon, IconButton } from "../../components/IconButton";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
@@ -19,6 +19,7 @@ import {
 } from "./runModel";
 import { statementName } from "../setup/setupModel";
 import { FigureTable } from "./FigureTable";
+import { editableInPlace } from "./figureEdit";
 
 export type Order = "report" | "template";
 export type Filter = "all" | "attention";
@@ -65,10 +66,12 @@ export interface StatementGridProps {
   redoing?: boolean;
   /** The figures kept through the redo, by id: their lines say so while it runs. */
   kept?: Set<number>;
+  /** Saves a figure typed over in the grid; resolves to the server's sentence when refused. */
+  onEdit?: (row: StatementRow, column: StatementColumn, value: number | null) => Promise<string | null>;
 }
 
 /** The statement as a grid. Template order hides the empty fields unless asked. */
-export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, working = false, onRedo, redoing = false, kept }: StatementGridProps) {
+export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, working = false, onRedo, redoing = false, kept, onEdit }: StatementGridProps) {
   const name = statement ? statementName(statement.statement, statement.variant) : "";
   const body = useRef<HTMLDivElement>(null);
   const [empties, setEmpties] = useState(false);
@@ -128,7 +131,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   return (
     <>
       {head}
-      <div className="wb" ref={body}>
+      <div className="wb" ref={body} role="region" aria-label={name} tabIndex={0}>
         {rows.length > 0 && note}
         {rows.length === 0 ? (
           <div className="empty">{empty}</div>
@@ -139,11 +142,18 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             columns={statement.columns}
             rows={rows}
             first={order === "report" ? "Line in report" : "Template field"}
+            caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
             isOn={(row, column) => sameCell(selection, cellPlace(statement, row, column))}
             cellMarked={(row, column) => marks.cell(cellPlace(statement, row, column))}
             cellUnsure={(row, column) => isUnsure(row, column.key)}
+            cellHint={(row, column) => {
+              const comment = marks.cellComment(cellPlace(statement, row, column));
+              if (comment) return { title: comment.author_kind === "agent" ? "Agent comment" : comment.author_name || "Comment", text: comment.text };
+              const reason = row.cells[column.key]?.reason || row.reason;
+              return reason ? { title: "Unsure", text: reason } : null;
+            }}
             lineMarked={(row) => marks.line(row.concept_uuid, lineEntity(statement, row))}
             lineSelected={(row) => selection?.kind === "line" && selection.concept_uuid === row.concept_uuid && selection.entity_scope === lineEntity(statement, row)}
             status={(row) =>
@@ -154,6 +164,8 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             faint={(row) => order === "template" && !hasValue(row)}
             onLine={(row) => onSelect({ kind: "line", statement: statement.statement, concept_uuid: row.concept_uuid, entity_scope: lineEntity(statement, row) })}
             onCell={(row, column) => onSelect({ kind: "cell", ...cellPlace(statement, row, column) })}
+            editable={(row, column) => editableInPlace(row, column, busy)}
+            onEdit={onEdit}
           />
         )}
       </div>

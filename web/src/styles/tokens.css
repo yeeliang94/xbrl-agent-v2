@@ -15,7 +15,7 @@
   --faint: #8D969F;       /* a line with no figure, a sheet's row and column names */
   --skeleton: #E4E7EA;
   --scrim: rgba(31, 35, 40, .32);
-  --scroll: #D0D5DA;
+  --scroll: #8D969F;      /* the scroll bar's thumb: --faint, about 3 to 1 on white, as WCAG asks of controls */
   --float: 0 4px 16px rgba(31, 35, 40, .08);
 
   /* Accent: the one primary button, the current tab, a switch that is on, "Review required". */
@@ -94,6 +94,7 @@
   --switch-travel: 16px;
   --control-ctl-w: 240px;
   --textarea-h: 80px;
+  --textarea-max-h: 240px;  /* ten lines and its padding */
   --focus-ring: 2px;
   --hairline: 1px;
   --drop-h: 240px;
@@ -103,6 +104,7 @@
   --progress-h: 4px;
   --note-no-w: 64px;
   --note-page-w: 72px;
+  --page-box-w: 56px;   /* the Source panel's page number box */
   /* A sheet of an Excel run (source-file-prototype.html) */
   --sheet-rn-w: 32px;
   --sheet-row-h: 28px;
@@ -165,8 +167,16 @@
   --leading-lg: 24px;
   --leading-xl: 28px;
 
-  /* Motion */
+  /* Motion: one entry speed, one faster exit, one small rise. Only opacity and a small rise move. */
   --ease: cubic-bezier(.16, 1, .3, 1);
   --fast: .15s;
   --knob: .18s;
+  --enter: .15s;
+  --exit: .1s;
+  --rise: 4px;
+  --slide: .2s;          /* the tab underline moving to the open tab */
+  /* Hints: a pause before one opens on hover, a shorter one before it closes. */
+  --hint-delay: .4s;
+  --hint-leave: .15s;
+  --hint-card-w: 300px;
 }

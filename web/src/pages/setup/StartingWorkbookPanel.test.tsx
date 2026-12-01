@@ -46,6 +46,15 @@ describe("Starting workbook at setup", () => {
     expect(screen.getByRole("button", { name: "Attach another" })).toBeInTheDocument();
   });
 
+  it("keeps the run from starting until it knows whether a workbook is attached", async () => {
+    mockFetch({ "GET /api/runs/1/starting-workbook": { body: { starting_workbook: book } } });
+    const onBusy = vi.fn();
+    render(<StartingWorkbookPanel runId={1} onBusy={onBusy} />);
+    expect(onBusy).toHaveBeenCalledWith(true);
+    await screen.findByText(book.filename);
+    expect(onBusy).toHaveBeenLastCalledWith(false);
+  });
+
   it("shows a workbook attached earlier", async () => {
     mockFetch({ "GET /api/runs/1/starting-workbook": { body: { starting_workbook: book } } });
     render(<StartingWorkbookPanel runId={1} onBusy={vi.fn()} />);

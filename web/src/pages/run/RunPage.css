@@ -12,7 +12,23 @@
 .wh > * { flex: none; }
 .wh .spacer, .bar .spacer, .page-header .spacer { flex: 1; }
 .wh h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.wb { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) var(--space-5); }
+.wb {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: 0 var(--space-5) var(--space-5);
+  /* A sideways trackpad swipe stays in the grid instead of going Back; columns never jump for a scroll bar. */
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+  /* The figure with focus is never hidden under the sticky header rows (Modern Web Guidance, sticky headers). */
+  scroll-padding-top: var(--grid-head-h);
+  container: wb / scroll-state;
+}
+.wb:has(tr.eh) { scroll-padding-top: calc(2 * var(--grid-head-h)); }
+/* Nor under the pinned line names: the scroll area's edge is the panel padding less the table's reach into it. */
+.wb:has(.grid.wide) { scroll-padding-left: calc(var(--grid-label-min-w) + var(--space-5) - var(--space-3)); }
+/* A statement's grid can be scrolled from the keyboard (Modern Web Guidance, responsive tables). */
+.wb[tabindex]:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
 /* A table reaches into the panel's padding by its cell padding, so its text starts on the title's line. */
 .wb > table, .wb > * > .tbl { width: calc(100% + 2 * var(--space-3)); margin: 0 calc(-1 * var(--space-3)); }
 .work-failure { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) var(--space-5) 0; }
@@ -23,8 +39,13 @@
 /* The statement grid (prototypes/run-screen-prototype.html). Number cells are never animated.
    Lines: thin between rows and between figure columns; darker above each section and where one entity's
    columns start. */
-.grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
-.grid th {
+/* A few figure columns: each takes its share of the width (set on its col) but never less than a figure's
+   minimum, so the browser lays the table out from its content. Many columns: fixed widths that scroll. */
+/* Separate borders, so each sticky header cell keeps its own line while rows scroll under it. */
+.grid { border-collapse: separate; border-spacing: 0; width: 100%; table-layout: auto; }
+.grid.wide { table-layout: fixed; }
+.grid:not(.wide) td.v, .grid:not(.wide) thead th.n { min-width: var(--grid-num-w); }
+.grid thead th {
   position: sticky;
   top: 0;
   background: var(--panel);
@@ -39,17 +60,28 @@
   text-overflow: ellipsis;
   border-bottom: var(--hairline) solid var(--line);
 }
-.grid th.n { text-align: right; }
+.grid thead th.n { text-align: right; }
 .grid tr.eh th { color: var(--ink); text-align: center; border-bottom-color: var(--line); }
 .grid tr.eh td { border: 0; background: var(--panel); position: sticky; top: 0; z-index: 1; }
+/* While rows sit under the header, its line darkens (scroll-state query): no script. */
+@container wb scroll-state(scrollable: top) {
+  .grid thead tr:last-child th { border-bottom-color: var(--edge); }
+}
 .grid tr.ph th { top: var(--grid-head-h); }
 .grid .split { border-left: var(--hairline) solid var(--edge); }
 .grid td.v:not(.split), .grid th.n:not(.split) { border-left: var(--hairline) solid var(--line); }
-.grid td { height: var(--grid-row-h); padding: 0; border-bottom: var(--hairline) solid var(--line); }
-.grid th.lab { width: auto; }
-.grid tr.hd td { font-weight: var(--weight-semibold); padding: var(--space-5) var(--space-3) var(--space-2); border-top: var(--hairline) solid var(--edge); }
+/* A row is at least --grid-row-h and grows with a wrapped line name. The cells' height of 1px lets the
+   buttons inside take the row's real height (height: 100%), so a figure's hover box and ring always match
+   the row (owner, 1 December 2026). */
+.grid tbody tr { height: var(--grid-row-h); }
+.grid td, .grid tbody th { height: 1px; padding: 0; border-bottom: var(--hairline) solid var(--line); }
+/* A line's name is its row's header (th), drawn like any other cell. */
+.grid tbody th { font-weight: var(--weight-regular); text-align: left; }
+.grid tr.hd td { font-weight: var(--weight-semibold); padding: var(--space-5) var(--space-3) var(--space-2); }
+/* The darker line above a section is the bottom line of the row before it (borders are not merged). */
+.grid tbody tr:has(+ tr.hd:not(.first)) > * { border-bottom-color: var(--edge); }
 .grid tr.hd.first td { padding-top: var(--space-3); border-top: 0; }
-.grid tr.tot td { font-weight: var(--weight-semibold); }
+.grid tr.tot > * { font-weight: var(--weight-semibold); }
 /* A rule above a total's figures only, none where the total has no figure. It runs the full width of the
    figure's column and is drawn on the grey row line itself, so it starts and ends on the grid's column lines.
    It sits above the figure's button, so it stays visible when the figure is hovered or selected. */
@@ -64,27 +96,27 @@
   z-index: 1;
   pointer-events: none;
 }
-.grid tr.emp td { color: var(--faint); }
+.grid tr.emp > * { color: var(--faint); }
 /* Many figure columns (changes in equity): the line names stay pinned while the figures scroll sideways. */
-.grid.wide th.lab, .grid.wide td.lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
-.grid.wide th.lab { z-index: 3; }
-/* The names stick at the panel's inner edge; the panel's padding to their left is painted over too, so
-   figures scrolled sideways do not show through it. */
-.grid.wide th.lab { overflow: visible; vertical-align: bottom; padding-bottom: var(--space-2); }
-/* A section heading spans every column: its words stay in view, pinned like the names. */
-.grid.wide tr.hd .hd-in { position: sticky; left: var(--space-3); display: inline-block; }
-.grid.wide th.lab::before, .grid.wide td.lab::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--space-5); background: var(--panel); pointer-events: none; }
+/* The column sticks at the panel's padding edge; the table reaches 12px into that padding, so it is pinned
+   12px further left, where it already sits, and never covers the first figure. */
+.grid.wide .lab { position: sticky; left: calc(-1 * var(--space-3)); z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
+.grid.wide thead th.lab { z-index: 3; overflow: visible; vertical-align: bottom; padding-bottom: var(--space-2); }
 /* A component name wraps under its column rather than being cut short. */
 .grid.wide th.n { white-space: normal; height: auto; min-height: var(--grid-head-h); padding-top: var(--space-2); padding-bottom: var(--space-2); vertical-align: bottom; }
-.grid tr:not(.hd):hover td { background: var(--tint); }
-.grid tr.rsel td, .grid.wide tr.rsel td.lab { background: var(--accent-soft); }
-.grid.wide tr:not(.hd):not(.rsel):hover td.lab { background: var(--tint); }
+/* A section heading spans every column: its words stay in view, pinned like the names. */
+.grid.wide tr.hd .hd-in { position: sticky; left: var(--space-3); display: inline-block; }
+/* The names stick near the panel's inner edge; the panel's padding to their left is painted over too, so
+   figures scrolled sideways do not show through it. */
+.grid.wide th.lab::before, .grid.wide td.lab::before { content: ""; position: absolute; top: 0; bottom: 0; right: 100%; width: var(--space-5); background: var(--panel); pointer-events: none; }
+.grid tbody tr:not(.hd):hover > * { background: var(--tint); }
+.grid tr.rsel > * { background: var(--accent-soft); }
 /* A name and its status on one line, the status at the right end and centred on the name. */
 .lab-in { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .lab-in .lab-name { min-width: 0; }
 .grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; }
 /* Corner marks, as in a spreadsheet: orange for a comment, grey for a figure the agent was unsure of. */
-.grid td.v.mk::after, .grid td.v.un::after, .grid td.lab.mk::after {
+.grid td.v.mk::after, .grid td.v.un::after, .grid tbody .lab.mk::after {
   content: "";
   position: absolute;
   top: 0;
@@ -94,7 +126,7 @@
   border-color: transparent var(--accent) transparent transparent;
 }
 .grid td.v.un:not(.mk)::after { border-right-color: var(--faint); }
-.grid:not(.wide) td.lab.mk { position: relative; }
+.grid:not(.wide) tbody .lab.mk { position: relative; }
 .grid td.v { text-align: right; font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
 /* The selected figure's ring sits on its rounded button, the same shape as the hover box. */
 .grid td.v.sel .cell-btn { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }
@@ -104,9 +136,10 @@
 }
 @keyframes arrive { from { box-shadow: inset 0 0 0 var(--space-1) var(--accent); } }
 .lab-btn, .cell-btn {
-  display: block;
+  display: flex;
+  align-items: center;
   width: 100%;
-  min-height: var(--grid-row-h);
+  height: 100%;
   border: 0;
   background: none;
   padding: var(--space-2) var(--space-3);
@@ -115,7 +148,29 @@
   color: inherit;
   text-align: inherit;
 }
-.cell-btn { padding: 0 var(--space-3); }
+.cell-btn { padding: 0 var(--space-3); justify-content: flex-end; }
+.lab-btn > .lab-in { flex: 1; }
+.cell-btn[hidden] { display: none; }
+/* Typing over a figure where it stands: the field fills the cell, with an ink ring, red when refused. */
+.cell-in {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  box-shadow: inset 0 0 0 var(--ring) var(--ink);
+  padding: 0 var(--space-3);
+  text-align: right;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  outline: none;
+}
+.cell-in[aria-invalid="true"] { box-shadow: inset 0 0 0 var(--ring) var(--err); }
+.cell-error { color: var(--err); }
+@media (forced-colors: active) {
+  .grid td.v.sel .cell-btn, .cell-in { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
+}
 /* The figure or line name under the pointer gets its own box, so it reads as something to click; the row
    keeps its faint tint so the eye can follow it across (prototypes/cell-hover-prototype.html). */
 .lab-btn, .cell-btn { border-radius: var(--radius-sm); transition: background var(--fast), box-shadow var(--fast); }
@@ -129,7 +184,8 @@
 /* The side panel */
 /* The side panel's tabs are as high as the work panel's header, so the two headers share one line. */
 .tabs.side-tabs { height: var(--header-h); padding: 0 var(--space-5); }
-.sb { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); }
+.sb { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); overscroll-behavior: contain; view-transition-name: side-body; }
+::view-transition-group(side-body), ::view-transition-old(side-body), ::view-transition-new(side-body) { animation-duration: var(--enter); }
 .sb > * { flex: none; }
 .frow { display: grid; grid-template-columns: var(--field-label-w) 1fr; align-items: center; gap: var(--space-3); min-height: var(--control-h); }
 .frow > span:first-child { color: var(--muted); }
@@ -185,7 +241,11 @@ button.nyi:hover { background: var(--tint); }
 .ro .sm { grid-column: 1 / 3; color: var(--muted); overflow-wrap: anywhere; }
 .steps { display: flex; flex-direction: column; gap: var(--space-3); padding-top: var(--space-4); border-top: var(--hairline) solid var(--line); }
 .steps h3 { font-weight: var(--weight-semibold); }
-.steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); }
+/* Steps off screen are not laid out until scrolled to (content-visibility), so a long transcript opens fast. */
+.steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); content-visibility: auto; contain-intrinsic-size: auto var(--leading); }
+/* A new step fades in at the top. */
+.steps .st { transition: opacity var(--enter); }
+@starting-style { .steps .st.cur { opacity: 0; } }
 .steps .st.cur { color: var(--ink); }
 .steps .t { color: var(--faint); }
 .steps .tx { overflow-wrap: anywhere; }
@@ -245,6 +305,10 @@ button.nyi:hover { background: var(--tint); }
 /* On the grey page the grey label turns white so it reads as a label, not loose text. */
 .page-header .status:not(.attention):not(.failure) { background: var(--panel); }
 /* A statement's own toolbar: the dropdown takes its content's width. */
-.wh .sel { width: auto; }
+.wh .sel-box { width: auto; }
 /* The figures agent is on this statement now: one quiet line above its grid. */
 .grid-note { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-3) var(--space-4); margin-bottom: var(--space-4); border-radius: var(--radius); background: var(--tint); }
+/* Walking For review from the figure: why it is there, where it sits in the list, and the way on. */
+.queue { display: flex; align-items: center; gap: var(--space-2); padding-bottom: var(--space-3); border-bottom: var(--hairline) solid var(--line); }
+.queue-why { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nyi-wrap { display: contents; }
