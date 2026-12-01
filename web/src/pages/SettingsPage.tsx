@@ -1,6 +1,6 @@
 import { useState } from "react";
 import type { User } from "../api";
-import { Tabs, type TabOption } from "../components/Tabs";
+import { Tabs, tabId, type TabOption } from "../components/Tabs";
 import { AccountTab } from "./settings/AccountTab";
 import { AuditTab } from "./settings/AuditTab";
 import { GeneralTab } from "./settings/GeneralTab";
@@ -38,7 +38,7 @@ export function SettingsPage({ user }: { user: User }) {
       <div className="settings-tabs">
         <Tabs label="Section" panelId="settings-body" options={tabs} value={tab} onChange={setTab} />
       </div>
-      <div id="settings-body" role="tabpanel" aria-labelledby={`tab-${tab}`} className={WIDE.includes(tab) ? "settings-col" : "narrow"}>
+      <div id="settings-body" role="tabpanel" aria-labelledby={tabId("settings-body", tab)} className={WIDE.includes(tab) ? "settings-col" : "narrow"}>
         {tab === "account" && <AccountTab user={user} />}
         {tab === "general" && <GeneralTab data={data} locked={!user.is_admin} />}
         {user.is_admin && tab === "system" && <SystemTab data={data} />}

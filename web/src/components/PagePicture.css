@@ -4,6 +4,8 @@
 .pg-at { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .in.pg-box { width: var(--page-box-w); height: var(--control-sm-h); text-align: center; font-size: var(--text-sm); }
 /* The page sits on the grey frame, so a page button's hover box is white, not the frame's own grey. */
-.pgh .icon-btn:hover:not(:disabled) { background: var(--panel); }
-.page-picture { display: block; width: 100%; height: auto; background: var(--panel); border-radius: var(--radius-sm); }
+.pgh .icon-btn:hover:not([aria-disabled="true"]) { background: var(--panel); }
+/* Space for an A4 page is kept before the picture arrives, so nothing below it jumps; once loaded, the
+   picture's own shape is used (a landscape page included). */
+.page-picture { display: block; width: 100%; height: auto; aspect-ratio: auto 210 / 297; background: var(--panel); border-radius: var(--radius-sm); }
 .copy { color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding-bottom: var(--space-3); }

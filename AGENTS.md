@@ -51,6 +51,10 @@ smallest part that does the job, with its tests.
   values. A total is never forced to balance. A missing line is not zero.
 - **No feature switches for unfinished work.** No speculative options.
 - **Keep it small.** A file over about 400 lines is a sign to split it.
+- **Browser support:** Chrome and Edge only, version 151 or later (owner, 1 December 2026). Use their
+  newest web features directly, with no fallbacks for other browsers and no polyfill packages. Before any
+  browser work, read Google's Modern Web Guidance for the pattern
+  (github.com/GoogleChrome/modern-web-guidance) and `docs/design.md`, "Behaviour".
 - **Record everything, so any step can be debugged later** (owner, 18
   November 2026). Every model call goes in `model_calls` with tokens, cost,
   duration and any error, failed calls included. Every agent keeps its full

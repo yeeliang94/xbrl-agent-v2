@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, errorMessage, type Comment, type Note, type NoteFigures, type StatementRow } from "../../api";
 import { Button } from "../../components/Button";
 import { Icon } from "../../components/IconButton";
@@ -107,6 +107,7 @@ function CopyButton({ runId, note, shown, onStale, disabled }: { runId: number; 
     try {
       await copyPrepared(runId, note.id, shown, onStale);
       setCopied(true);
+      document.ariaNotify?.("Copied for mTool");
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), COPIED_MS);
     } catch (failure) {
@@ -132,8 +133,21 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
   const { note } = data;
   const shown = view.kind === "note" && note?.id === view.id ? note : null;
 
-  // Cmd or Ctrl+Z takes back the person's own last look change, outside a text field.
+  // Where the person's own comments sit on the note, worked out once per note and set of comments, so the
+  // page re-reads its cells only when the note, the selection or the comments change, not on every poll.
+  const shownId = shown?.id ?? null;
+  const shownBlocks = shown?.blocks;
+  const commentsKey = comments.map((c) => `${c.id}:${c.status}`).join(",");
+  const marked = useMemo(() => {
+    const marks = comments.filter((c) => isLive(c) && c.author_kind === "person" && c.target.kind === "note" && c.target.note_id === shownId && c.target.note_part);
+    return (block: number, row?: number, column?: number) => !!shownBlocks && marks.some((c) => partCovers(c.target.note_part!, shownBlocks, block, row, column));
+    // `comments` is read through its key: a poll that brings the same comments keeps the same function.
+  }, [commentsKey, shownId, shownBlocks]);
+
+  // Cmd or Ctrl+Z takes back the person's own last look change, outside a text field. Cmd or Ctrl+B, I and U
+  // set bold, italic and underline on what is selected, while the note or its toolbar has the keyboard.
   const undoRef = useRef(() => {});
+  const styleRef = useRef<(k: "bold" | "italic" | "underline") => void>(() => {});
   undoRef.current = () => {
     if (!busy && data.canUndo) void data.undo();
   };
@@ -141,9 +155,17 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
     if (view.kind !== "note") return;
     function onKey(e: KeyboardEvent) {
       const field = /^(TEXTAREA|INPUT|SELECT)$/.test((e.target as HTMLElement | null)?.tagName ?? "");
-      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === "z" && !field) {
+      if (!(e.metaKey || e.ctrlKey) || e.shiftKey || e.altKey || field) return;
+      const key = e.key.toLowerCase();
+      if (key === "z") {
         e.preventDefault();
         undoRef.current();
+        return;
+      }
+      const style = ({ b: "bold", i: "italic", u: "underline" } as const)[key as "b" | "i" | "u"];
+      if (style && (e.target as Element | null)?.closest?.(".work")) {
+        e.preventDefault();
+        styleRef.current(style);
       }
     }
     window.addEventListener("keydown", onKey);
@@ -182,11 +204,13 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
   const flags = noteFlags(shown, data.reports);
   const parts = noteParts(data.notes, shown);
   const table = sel?.kind === "table" ? sel : null;
-  const marks = comments.filter((c) => isLive(c) && c.author_kind === "person" && c.target.kind === "note" && c.target.note_id === shown.id && c.target.note_part);
-  const marked = (block: number, row?: number, column?: number) => marks.some((c) => partCovers(c.target.note_part!, shown.blocks, block, row, column));
   const look = (action: LookAction) => {
     const next = applyLook(shown.blocks, sel, action);
     if (next) void data.changeLook(next);
+  };
+  styleRef.current = (k) => {
+    const tools = toolsFor(shown.blocks, sel);
+    if (!busy && !working && (k === "bold" ? tools.bold : tools.text)) look({ k });
   };
   const choose = (value: string) => {
     if (value.includes(":") || value === (shown.field?.node_uuid ?? NOT_PLACED)) return;
@@ -235,7 +259,9 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
         tools={toolsFor(shown.blocks, sel)}
         scope={table?.scope ?? null}
         canUndo={data.canUndo}
-        disabled={busy || working || data.looking}
+        // A change shows at once and saves behind it: the buttons are not switched off while it saves, so the
+        // keyboard stays where it was (Modern Web Guidance, toolbar).
+        disabled={busy || working}
         onScope={(scope) => table && onSelect({ ...table, scope })}
         onLook={look}
         onUndo={() => void data.undo()}

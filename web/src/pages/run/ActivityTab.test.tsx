@@ -33,6 +33,15 @@ describe("ActivityTab", () => {
     expect(screen.getByText(/I'm reading notes 1 to 6\./)).toBeInTheDocument();
   });
 
+  it("lists the open agent's steps newest first, with the step in progress at the top", () => {
+    render(<ActivityTab events={sideBySide} busy onPage={() => {}} />);
+    fireEvent.click(agents()[0]);
+    const steps = [...document.querySelectorAll(".steps .st")].map((s) => s.textContent);
+    expect(steps[0]).toContain("I'm placing the accounting policies.");
+    expect(steps[steps.length - 1]).not.toContain("I'm placing the accounting policies.");
+    expect(document.querySelector(".steps .st")).toHaveClass("cur");
+  });
+
   it("names the figures agent's steps under its own name, not under another agent", () => {
     const events = [
       ...sideBySide,

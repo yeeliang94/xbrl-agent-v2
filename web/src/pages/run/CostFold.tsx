@@ -61,7 +61,7 @@ export function CostFold({ runId }: { runId: number }) {
           {error}
         </p>
       )}
-      {open && cost && (cost.agents.length === 0 ? <div className="empty">No model calls</div> : <Table columns={COLUMNS} rows={rows} rowKey={(row) => row.agent} />)}
+      {open && cost && <div className="reveal">{cost.agents.length === 0 ? <div className="empty">No model calls</div> : <Table columns={COLUMNS} rows={rows} rowKey={(row) => row.agent} />}</div>}
     </div>
   );
 }

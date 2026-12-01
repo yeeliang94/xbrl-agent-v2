@@ -70,6 +70,22 @@ describe("Run screen", () => {
     expect(screen.getByText("Note 11 includes 42,000 due from a director.")).toBeInTheDocument();
   });
 
+  it("walks For review from the figure itself, and Right moves on to the next item", async () => {
+    const fetch = mockFetch(routes({}, { "POST /api/runs/1/figures/18/confirm": { body: { figure: {} } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Other receivables, this year"));
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next for review" })).toHaveAttribute("aria-disabled", "true");
+    // Right confirms the figure and opens the next item; at the end of the list, the one before.
+    fireEvent.click(screen.getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/18/confirm")).toHaveLength(1));
+    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Next for review" }));
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("opens a failed check on its line in the template, with the check's explanation", async () => {
     const fetch = mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);
