@@ -294,6 +294,9 @@ export interface Cell {
   /** As printed: the amount this printed line adds to a field that adds up several lines; the grid shows it
    * in place of the field's sum. Null or absent otherwise. */
   part?: number | null;
+  /** As printed: the field this cell belongs to, when it is not the row's own (a merged field fills a
+   * column the row leaves blank). */
+  field_label?: string;
   stated: number | null;
   certainty: "sure" | "unsure";
   reason: string;

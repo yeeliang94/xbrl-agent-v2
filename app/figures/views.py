@@ -254,8 +254,15 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
 
         def row_of(entry: dict) -> dict:
             c = entry["concept"]
-            cells = {col["key"]: entry["cells"].get(col["key"]) or _cell(
-                figures.get((c.concept_uuid, col["entity_scope"], col["period"])), c) for col in columns}
+
+            def other_year(col: dict) -> dict:
+                # A column this printed line holds no amount for: the figure itself when it was saved with no
+                # printed line, else blank. A figure printed on other lines is not this line's (PR review:
+                # a year saved on one of two lines showed its whole figure on the other).
+                figure = figures.get((c.concept_uuid, col["entity_scope"], col["period"]))
+                return _cell(figure if figure and not figure["lines"] else None, c)
+
+            cells = {col["key"]: entry["cells"].get(col["key"]) or other_year(col) for col in columns}
             return _row("total" if c.is_total else "line", slot["label"], c.plain_label, cells, failing,
                         concept_uuid=c.concept_uuid, sheet=c.sheet, row=c.row, page=page,
                         print_order=slot["print_order"], printed_label=slot["source"])
@@ -313,7 +320,8 @@ def _one_row_per_line(rows: list[dict], failing: set[str]) -> list[dict]:
             continue
         for key, cell in row["cells"].items():
             if _shown(cell) is not None and (target["cells"].get(key) is None or _shown(target["cells"][key]) is None):
-                target["cells"][key] = cell
+                # The cell belongs to the other field: it says so, so the panel names the field it changes.
+                target["cells"][key] = {**cell, "field_label": row["field_label"]}
         target["other_fields"].append({"concept_uuid": row["concept_uuid"], "field_label": row["field_label"]})
         every[id(target)].extend(row["cells"].values())
         target["status"] = _status(every[id(target)], failing)

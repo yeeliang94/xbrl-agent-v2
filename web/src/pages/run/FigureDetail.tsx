@@ -187,7 +187,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
   return (
     <div className="det">
       <div className="dh">
-        <h3>{row.field_label}</h3>
+        <h3>{cell?.field_label ?? row.field_label}</h3>
         {shownStatus && <Status kind={shownStatus.kind}>{shownStatus.word}</Status>}
       </div>
       <div className="frow">
@@ -195,7 +195,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
         {editable ? (
           <TextInput
             className="mono num-in"
-            aria-label={`${row.field_label}, ${column.label}`}
+            aria-label={`${cell?.field_label ?? row.field_label}, ${column.label}`}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             // With no source yet, the amount waits for its page: it is saved with Save or Enter.
