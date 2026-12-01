@@ -94,4 +94,10 @@ describe("RunState", () => {
     render(<RunState run={runDetail({ status: "needs_answer" })} events={[]} asking />);
     expect(screen.getByText("Review required")).toBeInTheDocument();
   });
+
+  it("highlights a selected template total that the report prints as a plain line (Codex review)", () => {
+    const statement: Statement = { ...sofp, rows: sofp.rows.map((r) => (r.concept_uuid === "cash" ? { ...r, kind: "total" as const } : r)) };
+    grid(statement, { selection: { kind: "cell", statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company", figure_id: 7 } });
+    expect(screen.getByRole("button", { name: "Cash and bank balances, This year" })).toHaveAttribute("aria-pressed", "true");
+  });
 });
