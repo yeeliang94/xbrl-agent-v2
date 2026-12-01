@@ -60,8 +60,9 @@ function PageBox({ page, last, onGo }: { page: number; last: number; onGo: (page
  *
  * In the side panel (`titled`) a person can turn to any other page of the document, to check a figure
  * against another part of the report, and come back to the source page with one click. Picking another
- * figure opens that figure's page (owner, 1 December 2026). */
-export function PagePicture({ runId, page, titled = true, kind }: { runId: number; page: number | null; titled?: boolean; kind?: SourceKind }) {
+ * figure opens that figure's page (owner, 1 December 2026), even on the same page: `opened` names what was
+ * picked, and a new one brings the panel back to its page. */
+export function PagePicture({ runId, page, titled = true, kind, opened }: { runId: number; page: number | null; titled?: boolean; kind?: SourceKind; opened?: string }) {
   const [shown, setShown] = useState(page);
   const [state, setState] = useState<"loading" | "shown" | "missing">("loading");
   // Whether the panel has drawn a page for this source page yet: until then it stays hidden.
@@ -69,7 +70,7 @@ export function PagePicture({ runId, page, titled = true, kind }: { runId: numbe
   useEffect(() => {
     setShown(page);
     setSeen(false);
-  }, [runId, page]);
+  }, [runId, page, opened]);
   useEffect(() => setState("loading"), [runId, shown]);
   const last = usePageCount(runId, titled && page !== null);
   // The source page with no picture means the run has none: nothing is drawn. Another page with no picture
