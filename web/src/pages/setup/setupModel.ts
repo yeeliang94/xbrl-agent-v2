@@ -66,7 +66,7 @@ export interface SetupForm {
   standard: Standard;
   level: Level;
   unit: Unit;
-  /** Starts at both years. The Reader may suggest this year only; the person's answer sets it. */
+  /** The Reader's suggestion: this year only when it found no figures for last year, else both years. */
   period: Period;
   statements: StatementRow[];
   notesIncluded: boolean;
@@ -99,7 +99,7 @@ export function initialForm(setup: SuggestedSetup, map: DocumentMap): SetupForm 
     standard,
     level: setup.level.value === "Group" ? "Group" : "Company",
     unit: UNIT_VALUES.find((unit) => unit === setup.unit.value) ?? "RM",
-    period: "both",
+    period: setup.first_statements?.value === "yes" ? "only" : "both",
     statements: DISPLAY_ORDER.filter((code) => byCode.has(code)).map((code) => statementRow(byCode.get(code)!, standard)),
     notesIncluded: true,
     policies: "whole",

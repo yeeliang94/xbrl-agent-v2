@@ -208,12 +208,16 @@ def suggested_setup(conn: sqlite3.Connection, run_id: int) -> dict:
         statements.append({"statement": st["statement"], "found": st["found"], "pages": st["pages"], "layout": layout,
                            "layouts": layout_choices(st["statement"]), "reason": st["reason"],
                            "unsure": st["unsure"]})
-    from app.scope.fields import setup_questions
+    from app.scope.fields import STANDARDS, setup_questions
 
+    standard = doc_map["standard"]
+    if standard["value"] not in STANDARDS:
+        # The form still opens on a standard, so an unknown one is shown as one to check, never asked.
+        standard = {**standard, "unsure": True}
     setup = {"company": doc_map["company"], "year_end": doc_map["year_end"],
-             "year": int(year_end[:4]) if year_end else None, "standard": doc_map["standard"],
+             "year": int(year_end[:4]) if year_end else None, "standard": standard,
              "level": doc_map["level"], "unit": doc_map["unit"], "statements": statements,
              # None for a map saved before the Reader looked for a prior year.
              "first_statements": doc_map.get("first_statements")}
-    setup["questions"] = setup_questions(setup)   # a question card for each unsure suggestion (step 5b)
+    setup["questions"] = setup_questions(setup)   # only what the form cannot hold (owner, 1 December 2026)
     return setup

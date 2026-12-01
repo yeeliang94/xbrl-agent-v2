@@ -1583,37 +1583,26 @@ already answered in this run.
 
 ### Setup question cards
 
-`SuggestedSetup` (`GET /api/runs/{run_id}/setup`) gains `questions`, one
-card for each unsure suggestion of the standard, the level, the unit or a
-statement's layout:
+`SuggestedSetup` (`GET /api/runs/{run_id}/setup`) has `questions`. A card
+is only for something critical that the person must answer before the run
+can be right, and that the setup form itself cannot hold, such as accounts
+in a currency other than RM (owner, 1 December 2026). Anything the form can
+hold is guessed and marked to check instead. Nothing the Reader records
+today needs a card, so the list is empty.
 
-```json
-"questions": [
-  {"field": "unit", "statement": null, "question": "Are the amounts in RM or RM thousands?",
-   "reason": "No unit is printed above the statements.", "pages": [7],
-   "choices": [{"value": "RM", "label": "RM", "effect": "Figures are filed as printed, in RM", "suggested": true},
-               {"value": "RM'000", "label": "RM thousands", "effect": "Figures are filed as printed, in RM thousands", "suggested": false}]},
-  {"field": "layout", "statement": "SOPL", "question": "Which layout does the statement of profit or loss use?",
-   "reason": "…", "pages": [8],
-   "choices": [{"value": "Function", "label": "By function", "layout": "Function", "included": true, "effect": "…", "suggested": true},
-               {"value": "Nature", "label": "By nature", "layout": "Nature", "included": true, "effect": "…", "suggested": false},
-               {"value": null, "label": "Not printed", "layout": "Function", "included": false, "effect": "…", "suggested": false}]}
-]
-```
+An unsure standard, level, unit, statement layout or reporting period is
+never a card. The Reader's likelier answer fills the form, the field shows
+"Check" with the Reader's reason, and the person changes it there if it is
+wrong. Start run is never held back by an unsure suggestion. A standard the
+Reader could not tell (`"unknown"`) comes back with `unsure` true, so the
+form's MFRS default is marked to check. A suggestion of first financial
+statements (`first_statements` value `"yes"`) fills the form with "This year
+only", marked to check.
 
-- `reason` and `pages` are the Reader's, as in `Finding`; the browser shows
-  the reason with a page link for each page.
-- A layout card offers exactly what `POST .../setup` accepts for that
-  statement under the suggested standard (MFRS when the standard is
-  unknown). Each layout choice says what it sets: `layout` and `included`.
-  Comprehensive income's "Not printed" is its layout `"NotPrepared"`
-  (`included` false). Any other statement's "Not printed" has `value`
-  null and sets `included` false, keeping its `layout`. The suggested choice is the
-  Reader's value; when the Reader's standard is `"unknown"`, no standard
-  choice is suggested. The year end and the company's name are typed, so
-  they have no card.
-- Choosing a card's answer only fills the setup form; the setup is still
-  confirmed with `POST /api/runs/{run_id}/setup`.
+The card's shape, for when a card is added: `{"field", "statement",
+"question", "reason", "pages", "choices"}`, each choice `{"value", "label",
+"effect", "suggested"}`. Choosing a card's answer only fills the setup form;
+the setup is still confirmed with `POST /api/runs/{run_id}/setup`.
 
 ### Events (source `extraction` or `figures`)
 
@@ -3061,9 +3050,8 @@ Replaces `GET /api/runs` and `DELETE /api/runs/{run_id}` above.
 - `DocumentMap` and `SuggestedSetup` gain `first_statements`: a `Finding`
   whose value is `"yes"` when the Reader saw no prior-year figures, `"no"`
   otherwise, or null for a map read before the Reader looked.
-- When it is `"yes"`, the setup's `questions` include one card with
-  `field: "period"` and choices `"only"` (suggested) and `"both"`. The
-  person answers it before the run can start.
+- When it is `"yes"`, the setup form opens on "This year only", marked to
+  check (owner, 1 December 2026: no card). The person can change it.
 - The fill's `template.reasons` gains one sentence, and the fill needs
   review, when the template's own level of rounding is not the run's unit:
   "The template is in RM thousands but the report is in RM millions, so
