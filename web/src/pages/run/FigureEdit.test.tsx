@@ -67,3 +67,34 @@ describe("Typing over a figure in the grid", () => {
     expect(within(document.body).queryByRole("textbox")).toBeNull();
   });
 });
+
+describe("Typing over figures while saves are on their way", () => {
+  it("never lets a late save close a newer edit or pull the keyboard back", async () => {
+    let finish!: (v: string | null) => void;
+    const onEdit = vi.fn<Edit>(() => new Promise((r) => (finish = r)));
+    const { figure } = grid(onEdit);
+    fireEvent.keyDown(figure("Cash and bank balances", "This year"), { key: "5" });
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Cash and bank balances, This year" }), { key: "Enter" });
+    // While the first save is on its way, the person starts on another figure.
+    fireEvent.keyDown(figure("Other payables and accruals", "Last year"), { key: "7" });
+    const second = screen.getByRole("textbox", { name: "Other payables and accruals, Last year" });
+    await act(async () => finish(null));
+    await flush();
+    expect(screen.getByRole("textbox", { name: "Other payables and accruals, Last year" })).toBe(second);
+    expect(second).toHaveValue("7");
+  });
+
+  it("saves the line the edit started on, even when the list changes under it", async () => {
+    const onEdit = vi.fn<Edit>(async () => null);
+    const props = { order: "report" as const, filter: "all" as const, onOrder: () => {}, onFilter: () => {}, comments: [], changed: new Set<string>(), selection: null, onSelect: () => {}, onClear: () => {}, busy: false, onEdit };
+    const { rerender } = render(<StatementGrid statement={sofp} {...props} />);
+    fireEvent.keyDown(screen.getByRole("button", { name: "Cash and bank balances, This year" }), { key: "9" });
+    // The lines are drawn in another order while the field is open: the edit stays on its own line.
+    const reordered = { ...sofp, rows: [sofp.rows[0], sofp.rows[2], sofp.rows[3], sofp.rows[1], sofp.rows[4]] };
+    rerender(<StatementGrid statement={reordered} {...props} />);
+    const field = screen.getByRole("textbox", { name: "Cash and bank balances, This year" });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
+    expect(onEdit.mock.calls[0][0].label).toBe("Cash and bank balances");
+  });
+});

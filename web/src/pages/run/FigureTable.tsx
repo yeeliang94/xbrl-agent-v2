@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { StatementColumn, StatementRow } from "../../api";
 import type { StatusKind } from "../../components/Status";
 import { FigureRow, WRITE_AS, type CellView, type RowActions } from "./FigureRow";
@@ -96,8 +96,18 @@ export function entityHeads(columns: StatementColumn[]): { entity: string; span:
 export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn, cellMarked, cellUnsure, cellHint, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear, editable, onEdit }: FigureTableProps) {
   const ids = useId();
   const body = useRef<HTMLTableSectionElement>(null);
-  // The figure being typed over: its row's index, its column and the text it starts from.
-  const [editing, setEditing] = useState<{ index: number; key: string; start: string; typed: boolean } | null>(null);
+  // The figure being typed over: its line (the row itself, never its place in the list, which changes when
+  // the order or the lines shown change), its column, the text it starts from, and a number of its own, so a
+  // save that comes back late closes only its own edit, never a newer one.
+  const [editing, setEditing] = useState<{ id: number; row: StatementRow; key: string; start: string; typed: boolean } | null>(null);
+  const edits = useRef(0);
+  // Every edit by its number, so a save always knows its own line, even one that arrives after a newer edit.
+  const byId = useRef(new Map<number, NonNullable<typeof editing>>());
+  const current = useRef(editing);
+  current.current = editing;
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
+  const lineOf = (row: StatementRow) => `${row.concept_uuid}|${row.label}`;
   const buttonAt = (index: number, key: string) => body.current?.querySelector<HTMLButtonElement>(`td[data-at="${index}|${key}"] .cell-btn`) ?? null;
 
   function keyDown(event: KeyboardEvent<HTMLTableSectionElement>) {
@@ -110,7 +120,9 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
       if (row && column && editable?.(row, column)) {
         event.preventDefault();
         if (!isOn(row, column)) onCell(row, column);
-        setEditing({ index: Number(i), key, start: typed ? event.key : formatAmount(row.cells[key]?.value), typed });
+        const next = { id: ++edits.current, row, key, start: typed ? event.key : formatAmount(row.cells[key]?.value), typed };
+        byId.current.set(next.id, next);
+        setEditing(next);
         return;
       }
     }
@@ -125,28 +137,42 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
       const column = columns.find((c) => c.key === key);
       if (column) onCell(row, column);
     },
-    save: (index, key, text, then) => save(index, columns.find((c) => c.key === key)!, text, then),
+    save: (id, key, text, then) => save(id, columns.find((c) => c.key === key)!, text, then),
     cancel: (index, key) => {
       setEditing(null);
       requestAnimationFrame(() => buttonAt(index, key)?.focus());
     },
   };
 
-  async function save(index: number, column: StatementColumn, text: string, then: "down" | "stay"): Promise<string | null> {
+  // A line that leaves the list while it is being typed over (another Show) takes its edit with it.
+  useEffect(() => {
+    if (editing && !rows.some((r) => lineOf(r) === lineOf(editing.row))) setEditing(null);
+  }, [rows, editing]);
+
+  async function save(id: number, column: StatementColumn, text: string, then: "down" | "stay"): Promise<string | null> {
+    const edit = byId.current.get(id);
+    if (!edit) return null;
     const value = parseAmount(text);
     if (value === undefined) return WRITE_AS;
-    const refused = await onEdit!(rows[index], column, value);
+    // The figure saved is the line the edit started on, whatever the list shows by now.
+    const refused = await onEdit!(edit.row, column, value);
     if (refused) return refused;
+    // A newer edit started while this one saved: it is left alone, and so is the keyboard.
+    if (current.current?.id !== edit.id) return null;
     setEditing(null);
-    // Enter moves down the column to the next line with a figure, as a spreadsheet does.
+    // Enter moves down the column to the next line with a figure, as a spreadsheet does, from where the line
+    // stands in the list now.
+    const now = latestRows.current;
+    const index = now.findIndex((r) => lineOf(r) === lineOf(edit.row));
     let next = index + 1;
-    while (then === "down" && next < rows.length && rows[next].kind === "heading") next += 1;
-    const target = then === "down" && next < rows.length ? buttonAt(next, column.key) : null;
+    while (then === "down" && index >= 0 && next < now.length && now[next].kind === "heading") next += 1;
+    const target = then === "down" && index >= 0 && next < now.length ? buttonAt(next, column.key) : null;
     requestAnimationFrame(() => {
+      if (current.current !== null) return;
       if (target) {
         target.focus();
         target.click();
-      } else buttonAt(index, column.key)?.focus();
+      } else if (index >= 0) buttonAt(index, column.key)?.focus();
     });
     return null;
   }
@@ -225,7 +251,7 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
               rowClass={[row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""].filter(Boolean).join(" ")}
               labClass={lineMarked?.(row) ? "lab mk" : "lab"}
               cells={cells}
-              editing={editing?.index === index ? { key: editing.key, start: editing.start, typed: editing.typed } : null}
+              editing={editing && lineOf(editing.row) === lineOf(row) ? { id: editing.id, key: editing.key, start: editing.start, typed: editing.typed } : null}
               hintPrefix={ids}
               hasLine={onLine !== undefined}
               actions={actions}

@@ -205,8 +205,7 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
   const parts = noteParts(data.notes, shown);
   const table = sel?.kind === "table" ? sel : null;
   const look = (action: LookAction) => {
-    const next = applyLook(shown.blocks, sel, action);
-    if (next) void data.changeLook(next);
+    void data.changeLook((blocks) => applyLook(blocks, sel, action));
   };
   styleRef.current = (k) => {
     const tools = toolsFor(shown.blocks, sel);
