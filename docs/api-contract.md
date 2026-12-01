@@ -185,7 +185,8 @@ sentence>"}` and saves nothing. The refusals are listed below.
   one whose amounts the line prints, else the one named like it, else
   the most specific), and the
   others are listed in `other_fields`
-  (`[{"concept_uuid", "field_label"}]`, empty otherwise), filling any
+  (`[{"concept_uuid", "field_label", "places"}]`, empty otherwise; `places`
+  maps each column holding a figure to its field id), filling any
   column the row leaves blank. The row's `status` covers all of them. A
   field holding a different non-nil amount stays a row of its own: merging
   never hides an amount (a nil field is named in `other_fields`).

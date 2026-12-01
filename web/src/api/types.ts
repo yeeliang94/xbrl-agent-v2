@@ -331,7 +331,7 @@ export interface StatementRow {
   reason: string;
   edited: boolean;
   /** As printed: the other fields this printed line fills, shown once under the first. */
-  other_fields?: { concept_uuid: string | null; field_label: string }[];
+  other_fields?: { concept_uuid: string | null; field_label: string; places?: Record<string, string> }[];
   entity_scope?: EntityScope | null;
   period?: Period | null;
   /** Excel runs: the sheet the line is on, and its row when it could be told. */

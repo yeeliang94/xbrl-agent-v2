@@ -192,6 +192,8 @@ def test_rows_saved_from_one_line_show_once_unless_that_hides_an_amount():
     out = views._one_row_per_line(rows, set())
     assert [(r["field_label"], [f["field_label"] for f in r["other_fields"]]) for r in out] == [
         ("Profit (loss)", ["Other comprehensive income", "Total comprehensive income"])]
+    # Codex review: each merged field keeps its own field per column, so its comments are found.
+    assert out[0]["other_fields"][1]["places"] == {"C": "Total comprehensive income"}
     # Different amounts under the same words (a restated opening balance) stay rows of their own.
     out = views._one_row_per_line([_grid_row(6, "At 1 January 2025", "Opening", {"C": 750.0}),
                                    _grid_row(7, "At 1 January 2025", "Opening, restated", {"C": 800.0})], set())

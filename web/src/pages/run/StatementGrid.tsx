@@ -9,7 +9,7 @@ import {
   cellPlace,
   cellPlaces,
   commentMarks,
-  isSelectedCell,
+  findCell,
   gridRows,
   hasValue,
   isUnsure,
@@ -118,6 +118,8 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   if (!statement) return head;
 
   const marks = commentMarks(comments, statement.statement);
+  // The one cell drawn as selected: the clicked printed line's, else the figure's first.
+  const picked = findCell(statement, selection);
   const attention = (row: StatementRow) =>
     rowStatus(statement, row, changed) !== null ||
     marks.line(row.concept_uuid, lineEntity(statement, row)) ||
@@ -148,7 +150,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
-            isOn={(row, column) => isSelectedCell(statement, selection, row, column)}
+            isOn={(row, column) => picked?.row === row && picked.column.key === column.key}
             cellMarked={(row, column) => cellPlaces(statement, row, column).some(marks.cell)}
             cellUnsure={(row, column) => isUnsure(row, column.key)}
             cellHint={(row, column) => {
@@ -166,7 +168,8 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             }
             faint={(row) => order === "template" && !hasValue(row)}
             onLine={(row) => onSelect({ kind: "line", statement: statement.statement, concept_uuid: row.concept_uuid, entity_scope: lineEntity(statement, row) })}
-            onCell={(row, column) => onSelect({ kind: "cell", ...cellPlace(statement, row, column), ...(row.cells[column.key]?.part != null ? { line: row.label } : {}) })}
+            // As printed can show one figure on several printed lines: the selection keeps the line clicked.
+            onCell={(row, column) => onSelect({ kind: "cell", ...cellPlace(statement, row, column), ...(order === "report" ? { line: row.label } : {}) })}
             editable={(row, column) => editableInPlace(row, column, busy)}
             onEdit={onEdit}
           />
