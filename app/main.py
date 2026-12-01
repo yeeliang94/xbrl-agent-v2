@@ -138,9 +138,12 @@ def _serve_browser_app(rest: str):
             candidate = safe_path(WEB_DIST / rest)
         except PermissionError:
             candidate = None
-        if candidate is not None and candidate.is_relative_to(WEB_DIST.resolve()) and candidate.is_file():
+        if candidate is not None and candidate.is_relative_to(WEB_DIST.resolve()) and candidate.is_file() \
+                and candidate != index.resolve():
             return FileResponse(candidate)
-    return FileResponse(index)
+    # The page names the build's script files, so a browser must ask for it again after an update or it
+    # keeps running the old app (live check, 1 December 2026). The named files change name with each build.
+    return FileResponse(index, headers={"Cache-Control": "no-cache"})
 
 
 app = create_app()

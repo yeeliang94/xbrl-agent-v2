@@ -202,6 +202,13 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
           <span className="mono">{formatAmount(cell?.value) || "-"}</span>
         )}
       </div>
+      {cell?.part != null && (
+        <div className="frow">
+          <span>On this line</span>
+          <span className="mono">{formatAmount(cell.part) || "-"}</span>
+        </div>
+      )}
+      <AlsoFills row={row} />
       {needsSource && (
         <>
           <div className="frow">
@@ -270,6 +277,17 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
           }}
         />
       )}
+    </div>
+  );
+}
+
+/** The other fields a printed line fills, named once where the line is shown once (As printed). */
+export function AlsoFills({ row }: { row: StatementRow }) {
+  if (!row.other_fields?.length) return null;
+  return (
+    <div className="frow">
+      <span>Also fills</span>
+      <span>{row.other_fields.map((f) => f.field_label).join(", ")}</span>
     </div>
   );
 }
