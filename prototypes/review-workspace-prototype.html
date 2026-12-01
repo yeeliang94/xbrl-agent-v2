@@ -1,0 +1,838 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Review workspace proposal</title>
+<style>
+/* Proposal, 1 December 2026. The run screen's middle panel (statement grid, note editor) and review panel,
+   reworked with Google's Modern Web Guidance for Chrome and Edge only (version 151 or later). No fallbacks
+   for other browsers. Same look as docs/design.md. Data is invented. "What changes" lists each change. */
+:root{
+  --bg:#F4F5F7; --panel:#FFFFFF; --tint:#F4F5F7; --line:#E4E7EA; --edge:#D0D5DA; --ink:#1F2328; --on-ink:#FFFFFF;
+  --muted:#5F6B76; --faint:#8D969F; --scrim:rgba(31,35,40,.32);
+  --accent:#D04A02; --accent-hover:#B84102; --accent-text:#A83B00; --accent-soft:#FDF1EA;
+  --err:#B42318; --err-soft:#FDECEA;
+  --float:0 4px 16px rgba(31,35,40,.08);
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius-sm:6px; --radius:10px;
+  --control-h:36px; --control-sm-h:28px; --row-h:44px; --grid-row-h:36px; --grid-head-h:36px; --header-h:64px;
+  --sidebar-w:232px; --run-side-w:420px; --panel-gap:24px; --grid-num-w:124px; --grid-label-w:260px;
+  --hairline:1px; --focus-ring:2px; --ring:1.5px; --icon:16px; --mark:7px;
+  --font-sans:"Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --text-sm:12px; --text:14px; --text-lg:16px; --text-xl:20px;
+  --leading-sm:16px; --leading:22px; --leading-lg:24px; --leading-xl:28px;
+  --paper-font:Arial,Helvetica,sans-serif; --paper-text:13px; --paper-leading:19px; --paper-w:660px;
+  --ease:cubic-bezier(.16,1,.3,1); --enter:.15s; --exit:.1s; --rise:4px;
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
+  --check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+  interpolate-size:allow-keywords;   /* lets folds and the comment box grow to their natural height */
+}
+*,*::before,*::after{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 var(--text)/var(--leading) var(--font-sans);-webkit-font-smoothing:antialiased;min-width:1280px}
+h1,h2,h3,p{margin:0}
+h1{font-weight:600;font-size:var(--text-xl);line-height:var(--leading-xl)}
+h2{font-weight:600;font-size:var(--text-lg);line-height:var(--leading-lg)}
+h3{font-weight:600;font-size:var(--text);line-height:var(--leading)}
+p{text-wrap:pretty}
+button,input,select,textarea{font:inherit;color:inherit}
+.mono{font-variant-numeric:tabular-nums}
+.meta,.why{color:var(--muted)}
+.spacer{flex:1}
+:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:var(--focus-ring)}
+
+/* ---------- Shell ---------- */
+.app{height:100dvh;display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr)}
+.nav{background:var(--panel);border-right:var(--hairline) solid var(--line);display:flex;flex-direction:column;gap:var(--space-1);padding:0 var(--space-3) var(--space-3);overflow:auto;scrollbar-width:thin;scrollbar-color:var(--faint) transparent}
+.brand{display:flex;align-items:center;height:var(--header-h);flex:none;padding:0 var(--space-3);font-weight:600;font-size:var(--text-lg);line-height:var(--leading-lg)}
+.nav a,.nav-link{display:flex;align-items:center;justify-content:space-between;gap:var(--space-2);height:var(--control-h);flex:none;padding:0 var(--space-3);border:0;border-radius:var(--radius-sm);background:none;color:var(--muted);text-decoration:none;text-align:left;cursor:pointer;transition:background var(--enter),color var(--enter)}
+.nav a:hover,.nav-link:hover{color:var(--ink)}
+.nav-link[aria-current="page"],.nav a[aria-current="page"]{background:var(--bg);color:var(--ink);font-weight:600}
+.nav-link span:first-child{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nav-link:focus-visible,.nav a:focus-visible{outline-offset:calc(-1 * var(--focus-ring))}
+.nav-group{color:var(--muted);font-size:var(--text-sm);line-height:var(--leading-sm);padding:var(--space-5) var(--space-3) var(--space-1)}
+.nav-sp{flex:1}
+.who{display:flex;align-items:center;gap:var(--space-2);height:var(--control-h);padding:0 var(--space-3);color:var(--muted)}
+.avatar{width:24px;height:24px;border-radius:50%;background:var(--bg);color:var(--ink);display:grid;place-items:center;font-size:var(--text-sm);line-height:var(--leading-sm)}
+.main{min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 var(--space-5) var(--space-5)}
+.page-header{display:flex;align-items:center;gap:var(--space-3);height:var(--header-h);flex:none}
+.page-header h1{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.page-header .status:not(.attention){background:var(--panel)}
+.run-cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1fr) var(--run-side-w);gap:var(--panel-gap)}
+.panel{background:var(--panel);border-radius:var(--radius);min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.work-body{flex:1;min-height:0;display:flex;flex-direction:column;view-transition-name:work-body}
+.wh{flex:none;min-height:var(--header-h);display:flex;align-items:center;gap:var(--space-3);padding:0 var(--space-5)}
+.wh h2{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+
+/* ---------- Shared parts ---------- */
+.btn{height:var(--control-h);padding:0 var(--space-4);border-radius:var(--radius-sm);border:var(--hairline) solid transparent;background:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);white-space:nowrap;transition:background var(--enter),border-color var(--enter),color var(--enter)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-ink)}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.outline{border-color:var(--edge);background:var(--panel)}
+.btn.outline:hover{background:var(--tint)}
+.btn.quiet{padding:0 var(--space-3);color:var(--muted)}
+.btn.quiet:hover{color:var(--ink);background:var(--tint)}
+.btn.sm{height:var(--control-sm-h);padding:0 var(--space-3)}
+.btn svg{width:var(--icon);height:var(--icon);stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.icon-btn{min-width:var(--control-sm-h);min-height:var(--control-sm-h);border-radius:var(--radius-sm);border:0;background:none;cursor:pointer;display:grid;place-items:center;color:var(--muted);transition:background var(--enter),color var(--enter)}
+.icon-btn:hover,.icon-btn[aria-pressed="true"]{background:var(--bg);color:var(--ink)}
+.icon-btn[aria-disabled="true"]{color:var(--faint);background:none;cursor:default}
+.icon-btn svg{width:var(--icon);height:var(--icon);stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.icon-btn .glyph{font:var(--text)/1 var(--paper-font)}
+.status{display:inline-flex;align-items:center;gap:var(--space-2);height:24px;padding:0 var(--space-2);border-radius:var(--radius-sm);background:var(--bg);font-size:var(--text-sm);line-height:var(--leading-sm);white-space:nowrap;font-weight:400}
+.status.attention{background:var(--accent-soft);color:var(--accent-text)}
+.status.failure{background:var(--err-soft);color:var(--err)}
+.cnt{min-width:24px;height:24px;padding:0 var(--space-2);border-radius:var(--radius-sm);background:var(--bg);font-size:var(--text-sm);line-height:24px;text-align:center;font-variant-numeric:tabular-nums}
+.nav .cnt{background:none;padding:0;min-width:0}
+.seg{display:inline-flex;border:var(--hairline) solid var(--edge);border-radius:var(--radius-sm);background:var(--panel);overflow:hidden;flex:none}
+.seg button{height:calc(var(--control-h) - 2px);padding:0 var(--space-3);border:0;border-left:var(--hairline) solid var(--edge);background:none;cursor:pointer;color:var(--muted);white-space:nowrap}
+.seg button:first-child{border-left:0}
+.seg button:hover{color:var(--ink)}
+.seg button[aria-checked="true"]{background:var(--bg);color:var(--ink)}
+.seg button:focus-visible{outline-offset:calc(-1 * var(--focus-ring))}
+.seg.sm button{height:calc(var(--control-sm-h) - 2px)}
+.in{width:100%;height:var(--control-h);padding:0 var(--space-3);border:var(--hairline) solid var(--edge);border-radius:var(--radius-sm);background:var(--panel);outline:none;transition:border-color var(--enter),box-shadow var(--enter)}
+.in:focus{border-color:var(--ink);box-shadow:0 0 0 var(--hairline) var(--ink)}
+.in:user-invalid,.in[aria-invalid="true"]{border-color:var(--err)}
+.in:user-invalid:focus{box-shadow:0 0 0 var(--hairline) var(--err)}
+.num-in{text-align:right;font-variant-numeric:tabular-nums}
+/* A comment box grows with its text, from three lines to ten, instead of a fixed 80px box. */
+textarea.in{height:auto;min-height:calc(3 * var(--leading) + 2 * var(--space-2));max-height:calc(10 * var(--leading));padding:var(--space-2) var(--space-3);field-sizing:content;resize:none;display:block}
+
+/* The dropdown is the browser's own select, in the app's look (customizable select). The browser draws
+   the list in the top layer, places it, flips it near the window's edge and handles every key. */
+select.sel,select.sel::picker(select){appearance:base-select}
+select.sel{height:var(--control-h);flex:none;white-space:nowrap;padding:0 var(--space-3);border:var(--hairline) solid var(--edge);border-radius:var(--radius-sm);background:var(--panel);cursor:pointer;display:inline-flex;align-items:center;gap:var(--space-2);transition:border-color var(--enter)}
+select.sel:hover{border-color:var(--faint)}
+select.sel:focus-visible{outline:none;border-color:var(--ink);box-shadow:0 0 0 var(--hairline) var(--ink)}
+select.sel:open{border-color:var(--ink);box-shadow:0 0 0 var(--hairline) var(--ink)}
+select.sel::picker-icon{content:"";width:var(--icon);height:var(--icon);background:var(--muted);mask:var(--chevron) center/contain no-repeat;transition:rotate var(--enter) var(--ease)}
+select.sel:open::picker-icon{rotate:180deg}
+select.sel::picker(select){margin-block:var(--space-1);padding:var(--space-1);border:var(--hairline) solid var(--line);border-radius:var(--radius);background:var(--panel);box-shadow:var(--float);max-height:400px;
+  opacity:0;translate:0 calc(-1 * var(--rise));transition:opacity var(--exit),translate var(--exit),display var(--exit) allow-discrete,overlay var(--exit) allow-discrete}
+select.sel:open::picker(select){opacity:1;translate:0 0;transition-duration:var(--enter)}
+@starting-style{select.sel:open::picker(select){opacity:0;translate:0 calc(-1 * var(--rise))}}
+select.sel option{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-h);padding:0 var(--space-2) 0 var(--space-3);border-radius:var(--radius-sm);white-space:nowrap;cursor:pointer}
+select.sel option:hover,select.sel option:focus-visible{background:var(--tint);outline:none}
+select.sel option::checkmark{order:1;margin-inline-start:auto;content:"";width:var(--icon);height:var(--icon);background:var(--ink);mask:var(--check) center/contain no-repeat}
+select.sel option:not(:checked)::checkmark{visibility:hidden}
+
+/* Hints: the name of an icon button, and the detail behind a marked figure. Shown on hover after a pause
+   or at once on keyboard focus (interest invokers), dismissed with Escape, and the pointer can rest on them. */
+[interestfor]{interest-delay-start:.4s;interest-delay-end:.15s}
+.tip{margin:var(--space-1);padding:var(--space-1) var(--space-2);border:var(--hairline) solid transparent;border-radius:var(--radius-sm);background:var(--ink);color:var(--on-ink);font-size:var(--text-sm);line-height:var(--leading-sm);inset:auto;position-area:block-end;position-try-fallbacks:flip-block;white-space:nowrap;overflow:visible}
+.hc{margin:var(--space-1);width:300px;padding:var(--space-3) var(--space-4);border:var(--hairline) solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);box-shadow:var(--float);inset:auto;position-area:block-end span-inline-start;position-try-fallbacks:flip-block,flip-inline;text-align:left;font-variant-numeric:normal;display:none;flex-direction:column;gap:var(--space-1)}
+.hc:popover-open{display:flex}
+.hc b{font-weight:600}
+.tip,.hc{opacity:0;transition:opacity var(--exit),display var(--exit) allow-discrete,overlay var(--exit) allow-discrete}
+.tip:popover-open,.hc:popover-open{opacity:1;transition-duration:var(--enter)}
+@starting-style{.tip:popover-open,.hc:popover-open{opacity:0}}
+/* Once one hint is showing, the next shows without waiting, so a toolbar can be read along. */
+.tb:has(:interest-source) [interestfor]{interest-delay-start:0s}
+
+/* ---------- Middle panel: the statement grid ---------- */
+.wb{flex:1;min-height:0;overflow:auto;padding:0 var(--space-5) var(--space-5);outline:none;
+  /* the figure that has focus never hides under the two sticky header rows or the pinned line names */
+  scroll-padding:calc(2 * var(--grid-head-h)) 0 var(--space-5) calc(var(--grid-label-w) + var(--space-5) - var(--space-3));
+  overscroll-behavior:contain;          /* a sideways trackpad swipe stays in the grid instead of going Back */
+  scrollbar-gutter:stable;              /* columns never jump when a scroll bar appears */
+  scrollbar-width:thin;scrollbar-color:var(--faint) transparent;   /* a thumb you can see: 3 to 1 */
+  container:wb / scroll-state}
+.wb:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:calc(-1 * var(--focus-ring))}
+.grid{border-collapse:separate;border-spacing:0;width:calc(100% + 2 * var(--space-3));margin:0 calc(-1 * var(--space-3));table-layout:auto}
+.grid th,.grid td{padding:0;height:var(--grid-row-h);border-bottom:var(--hairline) solid var(--line)}
+.grid thead th{position:sticky;background:var(--panel);font-weight:400;color:var(--muted);height:var(--grid-head-h);padding:0 var(--space-3);z-index:2;text-align:right;white-space:nowrap}
+.grid thead tr.eh th{top:0;color:var(--ink);text-align:center}
+.grid thead tr.ph th{top:var(--grid-head-h)}
+.grid thead th.lab{text-align:left}
+/* The header's line darkens while rows are scrolled under it (scroll-state query): no script. */
+@container wb scroll-state(scrollable: top){
+  .grid thead tr.ph th{border-bottom-color:var(--edge)}
+}
+.grid tbody th{font-weight:400;text-align:left}
+/* A pinned column sticks at the panel's padding edge; the table reaches 12px into that padding, so the
+   column is pinned 12px further left, where it already sits, and never covers the first figure. */
+.grid .lab{position:sticky;left:calc(-1 * var(--space-3));z-index:1;background:var(--panel);width:var(--grid-label-w);min-width:var(--grid-label-w)}
+.grid thead .lab{z-index:3}
+.grid tbody tr{height:var(--grid-row-h)}
+/* height:1px lets the figure's box take the row's real height (height:100%), so its hover box, its ring and
+   the edit field always match the row, also when a long line name wraps onto two lines. */
+.grid td.v{height:1px;text-align:right;font-variant-numeric:tabular-nums;position:relative;min-width:var(--grid-num-w);border-left:var(--hairline) solid var(--line)}
+.grid td.v.split{border-left-color:var(--edge)}
+.grid thead th.split{border-left:var(--hairline) solid var(--edge)}
+.grid tr.hd td{font-weight:600;padding:var(--space-5) var(--space-3) var(--space-2);border-top:var(--hairline) solid var(--edge)}
+.grid tr.tot > *{font-weight:600}
+.grid tr.rule td.v:has(.cell-btn:not(:empty))::before{content:"";position:absolute;left:0;right:0;top:calc(-1 * var(--hairline));height:var(--hairline);background:var(--ink);z-index:1}
+.grid tbody tr:not(.hd):hover > *{background:var(--tint)}
+.grid tr.rsel > *{background:var(--accent-soft)}
+.grid tbody tr:hover .status:not(.failure),.grid tr.rsel .status:not(.failure),.nyi:hover .status:not(.failure),.nyi[aria-current="true"] .status:not(.failure){background:var(--panel)}
+.lab-in{display:flex;align-items:center;gap:var(--space-3);min-width:0;padding:0 var(--space-3)}
+.lab-in .status{margin-left:auto}
+.grid td.v.mk::after,.grid td.v.un::after{content:"";position:absolute;top:0;right:0;border-style:solid;border-width:0 var(--mark) var(--mark) 0;border-color:transparent var(--accent) transparent transparent;pointer-events:none}
+.grid td.v.un:not(.mk)::after{border-right-color:var(--faint)}
+.cell-btn{display:block;width:100%;height:100%;border:0;background:none;padding:0 var(--space-3);border-radius:var(--radius-sm);cursor:pointer;font:inherit;color:inherit;text-align:inherit;transition:background var(--enter),box-shadow var(--enter)}
+.grid td.v:not(.sel) .cell-btn:hover{background:var(--panel);box-shadow:inset 0 0 0 var(--hairline) var(--edge)}
+.cell-btn:focus-visible{outline-offset:calc(-1 * var(--focus-ring))}
+.grid td.v.sel .cell-btn{background:var(--accent-soft);box-shadow:inset 0 0 0 var(--ring) var(--accent)}
+/* Typing on a chosen figure edits it where it is, as in a spreadsheet. */
+.cell-btn[hidden]{display:none}
+.cell-in{display:block;width:100%;height:100%;border:0;border-radius:var(--radius-sm);background:var(--panel);box-shadow:inset 0 0 0 var(--ring) var(--ink);padding:0 var(--space-3);text-align:right;font-variant-numeric:tabular-nums;outline:none}
+.cell-in:user-invalid{box-shadow:inset 0 0 0 var(--ring) var(--err)}
+.grid tr.emp > *{color:var(--faint)}
+@media (forced-colors: active){
+  .grid td.v.sel .cell-btn{outline:var(--focus-ring) solid Highlight;outline-offset:calc(-1 * var(--focus-ring))}
+  .status{border:var(--hairline) solid CanvasText}
+}
+
+/* ---------- Middle panel: the note editor ---------- */
+.wh.note-head{min-height:var(--header-h);flex-wrap:wrap;row-gap:var(--space-2);padding-top:var(--space-3);padding-bottom:var(--space-3)}
+.wh-tools{margin-left:auto;display:flex;align-items:center;gap:var(--space-3)}
+.tb{flex:none;display:flex;align-items:center;gap:var(--space-1);padding:0 var(--space-5) var(--space-3)}
+.tb [role="group"]{display:flex;gap:var(--space-1)}
+.tb .tb-div{width:var(--hairline);height:var(--leading);border-left:var(--hairline) solid var(--line);margin:0 var(--space-1)}
+.stage{flex:1;min-height:0;overflow:auto;background:var(--bg);margin:0 var(--space-5) var(--space-5);border-radius:var(--radius);padding:var(--space-5);overscroll-behavior:contain;scroll-padding:var(--space-5)}
+.a4{background:#fff;width:var(--paper-w);margin:0 auto;padding:40px 44px;font:400 var(--paper-text)/var(--paper-leading) var(--paper-font);color:#000;min-height:560px;min-width:min-content}
+.a4 h4{font-size:var(--paper-text);margin:0 0 10px}
+.a4 p{margin:0 0 10px;text-wrap:auto}
+.a4 .nb{cursor:pointer;border-radius:2px;transition:background var(--enter);position:relative}
+.a4 .nb:hover{background:var(--tint)}
+.a4 .nb.hit,.a4 td.hit,.a4 th.hit{background:var(--accent-soft)}
+.a4 table{border-collapse:collapse;width:100%;margin:6px 0 10px}
+.a4 td,.a4 th{padding:2px 6px;font-weight:400;cursor:pointer;position:relative}
+.a4 th{text-align:right;font-weight:700}
+.a4 td.n{text-align:right;font-variant-numeric:tabular-nums}
+.a4 tr.total td{font-weight:700}
+.a4 .bt{border-top:.75px solid #000}
+.a4 .bb{border-bottom:.75px solid #000}
+.a4 .bbb{border-bottom:2.5px solid #000}
+.a4 [tabindex]:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:0}
+.a4 td.ns::after{content:"";position:absolute;top:0;right:0;border-style:solid;border-width:0 var(--mark) var(--mark) 0;border-color:transparent var(--faint) transparent transparent}
+.a4 .has::before{content:"";position:absolute;left:-16px;top:4px;border-style:solid;border-width:4px 0 4px 6px;border-color:transparent transparent transparent var(--accent)}
+
+/* ---------- Review panel ---------- */
+/* The tabs: one Tab stop with arrow keys (focusgroup), and the underline slides to the open tab. */
+.side-tabs{flex:none;height:var(--header-h);display:flex;align-items:stretch;gap:var(--space-5);padding:0 var(--space-5);border-bottom:var(--hairline) solid var(--line);position:relative}
+.side-tabs button{border:0;background:none;padding:0;cursor:pointer;color:var(--muted);display:flex;align-items:center;gap:var(--space-2);white-space:nowrap;transition:color var(--enter)}
+.side-tabs button:hover,.side-tabs button[aria-selected="true"]{color:var(--ink)}
+.side-tabs button[aria-selected="true"]{anchor-name:--side-tab}
+.side-tabs button:focus-visible{outline-offset:calc(-1 * var(--focus-ring))}
+.side-tabs::after{content:"";position:absolute;position-anchor:--side-tab;left:anchor(left);right:anchor(right);top:calc(anchor(bottom) - var(--focus-ring) + var(--hairline));border-bottom:var(--focus-ring) solid var(--accent);transition:left .2s var(--ease),right .2s var(--ease)}
+.sbs{flex:1;min-height:0;display:grid;view-transition-name:side-body}
+/* Each tab keeps its own panel and scroll position; closed panels stay findable with Ctrl+F. */
+.sb{grid-area:1/1;min-height:0;overflow:auto;padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4);overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:var(--faint) transparent}
+.sb[hidden]{display:none}
+.sb > *{flex:none}
+.frow{display:grid;grid-template-columns:96px 1fr;align-items:center;gap:var(--space-3);min-height:var(--control-h)}
+.frow > span:first-child,.frow > label:first-child{color:var(--muted)}
+.frow .seg,.frow select{justify-self:start}
+.det{display:flex;flex-direction:column;gap:var(--space-3)}
+.dh{display:flex;align-items:flex-start;justify-content:space-between;gap:var(--space-3)}
+.bar{display:flex;align-items:center;gap:var(--space-3)}
+.chips{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.cm{background:var(--tint);border-radius:var(--radius);padding:var(--space-4);display:flex;flex-direction:column;gap:var(--space-2)}
+.cm .dh > span{font-weight:600}
+.error{color:var(--err)}
+/* Walking the review queue from the figure itself. */
+.queue{display:flex;align-items:center;gap:var(--space-2);color:var(--muted);padding-bottom:var(--space-3);border-bottom:var(--hairline) solid var(--line)}
+.queue .why{flex:1;min-width:0;color:var(--ink)}
+/* The comment box opens below Wrong by growing to its height instead of appearing at once. */
+.reveal{display:flex;flex-direction:column;gap:var(--space-3);overflow:clip;transition:height var(--enter) var(--ease),opacity var(--enter)}
+@starting-style{.reveal{height:0;opacity:0}}
+/* The For review list */
+.nyl{display:flex;flex-direction:column;margin:0 calc(-1 * var(--space-3))}
+.nyi{display:flex;align-items:center;justify-content:space-between;gap:var(--space-3);width:100%;min-height:var(--row-h);padding:var(--space-2) var(--space-3);border:0;border-radius:var(--radius-sm);background:none;text-align:left;cursor:pointer;transition:background var(--enter),opacity var(--exit),height var(--exit) var(--ease),min-height var(--exit),padding var(--exit)}
+.nyi:hover{background:var(--tint)}
+.nyi[aria-current="true"]{background:var(--bg)}
+.nyi.gone{opacity:0;height:0;min-height:0;padding-block:0;overflow:clip}
+.nyi .hc{font-weight:400}
+.empty{color:var(--muted);padding:var(--space-7) 0;text-align:center}
+/* The page the figure came from: its space is reserved before the picture loads. */
+.page{aspect-ratio:210/297;background:#fff;border:var(--hairline) solid var(--line);border-radius:var(--radius-sm);padding:9% 8%;display:flex;flex-direction:column;gap:6px;font:400 9px/12px var(--paper-font);color:#222;position:relative}
+.page .pl{display:flex;justify-content:space-between;gap:8px;padding:1px 3px;border-radius:2px}
+.page .pl.on{background:var(--accent-soft);box-shadow:0 0 0 var(--ring) var(--accent)}
+.page .pl.h{font-weight:700;margin-top:6px}
+.page .pn{position:absolute;bottom:4%;left:0;right:0;text-align:center;color:#777}
+.page-cap{display:flex;align-items:center;gap:var(--space-2);color:var(--muted)}
+/* Activity */
+.roster{display:flex;flex-direction:column;margin:0 calc(-1 * var(--space-3))}
+.ro{display:grid;grid-template-columns:minmax(0,1fr) auto;column-gap:var(--space-2);align-items:center;padding:var(--space-2) var(--space-3);border-radius:var(--radius-sm)}
+.ro .sm{grid-column:1/3;color:var(--muted)}
+.steps{display:flex;flex-direction:column;gap:var(--space-3);padding-top:var(--space-4);border-top:var(--hairline) solid var(--line)}
+.steps .st{display:grid;grid-template-columns:44px minmax(0,1fr);column-gap:var(--space-2);color:var(--muted);content-visibility:auto;contain-intrinsic-size:auto var(--leading)}
+.steps .st .t{color:var(--faint)}
+.steps .st.cur{color:var(--ink)}
+.steps .st{transition:opacity var(--enter)}
+@starting-style{.steps .st.new{opacity:0}}
+.spin{width:12px;height:12px;border-radius:50%;border:1.5px solid currentColor;border-top-color:transparent;display:inline-block;flex:none;animation:rot .8s linear infinite;color:var(--muted)}
+@keyframes rot{to{rotate:360deg}}
+/* A fold is the browser's own details element; it opens by growing, and Ctrl+F finds what is inside. */
+details.fold summary{display:flex;align-items:center;gap:var(--space-2);cursor:pointer;list-style:none;border-radius:var(--radius-sm)}
+details.fold summary::-webkit-details-marker{display:none}
+details.fold summary svg{width:var(--icon);height:var(--icon);stroke:currentColor;fill:none;stroke-width:1.6;transition:rotate .18s var(--ease)}
+details.fold[open] summary svg{rotate:90deg}
+details.fold summary .meta{margin-left:auto}
+details.fold::details-content{height:0;overflow:clip;transition:height var(--enter) var(--ease),content-visibility var(--enter) allow-discrete}
+details.fold[open]::details-content{height:auto}
+.kv{display:grid;grid-template-columns:1fr auto;gap:var(--space-2) var(--space-4);padding-top:var(--space-3)}
+.kv > span:nth-child(odd){color:var(--muted)}
+
+/* ---------- Dialog: the browser's own, top layer, inert page ---------- */
+dialog.dlg{width:720px;max-height:calc(100dvh - 96px);padding:var(--space-5);border:var(--hairline) solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);box-shadow:var(--float);overflow:auto;overscroll-behavior:contain;
+  opacity:0;translate:0 var(--rise);transition:opacity var(--exit),translate var(--exit),display var(--exit) allow-discrete,overlay var(--exit) allow-discrete}
+dialog.dlg[open]{display:flex;flex-direction:column;gap:var(--space-4);opacity:1;translate:0 0;transition-duration:var(--enter);transition-timing-function:var(--ease)}
+@starting-style{dialog.dlg[open]{opacity:0;translate:0 var(--rise)}}
+dialog.dlg::backdrop{background:var(--scrim);opacity:0;transition:opacity var(--exit),display var(--exit) allow-discrete,overlay var(--exit) allow-discrete}
+dialog.dlg[open]::backdrop{opacity:1;transition-duration:var(--enter)}
+@starting-style{dialog.dlg[open]::backdrop{opacity:0}}
+.dlg-actions{display:flex;justify-content:flex-end;gap:var(--space-3)}
+.tbl{border-collapse:collapse;width:100%}
+.tbl th{font-weight:400;color:var(--muted);text-align:left;height:var(--grid-head-h);padding:0 var(--space-3);border-bottom:var(--hairline) solid var(--line)}
+.tbl td{padding:var(--space-2) var(--space-3);border-bottom:var(--hairline) solid var(--line);vertical-align:top}
+.tbl td:first-child{white-space:nowrap}
+.tbl tr.grp td{font-weight:600;padding-top:var(--space-5);border-bottom-color:var(--edge)}
+
+/* ---------- View changes cross-fade; nothing moves for people who ask for less motion ---------- */
+::view-transition-group(work-body),::view-transition-group(side-body){animation-duration:var(--enter)}
+::view-transition-old(work-body),::view-transition-new(work-body),::view-transition-old(side-body),::view-transition-new(side-body){animation-duration:var(--enter)}
+@media (prefers-reduced-motion: reduce){
+  :root{--rise:0px}
+  .side-tabs::after{transition:none}
+  .spin{animation-duration:3s}
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none}
+}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">XBRL Agent</div>
+    <a href="#runs">Runs</a>
+    <a href="#settings">Settings</a>
+    <div class="nav-group">Statements</div>
+    <button type="button" class="nav-link" data-view="sofp"><span>Financial position</span></button>
+    <button type="button" class="nav-link" data-view="sopl" aria-current="page"><span>Profit or loss</span><span class="cnt" id="nav-count">4</span></button>
+    <button type="button" class="nav-link" data-view="socf"><span>Cash flows</span></button>
+    <button type="button" class="nav-link" data-view="checks"><span>Checks</span><span class="cnt">1</span></button>
+    <div class="nav-group">Notes</div>
+    <button type="button" class="nav-link" data-view="n13"><span>13 Inventories</span></button>
+    <button type="button" class="nav-link" data-view="n14"><span>14 Trade and other receivables</span><span class="cnt">1</span></button>
+    <button type="button" class="nav-link" data-view="n15"><span>15 Cash and bank balances</span></button>
+    <span class="nav-sp"></span>
+    <div class="who"><span class="avatar" aria-hidden="true">AR</span><span>Aina Rahman</span></div>
+  </nav>
+  <main class="main">
+    <div class="page-header">
+      <h1>Halcyon Berhad 2025</h1>
+      <span class="status attention">Review required</span>
+      <span class="spacer"></span>
+      <button type="button" class="btn quiet" command="show-modal" commandfor="changes">What changes</button>
+      <button type="button" class="btn quiet">Download run log</button>
+      <button type="button" class="btn primary">Prepare mTool file</button>
+    </div>
+    <div class="run-cols">
+      <section class="panel work" aria-label="Work"><div class="work-body" id="work"></div></section>
+      <aside class="panel side" aria-label="Review">
+        <div class="side-tabs" role="tablist" aria-label="Review panel" focusgroup="tablist nomemory" id="side-tabs">
+          <button type="button" role="tab" id="tab-needs" aria-selected="true">For review <span class="cnt" id="needs-count">5</span></button>
+          <button type="button" role="tab" id="tab-source" aria-selected="false">Source</button>
+          <button type="button" role="tab" id="tab-comments" aria-selected="false">Comments <span class="cnt">2</span></button>
+          <button type="button" role="tab" id="tab-activity" aria-selected="false">Activity</button>
+        </div>
+        <div class="sbs">
+          <div class="sb" role="tabpanel" id="panel-needs" aria-labelledby="tab-needs"><div class="nyl" id="nyl"></div></div>
+          <div class="sb" role="tabpanel" id="panel-source" aria-labelledby="tab-source" hidden="until-found"></div>
+          <div class="sb" role="tabpanel" id="panel-comments" aria-labelledby="tab-comments" hidden="until-found"></div>
+          <div class="sb" role="tabpanel" id="panel-activity" aria-labelledby="tab-activity" hidden="until-found"></div>
+        </div>
+      </aside>
+    </div>
+  </main>
+</div>
+
+<dialog class="dlg" id="changes" closedby="any" aria-labelledby="changes-title">
+  <div class="bar"><h2 id="changes-title">What changes</h2><span class="spacer"></span><button type="button" class="btn outline sm" command="close" commandfor="changes" autofocus>Close</button></div>
+  <p>Chrome and Edge only, version 151 or later. The look stays as approved. Each line below is something to try on this screen.</p>
+  <table class="tbl"><thead><tr><th scope="col">Where</th><th scope="col">Today</th><th scope="col">Proposed</th></tr></thead><tbody id="changes-rows"></tbody></table>
+</dialog>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const say = text => document.ariaNotify?.(text);   /* one polite announcement, no live region needed */
+const fmt = v => v === null || v === undefined ? '-' : v < 0 ? `(${Math.abs(v).toLocaleString('en-GB')})` : v.toLocaleString('en-GB', { maximumFractionDigits: 1 });
+const parse = s => { const t = s.trim().replace(/,/g, ''); if (!t || t === '-') return null; const neg = /^\(.*\)$/.test(t) || t.startsWith('-'); const n = Number(t.replace(/[()\-]/g, '')); return Number.isFinite(n) ? (neg ? -n : n) : undefined; };
+const AMOUNT = '\\(?-?[0-9][0-9,]*(\\.[0-9]+)?\\)?|-';
+function swap(name, update) {   /* a short cross-fade where it helps the eye; an instant swap for reduced motion */
+  if (!document.startViewTransition || matchMedia('(prefers-reduced-motion: reduce)').matches) return update();
+  return document.startViewTransition(update);
+}
+const ICON = {
+  undo: 'M5.5 3 2.5 6l3 3M2.5 6h7a3.5 3.5 0 0 1 0 7H6', redo: 'M13 3v3.5H9.5M12.6 6.5A5 5 0 1 0 13 9',
+  alignLeft: 'M2 4h12M2 8h8M2 12h10', alignCenter: 'M2 4h12M4 8h8M3 12h10', alignRight: 'M2 4h12M6 8h8M4 12h10',
+  indentOut: 'M2 3h12M7 8h7M2 13h12M5 6L2 8l3 2', indentIn: 'M2 3h12M7 8h7M2 13h12M2 6l3 2-3 2',
+  borderTop: 'M2 3h12M2 7v6h12V7', borderBottom: 'M2 13h12M2 9V3h12v6', borderNone: 'M2 3h12v10H2z',
+  prev: 'M10 3.5 5.5 8l4.5 4.5', next: 'M6 3.5 10.5 8 6 12.5', copy: 'M7 5.5h5a1.5 1.5 0 0 1 1.5 1.5v5a1.5 1.5 0 0 1-1.5 1.5H7A1.5 1.5 0 0 1 5.5 12V7A1.5 1.5 0 0 1 7 5.5zM3 10.5v-7a1 1 0 0 1 1-1h7',
+  chevron: 'M6 3.5 10.5 8 6 12.5',
+};
+const svg = name => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="${ICON[name]}"/></svg>`;
+let tipN = 0;
+/* An icon button whose name shows as a hint (interestfor + popover="hint"). */
+function iconBtn(name, label, extra = '') {
+  const id = `tip-${++tipN}`;
+  return `<button type="button" class="icon-btn" aria-label="${label}" interestfor="${id}" ${extra}>${name.startsWith('<') ? name : svg(name)}</button><div class="tip" popover="hint" id="${id}">${label}</div>`;
+}
+
+/* ===================== Data ===================== */
+const COLS = [{ k: 'g25', ent: 'Group', yr: '2025' }, { k: 'g24', ent: 'Group', yr: '2024' }, { k: 'c25', ent: 'Company', yr: '2025' }, { k: 'c24', ent: 'Company', yr: '2024' }];
+const R = (id, label, v, o = {}) => ({ id, label, v: Object.fromEntries(COLS.map((c, i) => [c.k, v[i] ?? null])), page: 14, ...o });
+const ROWS = [
+  R('rev', 'Revenue', [482915, 451207, 12400, 11950], { unsure: { c25: 'Read from page 15, which is a scanned image. The last digit is hard to read.' } }),
+  R('cos', 'Cost of sales', [-301442, -286118]),
+  R('gp', 'Gross profit', [181473, 165089, 12400, 11950], { total: true }),
+  R('oi', 'Other income', [4210, 3880, 820, 760]),
+  R('dist', 'Distribution costs', [-22315, -20904]),
+  R('admin', 'Administrative expenses', [-61208, -58377, -3102, -2988], { unsure: { g25: 'The statement shows 61,208 but note 9 shows 61,280. I used the statement’s figure.' } }),
+  R('oe', 'Other expenses', [-3977, -4102]),
+  R('op', 'Operating profit', [98183, 85586, 10118, 9722], { total: true }),
+  R('fi', 'Finance income', [1204, 988, 2410, 2233]),
+  R('fc', 'Finance costs', [-8912, -9450, -215, -240], { comment: { g24: 'Check against note 10: interest on lease liabilities seems to be missing from 2024.' } }),
+  R('assoc', 'Share of profit of associates', [2315, 1977], { unsure: { g25: 'Printed as “Share of results of associates”. I matched it to this field.' } }),
+  R('pbt', 'Profit before tax', [92790, 79101, 12313, 11715], { total: true, failed: { c24: 'Differs from note 8 by 12.' } }),
+  R('tax', 'Income tax expense', [-22270, -19380, -610, -575]),
+  R('pat', 'Profit for the year', [70520, 59721, 11703, 11140], { total: true }),
+  { id: 'h1', heading: 'Other comprehensive income' },
+  R('fx', 'Foreign currency translation differences', [1120, -640]),
+  R('tci', 'Total comprehensive income for the year', [71640, 59081, 11703, 11140], { total: true }),
+  { id: 'h2', heading: 'Profit attributable to' },
+  R('own', 'Owners of the company', [66804, 56402]),
+  R('nci', 'Non-controlling interests', [3716, 3319]),
+  R('pat2', 'Profit for the year', [70520, 59721], { total: true }),
+  { id: 'h3', heading: 'Earnings per share (sen)' },
+  R('eps', 'Basic', [12.4, 10.5]),
+  R('deps', 'Diluted', [12.3, 10.4]),
+];
+const rowById = id => ROWS.find(r => r.id === id);
+const changed = new Set();
+let NEEDS = [
+  { key: 'admin|g25', title: 'Administrative expenses, Group 2025', kind: 'Unsure' },
+  { key: 'fc|g24', title: 'Finance costs, Group 2024', kind: 'Agent comment' },
+  { key: 'pbt|c24', title: 'Profit before tax, Company 2024', kind: 'Check failed', failure: true },
+  { key: 'rev|c25', title: 'Revenue, Company 2025', kind: 'Unsure' },
+  { key: 'n14', title: '14 Trade and other receivables', kind: 'Check formatting', note: true },
+];
+const detailFor = item => { if (item.note) return 'The notes agent was not sure the impairment line keeps its indent in mTool.'; const [r, c] = item.key.split('|'); const row = rowById(r); return row.unsure?.[c] ?? row.comment?.[c] ?? row.failed?.[c] ?? ''; };
+
+/* ===================== State ===================== */
+const state = { view: 'sopl', sel: null, tab: 'needs', queueAt: -1 };
+
+/* ===================== Middle panel: statement ===================== */
+function renderStatement() {
+  const head = `<div class="wh"><h2>Statement of profit or loss</h2><span class="spacer"></span>
+    ${iconBtn('redo', 'Redo statement')}
+    <div class="seg" role="radiogroup" aria-label="Order" focusgroup="toolbar nomemory"><button type="button" role="radio" aria-checked="true">As printed</button><button type="button" role="radio" aria-checked="false">Template</button></div>
+    <select class="sel" aria-label="Show"><option>All lines</option><option>For review</option></select></div>`;
+  const cell = (row, c, i) => {
+    const key = `${row.id}|${c.k}`, un = row.unsure?.[c.k], cm = row.comment?.[c.k], fl = row.failed?.[c.k];
+    const cls = ['v', i === 2 ? 'split' : '', un ? 'un' : '', cm ? 'mk' : ''].filter(Boolean).join(' ');
+    const v = row.v[c.k];
+    const hint = un || cm || fl ? `<div class="hc" popover="hint" id="hc-${row.id}-${c.k}"><b>${cm ? 'Agent comment' : fl ? 'Check failed' : 'Unsure'}</b><span>${esc(un || cm || fl)}</span></div>` : '';
+    return `<td class="${cls}" data-key="${key}"><button type="button" class="cell-btn" tabindex="-1" aria-label="${esc(row.label)}, ${c.ent} ${c.yr}, ${fmt(v)}" ${hint ? `interestfor="hc-${row.id}-${c.k}"` : ''}>${v === null ? '' : fmt(v)}</button>${hint}</td>`;
+  };
+  const status = row => {
+    if (row.failed) return '<span class="status failure">Check failed</span>';
+    if (changed.has(row.id)) return '<span class="status">Changed</span>';
+    if (row.unsure) return '<span class="status">Unsure</span>';
+    return '';
+  };
+  let first = true;
+  const body = ROWS.map(row => {
+    if (row.heading) return `<tr class="hd"><td colspan="5">${row.heading}</td></tr>`;
+    const tot = row.total ? ' tot rule' : '';
+    const out = `<tr class="${tot.trim()}" data-row="${row.id}"><th scope="row" class="lab"><span class="lab-in"><span>${row.label}</span>${status(row)}</span></th>${COLS.map((c, i) => cell(row, c, i)).join('')}</tr>`;
+    first = false; return out;
+  }).join('');
+  $('#work').innerHTML = `${head}<div class="wb" role="region" aria-label="Statement of profit or loss, in RM'000" tabindex="0" id="wb">
+    <table class="grid"><caption class="visually-hidden" hidden>Statement of profit or loss</caption>
+    <thead><tr class="eh"><th class="lab" scope="col"></th><th colspan="2" scope="colgroup">Group</th><th colspan="2" scope="colgroup" class="split">Company</th></tr>
+    <tr class="ph"><th class="lab" scope="col">Line in report</th>${COLS.map((c, i) => `<th scope="col" class="${i === 2 ? 'split' : ''}">${c.yr}</th>`).join('')}</tr></thead>
+    <tbody>${body}</tbody></table></div>`;
+  bindSeg($('#work .seg'));
+  wireGrid();
+  if (state.sel) markSelection(false);
+}
+function cellTd(key) { return $(`#wb td[data-key="${key}"]`); }
+/* Choosing a figure changes two cells' attributes; nothing else on the screen is redrawn. */
+function markSelection(focus) {
+  document.querySelectorAll('#wb td.sel').forEach(td => { td.classList.remove('sel'); td.firstElementChild.tabIndex = -1; });
+  document.querySelectorAll('#wb tr.rsel').forEach(tr => tr.classList.remove('rsel'));
+  const td = state.sel && cellTd(state.sel); if (!td) return;
+  td.classList.add('sel'); const b = td.firstElementChild; b.tabIndex = 0;
+  if (focus) b.focus({ preventScroll: true });
+  td.scrollIntoView({ block: 'nearest', inline: 'nearest', container: 'nearest' });
+}
+function select(key, { focus = true, fromQueue = false } = {}) {
+  state.sel = key;
+  if (!fromQueue) state.queueAt = NEEDS.findIndex(n => n.key === key);
+  markSelection(focus);
+  renderSource();
+  showTab('source', false);
+}
+function wireGrid() {
+  const wb = $('#wb');
+  wb.addEventListener('click', e => { const b = e.target.closest('.cell-btn'); if (b) select(b.parentElement.dataset.key); });
+  wb.addEventListener('keydown', e => {
+    const b = e.target.closest?.('.cell-btn'); if (!b) { if (e.target === wb && e.key === 'ArrowDown') { select('rev|g25'); e.preventDefault(); } return; }
+    const td = b.parentElement, [rid, ck] = td.dataset.key.split('|');
+    const rows = ROWS.filter(r => !r.heading), ri = rows.findIndex(r => r.id === rid), ci = COLS.findIndex(c => c.k === ck);
+    const move = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key];
+    if (move) {
+      const r = rows[ri + move[0]], c = COLS[ci + move[1]];
+      if (r && c) { e.preventDefault(); select(`${r.id}|${c.k}`, { focus: true }); showTab('source', false); }
+      return;
+    }
+    if (e.key === 'Escape') { state.sel = null; markSelection(false); renderSource(); return; }
+    if (e.key === 'Enter' || e.key === 'F2') { e.preventDefault(); editInPlace(td); return; }
+    if (/^[0-9(\-]$/.test(e.key)) { e.preventDefault(); editInPlace(td, e.key); }
+  });
+}
+/* Spreadsheet-style editing: type on a figure, Enter saves and moves down, Escape cancels. */
+function editInPlace(td, typed) {
+  const [rid, ck] = td.dataset.key.split('|'), row = rowById(rid);
+  const input = document.createElement('input');
+  input.className = 'cell-in'; input.pattern = AMOUNT; input.inputMode = 'decimal';
+  input.setAttribute('aria-label', `${row.label}, ${COLS.find(c => c.k === ck).ent} ${COLS.find(c => c.k === ck).yr}`);
+  input.value = typed ?? (row.v[ck] === null ? '' : fmt(row.v[ck]));
+  const btn = td.firstElementChild; btn.hidden = true; td.prepend(input); input.focus();
+  if (!typed) input.select();
+  let done = false;
+  const finish = (save, next) => {
+    if (done) return; done = true;
+    if (save) { const v = parse(input.value); if (v === undefined) { done = false; input.setCustomValidity('Write the amount as a number, such as 1,234 or (1,234).'); input.reportValidity(); return; } setFigure(rid, ck, v); }
+    input.remove(); btn.hidden = false;
+    if (next) { const rows = ROWS.filter(r => !r.heading), i = rows.findIndex(r => r.id === rid); const r = rows[i + 1]; if (r) select(`${r.id}|${ck}`); else btn.focus(); }
+    else btn.focus();
+  };
+  input.addEventListener('input', () => input.setCustomValidity(''));
+  input.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true, true); } else if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); finish(false); } else if (e.key === 'Tab') finish(true); });
+  input.addEventListener('blur', () => finish(true));
+}
+function setFigure(rid, ck, v) {
+  const row = rowById(rid); if (row.v[ck] === v) return;
+  row.v[ck] = v; changed.add(rid);
+  const td = cellTd(`${rid}|${ck}`);
+  if (td) { td.firstElementChild.textContent = v === null ? '' : fmt(v); td.firstElementChild.setAttribute('aria-label', `${row.label}, ${fmt(v)}`);
+    const lab = td.parentElement.querySelector('.lab-in'); if (!lab.querySelector('.status')) lab.insertAdjacentHTML('beforeend', '<span class="status">Changed</span>'); }
+  say(`Saved. ${row.label}, ${fmt(v)}`);
+  if (state.view === 'sopl' && state.sel === `${rid}|${ck}`) renderSource();
+}
+
+/* ===================== Middle panel: note editor ===================== */
+const NOTE = {
+  blocks: [
+    { kind: 'h', text: '14. Trade and other receivables' },
+    { kind: 'p', text: 'Trade receivables are non-interest bearing and are generally on 30 to 90 day terms. They are recognised at their original invoice amounts, which represent their fair values on initial recognition.' },
+    { kind: 't' },
+    { kind: 'p', text: 'The Group’s normal trade credit terms range from 30 to 90 days. Other credit terms are assessed and approved on a case-by-case basis.' },
+  ],
+  rows: [
+    ['', 'Group 2025', 'Group 2024', 'Company 2025', 'Company 2024', 'head'],
+    ['Trade receivables', '58,214', '52,903', '-', '-'],
+    ['Less: Allowance for impairment', '(2,118)', '(1,904)', '-', '-', 'ns'],
+    ['', '56,096', '50,999', '-', '-', 'sub'],
+    ['Other receivables', '6,412', '5,877', '310', '295'],
+    ['Deposits', '1,904', '1,766', '40', '40'],
+    ['Prepayments', '3,215', '2,988', '12', '15'],
+    ['', '67,627', '61,630', '362', '350', 'total'],
+  ],
+  look: {},   // block or cell id -> { bold, italic, underline, align, indent }
+};
+const undoStack = [];
+let noteSel = null;   // { id, scope }
+const TOGGLES = [['bold', 'Bold', '<b class="glyph">B</b>', 'Control+B'], ['italic', 'Italic', '<i class="glyph">I</i>', 'Control+I'], ['underline', 'Underline', '<u class="glyph">U</u>', 'Control+U']];
+const ALIGNS = [['left', 'Align left', 'alignLeft'], ['center', 'Align centre', 'alignCenter'], ['right', 'Align right', 'alignRight']];
+function renderNote() {
+  const t = NOTE.rows.map((r, ri) => {
+    const cls = r[5] === 'total' ? 'total' : '';
+    const cells = r.slice(0, 5).map((c, ci) => {
+      const tag = r[5] === 'head' ? 'th' : 'td';
+      const b = [ci && r[5] === 'sub' ? 'bt' : '', ci && r[5] === 'total' ? 'bt bbb' : '', ci && ri === 2 ? 'bb' : ''].join(' ').trim();
+      return `<${tag} tabindex="-1" data-id="c${ri}-${ci}" class="${ci ? 'n' : ''} ${b} ${r[5] === 'ns' && !ci ? 'ns' : ''}" ${r[5] === 'ns' && !ci ? 'interestfor="hc-ns"' : ''}>${c}</${tag}>`;
+    }).join('');
+    return `<tr class="${cls}">${cells}</tr>`;
+  }).join('');
+  const blocks = NOTE.blocks.map((b, i) => b.kind === 't'
+    ? `<table data-table>${t}</table>`
+    : b.kind === 'h' ? `<h4 class="nb" tabindex="-1" data-id="b${i}">${b.text}</h4>` : `<p class="nb ${i === 1 ? 'has' : ''}" tabindex="-1" data-id="b${i}">${b.text}</p>`).join('');
+  $('#work').innerHTML = `
+    <div class="wh note-head"><h2>14 Trade and other receivables</h2><span class="status">Check formatting</span>
+      <div class="wh-tools">
+        <select class="sel" aria-label="Field"><option>Trade and other receivables</option><option>Other receivables</option><option>Not placed</option></select>
+        <button type="button" class="btn outline">Confirm</button>
+        <button type="button" class="btn outline" id="copy">${svg('copy')}Copy</button>
+      </div></div>
+    <div class="tb" role="toolbar" aria-label="Format" aria-controls="paper" focusgroup="toolbar wrap" id="tb">
+      ${iconBtn('undo', 'Undo', 'data-act="undo" aria-keyshortcuts="Control+Z"')}
+      <span class="tb-div" role="separator" aria-orientation="vertical"></span>
+      <div role="group" aria-label="Style">${TOGGLES.map(([k, l, g, ks]) => iconBtn(g, l, `data-act="${k}" aria-pressed="false" aria-keyshortcuts="${ks}"`)).join('')}</div>
+      <span class="tb-div" role="separator" aria-orientation="vertical"></span>
+      <div role="group" aria-label="Alignment">${ALIGNS.map(([k, l, ic]) => iconBtn(ic, l, `data-act="align" data-v="${k}" aria-pressed="false"`)).join('')}</div>
+      <span class="tb-div" role="separator" aria-orientation="vertical"></span>
+      <div role="group" aria-label="Indent">${iconBtn('indentOut', 'Decrease indent', 'data-act="indent" data-v="-1"')}${iconBtn('indentIn', 'Increase indent', 'data-act="indent" data-v="1"')}</div>
+      <span class="tb-div" role="separator" aria-orientation="vertical"></span>
+      <div role="group" aria-label="Borders">${iconBtn('borderTop', 'Top border', 'data-act="noop"')}${iconBtn('borderBottom', 'Bottom border', 'data-act="noop"')}${iconBtn('borderNone', 'No borders', 'data-act="noop"')}</div>
+      <span class="spacer"></span>
+      <div class="seg sm" role="radiogroup" aria-label="Select" id="scope" hidden focusgroup="toolbar nomemory"><button type="button" role="radio" aria-checked="true">Cell</button><button type="button" role="radio" aria-checked="false">Row</button><button type="button" role="radio" aria-checked="false">Column</button><button type="button" role="radio" aria-checked="false">Table</button></div>
+    </div>
+    <div class="stage"><div class="a4" id="paper" aria-label="Note on the mTool page">${blocks}</div></div>
+    <div class="hc" popover="hint" id="hc-ns"><b>Not sure</b><span>The indent of this line. The report sets it in by two spaces; mTool may drop that.</span></div>`;
+  bindSeg($('#scope'));
+  applyLooks(); wireNote(); refreshToolbar();
+}
+function applyLooks() {
+  document.querySelectorAll('#paper [data-id]').forEach(el => {
+    const l = NOTE.look[el.dataset.id] || {};
+    el.style.fontWeight = l.bold ? '700' : ''; el.style.fontStyle = l.italic ? 'italic' : ''; el.style.textDecoration = l.underline ? 'underline' : '';
+    el.style.textAlign = l.align || ''; el.style.paddingLeft = l.indent ? `${6 + 16 * l.indent}px` : '';
+  });
+}
+function refreshToolbar() {
+  const l = (noteSel && NOTE.look[noteSel.id]) || {};
+  document.querySelectorAll('#tb [data-act]').forEach(b => {
+    const a = b.dataset.act;
+    if (a === 'undo') b.setAttribute('aria-disabled', String(!undoStack.length));
+    else if (!noteSel) b.setAttribute('aria-disabled', 'true');
+    else b.removeAttribute('aria-disabled');
+    if (['bold', 'italic', 'underline'].includes(a)) b.setAttribute('aria-pressed', String(!!l[a]));
+    if (a === 'align') b.setAttribute('aria-pressed', String((l.align || 'left') === b.dataset.v && !!noteSel));
+  });
+  $('#scope').hidden = !(noteSel && noteSel.id.startsWith('c'));
+}
+function act(a, v) {
+  if (a === 'undo') { const last = undoStack.pop(); if (!last) return; NOTE.look[last.id] = last.before; applyLooks(); refreshToolbar(); say('Undone'); return; }
+  if (!noteSel || a === 'noop') return;
+  const before = { ...(NOTE.look[noteSel.id] || {}) }, now = { ...before };
+  if (a === 'align') now.align = v; else if (a === 'indent') now.indent = Math.max(0, (now.indent || 0) + Number(v)); else now[a] = !now[a];
+  undoStack.push({ id: noteSel.id, before }); NOTE.look[noteSel.id] = now;
+  applyLooks(); refreshToolbar();   /* the change shows at once and saves behind; no button is switched off */
+}
+function wireNote() {
+  const paper = $('#paper');
+  const pick = el => {
+    document.querySelectorAll('#paper .hit').forEach(x => x.classList.remove('hit'));
+    if (!el) { noteSel = null; refreshToolbar(); renderNoteSource(); return; }
+    el.classList.add('hit'); el.tabIndex = 0; noteSel = { id: el.dataset.id }; refreshToolbar(); renderNoteSource();
+  };
+  paper.addEventListener('click', e => pick(e.target.closest('[data-id]')));
+  paper.addEventListener('keydown', e => { if (e.key === 'Escape') pick(null); });
+  $('#tb').addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.getAttribute('aria-disabled') === 'true') return; act(b.dataset.act, b.dataset.v); });
+  $('#copy').addEventListener('click', e => { e.currentTarget.lastChild.textContent = 'Copied'; say('Note copied for mTool'); setTimeout(() => { const c = $('#copy'); if (c) c.lastChild.textContent = 'Copy'; }, 2000); });
+}
+document.addEventListener('keydown', e => {
+  if (!state.view.startsWith('n') || !(e.ctrlKey || e.metaKey) || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+  const k = { b: 'bold', i: 'italic', u: 'underline', z: 'undo' }[e.key.toLowerCase()];
+  if (k) { e.preventDefault(); act(k); }
+});
+
+/* ===================== Review panel ===================== */
+function bindSeg(seg) {
+  if (!seg) return;
+  seg.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-checked', String(x === b))); seg.dispatchEvent(new CustomEvent('pick', { detail: b.textContent })); });
+}
+function showTab(tab, focus = true) {
+  if (state.tab === tab) return;
+  swap('side-body', () => {
+    state.tab = tab;
+    document.querySelectorAll('#side-tabs [role=tab]').forEach(t => t.setAttribute('aria-selected', String(t.id === `tab-${tab}`)));
+    document.querySelectorAll('.sbs > .sb').forEach(p => { if (p.id === `panel-${tab}`) p.removeAttribute('hidden'); else p.hidden = 'until-found'; });
+  });
+  if (focus) $(`#tab-${tab}`).focus();
+}
+/* Selection follows focus in the tab list; Ctrl+F opens the tab that holds the match. */
+$('#side-tabs').addEventListener('focusin', e => { const t = e.target.closest('[role=tab]'); if (t) showTab(t.id.slice(4), false); });
+$('#side-tabs').addEventListener('click', e => { const t = e.target.closest('[role=tab]'); if (t) showTab(t.id.slice(4), false); });
+document.querySelectorAll('.sbs > .sb').forEach(p => p.addEventListener('beforematch', () => showTab(p.id.slice(6), false)));
+
+function renderNeeds() {
+  $('#nyl').innerHTML = NEEDS.length ? NEEDS.map((n, i) => `
+    <button type="button" class="nyi" data-key="${n.key}" interestfor="ny-${i}" ${state.sel === n.key ? 'aria-current="true"' : ''}>
+      <span>${n.title}</span><span class="status ${n.failure ? 'failure' : ''}">${n.kind}</span></button>
+    <div class="hc" popover="hint" id="ny-${i}"><span>${esc(detailFor(n))}</span></div>`).join('') : '<div class="empty">Nothing to review</div>';
+  $('#needs-count').textContent = NEEDS.length || '';
+  $('#needs-count').hidden = !NEEDS.length;
+}
+$('#nyl').addEventListener('click', e => { const b = e.target.closest('.nyi'); if (b) openItem(NEEDS.findIndex(n => n.key === b.dataset.key)); });
+$('#nyl').addEventListener('keydown', e => {
+  const items = [...document.querySelectorAll('#nyl .nyi')], i = items.indexOf(e.target);
+  if (i < 0 || !['ArrowDown', 'ArrowUp'].includes(e.key)) return;
+  e.preventDefault(); const n = items[e.key === 'ArrowDown' ? Math.min(items.length - 1, i + 1) : Math.max(0, i - 1)]; n.focus();
+});
+function openItem(i) {
+  const item = NEEDS[i]; if (!item) return;
+  state.queueAt = i;
+  if (item.note) { go('n14'); showTab('source', false); return; }
+  if (state.view !== 'sopl') go('sopl');
+  select(item.key, { focus: false, fromQueue: true });
+}
+/* Right on a figure from the queue takes it off the list and opens the next one. */
+function resolve(key) {
+  const i = NEEDS.findIndex(n => n.key === key); if (i < 0) return;
+  const el = $(`#nyl .nyi[data-key="${CSS.escape(key)}"]`);
+  el?.classList.add('gone');
+  NEEDS.splice(i, 1);
+  setTimeout(renderNeeds, 120);
+  const nextI = Math.min(i, NEEDS.length - 1);
+  say(`Confirmed. ${NEEDS.length} left for review.`);
+  if (nextI >= 0) swap('side-body', () => openItem(nextI)); else { state.queueAt = -1; renderSource(); }
+}
+
+function pageFor(rowId) {
+  const lines = ROWS.filter(r => !r.heading).slice(0, 16);
+  return `<div class="page-cap"><span>Page 14</span><span class="spacer"></span>${iconBtn('prev', 'Previous page')}${iconBtn('next', 'Next page')}</div>
+    <div class="page" role="img" aria-label="Page 14 of the annual report, with the line marked">
+      <div class="pl h"><span>HALCYON BERHAD</span></div><div class="pl"><span>Statements of profit or loss for the year ended 31 December 2025</span></div>
+      <div class="pl h"><span></span><span>Group 2025 &nbsp; 2024 &nbsp; Company 2025 &nbsp; 2024</span></div>
+      ${lines.map(r => `<div class="pl ${r.id === rowId ? 'on' : ''}"><span>${r.label}</span><span>${COLS.map(c => fmt(r.v[c.k])).join('   ')}</span></div>`).join('')}
+      <div class="pn">14</div></div>`;
+}
+function renderSource() {
+  const p = $('#panel-source');
+  if (state.view.startsWith('n')) return renderNoteSource();
+  if (!state.sel) { p.innerHTML = `<div class="det"><h3>Statement of profit or loss</h3><p class="why">Choose a figure to see where it came from.</p></div>${pageFor(null)}`; return; }
+  const [rid, ck] = state.sel.split('|'), row = rowById(rid), col = COLS.find(c => c.k === ck);
+  const un = row.unsure?.[ck], cm = row.comment?.[ck], fl = row.failed?.[ck];
+  const qi = NEEDS.findIndex(n => n.key === state.sel);
+  const queue = qi >= 0 ? `<div class="queue"><span class="why">${NEEDS[qi].kind}</span><span>${qi + 1} of ${NEEDS.length}</span>
+      ${iconBtn('prev', 'Previous for review', `data-q="${qi - 1}" ${qi === 0 ? 'aria-disabled="true"' : ''}`)}${iconBtn('next', 'Next for review', `data-q="${qi + 1}" ${qi === NEEDS.length - 1 ? 'aria-disabled="true"' : ''}`)}</div>` : '';
+  const status = fl ? '<span class="status failure">Check failed</span>' : changed.has(rid) ? '<span class="status">Changed</span>' : un ? '<span class="status">Unsure</span>' : '';
+  p.innerHTML = `${queue}<div class="det">
+      <div class="dh"><h3>${row.label}</h3>${status}</div>
+      <div class="frow"><label for="amt">${col.ent} ${col.yr}</label><span><input class="in num-in" id="amt" value="${row.v[ck] === null ? '' : fmt(row.v[ck])}" pattern="${AMOUNT}" inputmode="decimal" aria-describedby="amt-err"></span></div>
+      <p class="error" id="amt-err" hidden>Write the amount as a number, such as 1,234 or (1,234).</p>
+      <div class="frow"><span>Field</span><select class="sel" aria-label="Field"><option>${row.label}</option><option>Other operating expenses</option><option>Employee benefits expense</option><option>Depreciation and amortisation</option></select></div>
+      ${un ? `<p class="why">${esc(un)}</p>` : ''}${fl ? `<p class="why">${esc(fl)}</p>` : ''}
+      ${cm ? `<div class="cm"><div class="dh"><span>Agent</span><button type="button" class="btn outline sm" data-done>Done</button></div><p>${esc(cm)}</p></div>` : ''}
+      <div class="frow"><span>This figure</span><div class="seg" role="radiogroup" aria-label="This figure" id="verdict" focusgroup="toolbar nomemory"><button type="button" role="radio" aria-checked="false">Right</button><button type="button" role="radio" aria-checked="false">Wrong</button></div></div>
+      <div id="wrong-slot"></div>
+    </div>${pageFor(rid)}`;
+  const amt = $('#amt');
+  amt.addEventListener('change', () => { if (amt.checkValidity()) { $('#amt-err').hidden = true; setFigure(rid, ck, parse(amt.value)); } });
+  amt.addEventListener('blur', () => { $('#amt-err').hidden = amt.checkValidity(); amt.setAttribute('aria-invalid', String(!amt.checkValidity())); });
+  amt.addEventListener('keydown', e => { if (e.key === 'Enter') amt.blur(); });
+  p.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => { if (b.getAttribute('aria-disabled') !== 'true') swap('side-body', () => openItem(Number(b.dataset.q))); }));
+  bindSeg($('#verdict'));
+  $('#verdict').addEventListener('pick', e => {
+    if (e.detail === 'Right') { $('#wrong-slot').innerHTML = ''; if (qi >= 0) resolve(state.sel); else say('Confirmed'); return; }
+    $('#wrong-slot').innerHTML = commentBox(true);
+    wireCommentBox($('#wrong-slot'));
+  });
+  p.querySelector('[data-done]')?.addEventListener('click', () => { delete row.comment[ck]; renderStatement(); resolve(state.sel); });
+}
+function commentBox(scoped, chips = ['Recheck', 'Wrong field', 'Wrong sign', 'Should be split']) {
+  return `<div class="reveal">
+    <div class="chips">${chips.map(c => `<button type="button" class="btn outline sm" data-chip>${c}</button>`).join('')}</div>
+    <textarea class="in" aria-label="Comment for the agent" placeholder="Comment for the agent"></textarea>
+    ${scoped ? `<div class="frow"><span>Apply to</span><div class="seg" role="radiogroup" aria-label="Apply to" focusgroup="toolbar nomemory"><button type="button" role="radio" aria-checked="true">Figure</button><button type="button" role="radio" aria-checked="false">Run</button><button type="button" role="radio" aria-checked="false">Company</button></div></div>` : ''}
+    <div class="bar"><span class="spacer"></span><button type="button" class="btn outline" data-add>Add comment</button></div></div>`;
+}
+function wireCommentBox(host) {
+  const ta = host.querySelector('textarea'); ta.focus();
+  host.querySelectorAll('[data-chip]').forEach(b => b.addEventListener('click', () => { ta.value = ta.value.trim() ? `${ta.value.trim()}. ${b.textContent}` : b.textContent; ta.focus(); }));
+  host.querySelectorAll('.seg').forEach(bindSeg);
+  host.querySelector('[data-add]').addEventListener('click', () => { if (!ta.value.trim()) return; ta.value = ''; say('Comment added'); });
+}
+function renderNoteSource() {
+  const p = $('#panel-source');
+  const id = noteSel?.id;
+  const title = !id ? '' : id.startsWith('b') ? (id === 'b0' ? 'Heading' : `Paragraph ${id === 'b1' ? 1 : 2}`) : `Table, ${NOTE.rows[+id.slice(1).split('-')[0]][0] || 'subtotal'} row`;
+  const ns = id === 'c2-0' ? '<p class="why">Not sure: row indent.</p>' : '';
+  p.innerHTML = `<div class="det">${title ? `<div class="dh"><h3>${title}</h3></div>` : '<p class="why">The notes agent was not sure the impairment line keeps its indent in mTool.</p>'}${ns}
+    ${commentBox(false, ['Columns misaligned', 'Rows merged wrongly', 'Text missing', 'Heading level wrong', 'Total line missing'])}</div>
+    <div class="page-cap"><span>Page 41</span></div><div class="page" role="img" aria-label="Page 41 of the annual report"><div class="pl h"><span>14. TRADE AND OTHER RECEIVABLES</span></div>${NOTE.rows.slice(1).map(r => `<div class="pl ${id && id.startsWith('c') && NOTE.rows[+id.slice(1).split('-')[0]] === r ? 'on' : ''}"><span>${r[0] || ' '}</span><span>${r.slice(1, 5).join('   ')}</span></div>`).join('')}<div class="pn">41</div></div>`;
+  const box = p.querySelector('.reveal'); box.querySelectorAll('[data-chip]').forEach(b => b.addEventListener('click', () => { const ta = box.querySelector('textarea'); ta.value = ta.value.trim() ? `${ta.value.trim()}. ${b.textContent}` : b.textContent; }));
+  box.querySelector('[data-add]').addEventListener('click', () => { const ta = box.querySelector('textarea'); if (ta.value.trim()) { ta.value = ''; say('Comment added'); } });
+}
+function renderComments() {
+  $('#panel-comments').innerHTML = `
+    <div class="cm"><div class="dh"><span>Finance costs, Group 2024</span><button type="button" class="btn outline sm">Done</button></div><p>Check against note 10: interest on lease liabilities seems to be missing from 2024.</p><p class="why">From the figures agent</p></div>
+    <div class="cm"><div class="dh"><span>Revenue, Company 2025</span></div><p>Recheck. The page is a scan; compare with the management accounts.</p><p class="why">Aina Rahman</p></div>`;
+}
+const WORDS = ['Read page 41', 'Found the table of trade receivables', 'Matched it to Trade and other receivables', 'Checked the table adds up', 'Compared with last year\u2019s note', 'Saved the note'];
+const STEPS = Array.from({ length: 120 }, (_, i) => ({ at: i * 7, text: WORDS[i % WORDS.length] }));
+const clockText = s => `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
+/* Newest first: the step in progress is the first line under the agent's name, so nobody scrolls to find it. */
+const stepHtml = (st, cur, isNew) => `<div class="st${cur ? ' cur' : ''}${isNew ? ' new' : ''}"><span class="t mono">${clockText(st.at)}</span><span>${st.text}</span></div>`;
+function renderActivity() {
+  $('#panel-activity').innerHTML = `
+    <div class="roster">
+      <div class="ro"><span>Figures agent</span><span class="meta">Finished</span><span class="sm">Filled 4 statements, 186 figures</span></div>
+      <div class="ro"><span style="display:inline-flex;align-items:center;gap:8px"><i class="spin" aria-hidden="true"></i>Notes agent</span><span class="meta mono" id="clock">2:14</span><span class="sm">Placing note 22 Borrowings</span></div>
+    </div>
+    <div class="steps" id="steps" aria-label="Notes agent steps, newest first"><h3>Notes agent</h3>${STEPS.slice().reverse().map((st, i) => stepHtml(st, i === 0)).join('')}</div>
+    <details class="fold"><summary>${svg('chevron')}<span>Cost and time</span><span class="meta">RM 18.40</span></summary>
+      <div class="kv"><span>Figures agent</span><span class="mono">RM 11.20</span><span>Notes agent</span><span class="mono">RM 7.20</span><span>Time</span><span class="mono">14 minutes</span></div></details>`;
+}
+/* Only the clock's own text changes each second; the rest of the panel is left alone. */
+setInterval(() => {
+  const steps = $('#steps'); if (!steps) return;
+  const last = STEPS[STEPS.length - 1], st = { at: last.at + 7, text: WORDS[STEPS.length % WORDS.length] };
+  STEPS.push(st);
+  steps.querySelector('.st.cur')?.classList.remove('cur');
+  steps.querySelector('h3').insertAdjacentHTML('afterend', stepHtml(st, true, true));
+}, 6000);
+let secs = 134; setInterval(() => { secs++; const c = $('#clock'); if (c) c.textContent = `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}`; }, 1000);
+
+/* ===================== Navigation ===================== */
+const TITLES = { sopl: 'Profit or loss', n14: 'Note 14' };
+function go(view) {
+  if (!['sopl', 'n14'].includes(view)) { say('Not drawn in this prototype'); return; }
+  if (state.view === view) return;
+  swap('work-body', () => {
+    state.view = view;
+    document.querySelectorAll('.nav-link').forEach(b => b.dataset.view === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+    noteSel = null;
+    view === 'sopl' ? renderStatement() : renderNote();
+    renderSource();
+  });
+  document.title = `${TITLES[view]} · Halcyon Berhad 2025 · XBRL Agent`;
+  history.replaceState(null, '', `#/runs/214/${view}`);
+}
+document.querySelectorAll('.nav-link').forEach(b => b.addEventListener('click', () => go(b.dataset.view)));
+
+/* ===================== What changes ===================== */
+const CHANGES = [
+  ['Statement grid'],
+  ['Editing a figure', 'Only in the review panel’s amount field', 'Type on a chosen figure, or press Enter, to edit it in place. Enter saves and moves down, Escape cancels. The review panel follows.'],
+  ['Marked figures', 'A corner mark; the reason needs a click', 'Hover a marked figure, or reach it with the keyboard, to read the doubt or comment. The selection does not move.'],
+  ['Moving with the keyboard', 'The figure can slide under the two header rows or the pinned names', 'The grid reserves room for them, so the focused figure is always in full view.'],
+  ['Scrolling', 'The header line scrolls away; a sideways swipe can go Back and leave the run', 'The header line stays and darkens while rows pass under it; swipes stay in the grid; columns never jump for a scroll bar.'],
+  ['Choosing a figure', 'Every poll and every pick redraws the whole run screen', 'Only the two cells that change are touched; polled data waits behind clicks.'],
+  ['Show and Field dropdowns', 'A hand-made list of about 200 lines of code', 'The browser’s own select in the app’s look: top layer, every key, typing to jump, nothing to maintain.'],
+  ['Note editor'],
+  ['Toolbar keys', '13 Tab stops', 'One Tab stop; arrows, Home and End move along; Ctrl+B, I, U and Z work while the note has focus.'],
+  ['While a change saves', 'Every button switches off and the keyboard is thrown to the top of the page', 'The change shows at once and saves behind. Buttons are never switched off, so focus stays put.'],
+  ['Button names', 'The browser’s slow title box, never for the keyboard', 'The app’s dark label, on hover or focus; once one shows, the next shows at once.'],
+  ['Toggles', 'Indent and No borders are read out as toggles', 'Only Bold, Italic, Underline and alignment say pressed.'],
+  ['Copy', '"Copied" is shown, not heard', 'Also announced to screen readers.'],
+  ['Review panel'],
+  ['Walking the queue', 'Back to For review after each figure', 'Item 2 of 5, with Previous and Next, sits above the figure. Right confirms it, takes it off the list and opens the next.'],
+  ['For review list', 'The reason sits in a title box', 'Hover or focus an item to read why it needs a look.'],
+  ['Tabs', 'Ten-plus lines of key handling; the underline jumps; all tabs share one scroll', 'The browser handles the keys (focusgroup); the underline slides; each tab keeps its own scroll; Ctrl+F finds text in a closed tab and opens it.'],
+  ['Switching view', 'Content snaps', 'A 0.15 second cross-fade; none for people who ask for less motion.'],
+  ['Amount field', 'Checked after you leave, with a sentence', 'Red only once you have typed and left, with the same sentence; Enter saves.'],
+  ['Comment box', 'Appears at once, fixed three lines', 'Grows open below Wrong, and grows with the text up to ten lines.'],
+  ['Agent steps', 'Oldest first; the step in progress is at the very bottom, so you scroll to find it', 'Newest first: the step in progress is the first line under the agent\u2019s name. A new step fades in at the top, and if you have scrolled down to read, your place does not move.'],
+  ['Activity', 'Redraws every agent and step every second', 'Only each clock ticks; steps off screen are skipped until scrolled to; Cost and time is a fold that opens by growing.'],
+  ['Page picture', 'Starts at no height and pushes the panel down', 'Its space is kept from the page’s shape.'],
+  ['Whole screen'],
+  ['Address and tab name', 'Every tab reads "XBRL Agent"; reload reopens the first statement', 'The view is in the address and the tab name, e.g. "Note 14 · Halcyon Berhad 2025".'],
+  ['Dialogs', 'Hand-made layer, focus trap and Escape handler', 'The browser’s dialog, opened by the button itself; Escape and clicking outside close it.'],
+];
+$('#changes-rows').innerHTML = CHANGES.map(r => r.length === 1 ? `<tr class="grp"><td colspan="3">${r[0]}</td></tr>` : `<tr><td>${r[0]}</td><td class="meta">${r[1]}</td><td>${r[2]}</td></tr>`).join('');
+
+/* ===================== Start ===================== */
+renderStatement(); renderNeeds(); renderSource(); renderComments(); renderActivity();
+document.title = `Profit or loss · Halcyon Berhad 2025 · XBRL Agent`;
+</script>
+</body>
+</html>

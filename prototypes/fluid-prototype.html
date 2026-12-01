@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fluid experience proposal</title>
+<style>
+/* Proposal, 1 December 2026: the shared parts reworked to follow Google's Modern Web Guidance
+   (github.com/GoogleChrome/modern-web-guidance). Same look as docs/design.md and
+   prototypes/new-look-prototype.html. Each section shows today's behaviour beside the proposal.
+   Nothing here needs a new package: every newer browser feature has a fallback written below it. */
+:root{
+  --bg:#F4F5F7; --panel:#FFFFFF; --tint:#F4F5F7; --line:#E4E7EA; --edge:#D0D5DA; --ink:#1F2328; --on-ink:#FFFFFF;
+  --muted:#5F6B76; --faint:#8D969F; --scrim:rgba(31,35,40,.32); --scroll:#D0D5DA;
+  --accent:#D04A02; --accent-hover:#B84102; --accent-text:#A83B00; --accent-soft:#FDF1EA;
+  --err:#B42318; --err-soft:#FDECEA;
+  --float:0 4px 16px rgba(31,35,40,.08);
+  --space-1:4px; --space-2:8px; --space-3:12px; --space-4:16px; --space-5:24px; --space-6:32px; --space-7:48px;
+  --radius-sm:6px; --radius:10px;
+  --control-h:36px; --control-sm-h:28px; --row-h:44px; --head-h:36px; --header-h:64px; --sidebar-w:232px;
+  --dialog-w:520px; --hairline:1px; --focus-ring:2px; --icon:16px;
+  --font-sans:"Segoe UI","Helvetica Neue",Helvetica,Arial,sans-serif;
+  --text-sm:12px; --text:14px; --text-lg:16px; --text-xl:20px;
+  --leading-sm:16px; --leading:22px; --leading-lg:24px; --leading-xl:28px;
+  --ease:cubic-bezier(.16,1,.3,1);
+  /* Proposed motion tokens: one entry speed, one faster exit, one small rise. */
+  --enter:.15s; --exit:.1s; --rise:4px; --tip-delay:400ms;
+  --chevron:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235F6B76' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
+  --check:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E");
+}
+*,*::before,*::after{box-sizing:border-box}
+*{scrollbar-width:thin;scrollbar-color:var(--scroll) transparent}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 var(--text)/var(--leading) var(--font-sans);-webkit-font-smoothing:antialiased;min-width:1280px}
+h1,h2,h3,p{margin:0}
+h1{font-weight:600;font-size:var(--text-xl);line-height:var(--leading-xl)}
+h2{font-weight:600;font-size:var(--text-lg);line-height:var(--leading-lg);text-wrap:balance}
+h3{font-weight:600;font-size:var(--text);line-height:var(--leading)}
+p{text-wrap:pretty}
+button,input,select,textarea{font:inherit;color:inherit}
+.meta{color:var(--muted)}
+.mono{font-variant-numeric:tabular-nums}
+
+/* Shell */
+.app{height:100dvh;display:grid;grid-template-columns:var(--sidebar-w) minmax(0,1fr)}
+.nav{background:var(--panel);border-right:var(--hairline) solid var(--line);display:flex;flex-direction:column;gap:var(--space-1);padding:0 var(--space-3) var(--space-3);overflow:auto}
+.brand{display:flex;align-items:center;height:var(--header-h);flex:none;padding:0 var(--space-3);font-weight:600;font-size:var(--text-lg);line-height:var(--leading-lg)}
+.nav a{display:flex;align-items:center;height:var(--control-h);flex:none;padding:0 var(--space-3);border-radius:var(--radius-sm);color:var(--muted);text-decoration:none;transition:background var(--enter),color var(--enter)}
+.nav a:hover{color:var(--ink)}
+.nav a[aria-current="true"]{background:var(--bg);color:var(--ink);font-weight:600}
+.nav a:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:calc(-1 * var(--focus-ring))}
+.main{min-width:0;min-height:0;display:flex;flex-direction:column;padding:0 var(--space-5)}
+.page-header{display:flex;align-items:center;gap:var(--space-3);height:var(--header-h);flex:none}
+.page-header h1{flex:1}
+.body{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:var(--space-5);padding-bottom:var(--space-7);scroll-behavior:smooth;scroll-padding-top:var(--space-5)}
+.panel{background:var(--panel);border-radius:var(--radius);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4);flex:none}
+.panel > p{max-width:76ch}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:var(--space-5)}
+.side{display:flex;flex-direction:column;gap:var(--space-3);padding:var(--space-4);border:var(--hairline) solid var(--line);border-radius:var(--radius);min-width:0}
+.side > .lab{color:var(--muted)}
+.row{display:flex;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+ul.notes{margin:0;padding-left:var(--space-5);display:flex;flex-direction:column;gap:var(--space-1);color:var(--muted)}
+ul.notes b{font-weight:400;color:var(--ink)}
+.switch-with-label{display:inline-flex;align-items:center;gap:var(--space-2);color:var(--muted)}
+
+/* Buttons */
+.btn{height:var(--control-h);padding:0 var(--space-4);border-radius:var(--radius-sm);border:var(--hairline) solid transparent;background:none;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:var(--space-2);white-space:nowrap;transition:background var(--enter),border-color var(--enter),color var(--enter)}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:var(--on-ink)}
+.btn.primary:hover{background:var(--accent-hover);border-color:var(--accent-hover)}
+.btn.outline{border-color:var(--edge);background:var(--panel)}
+.btn.outline:hover{background:var(--tint)}
+.btn.quiet{padding:0 var(--space-3);color:var(--muted)}
+.btn.quiet:hover{color:var(--ink);background:var(--tint)}
+.btn:focus-visible,.icon-btn:focus-visible,.switch:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:var(--focus-ring)}
+.icon-btn{width:var(--control-sm-h);height:var(--control-sm-h);border-radius:var(--radius-sm);border:0;background:none;cursor:pointer;display:grid;place-items:center;color:var(--muted);transition:background var(--enter),color var(--enter)}
+.icon-btn:hover{background:var(--bg);color:var(--ink)}
+.icon-btn svg{width:var(--icon);height:var(--icon);stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.toolbar{display:inline-flex;gap:var(--space-1);padding:var(--space-1);border:var(--hairline) solid var(--line);border-radius:var(--radius-sm)}
+
+/* Switch */
+.switch{width:36px;height:20px;border-radius:10px;border:0;background:var(--edge);position:relative;cursor:pointer;flex:none;padding:0;transition:background var(--enter)}
+.switch::after{content:"";position:absolute;left:2px;top:2px;width:16px;height:16px;border-radius:50%;background:var(--panel);transition:translate .18s var(--ease)}
+.switch[aria-checked="true"]{background:var(--accent)}
+.switch[aria-checked="true"]::after{translate:16px 0}
+
+/* Fields */
+.in{width:100%;height:var(--control-h);padding:0 var(--space-3);border:var(--hairline) solid var(--edge);border-radius:var(--radius-sm);background:var(--panel);outline:none;transition:border-color var(--enter),box-shadow var(--enter)}
+.in:focus,.in.is-focus{border-color:var(--ink);box-shadow:0 0 0 var(--hairline) var(--ink)}
+.in.sel{display:inline-flex;align-items:center;text-align:left;white-space:nowrap;cursor:pointer;width:auto;min-width:200px;padding-right:calc(var(--space-3) + var(--icon) + var(--space-2));background:var(--panel) var(--chevron) no-repeat right var(--space-3) center/var(--icon)}
+.in.sel[aria-expanded="true"]{border-color:var(--ink);box-shadow:0 0 0 var(--hairline) var(--ink)}
+.field{display:flex;flex-direction:column;gap:var(--space-2)}
+.field > span{color:var(--muted)}
+
+/* Status */
+.status{display:inline-flex;align-items:center;gap:var(--space-2);height:24px;padding:0 var(--space-2);border-radius:var(--radius-sm);background:var(--bg);font-size:var(--text-sm);line-height:var(--leading-sm);white-space:nowrap}
+.spin{width:12px;height:12px;border-radius:50%;border:1.5px solid currentColor;border-top-color:transparent;display:inline-block;flex:none;animation:rot .8s linear infinite;color:var(--muted)}
+@keyframes rot{to{rotate:360deg}}
+
+/* Tables */
+.tbl{border-collapse:collapse;width:100%}
+.tbl th{font-weight:400;color:var(--muted);text-align:left;height:var(--head-h);padding:0 var(--space-3);border-bottom:var(--hairline) solid var(--line);vertical-align:middle}
+.tbl td{height:var(--row-h);padding:var(--space-2) var(--space-3);border-bottom:var(--hairline) solid var(--line);vertical-align:middle}
+.tbl tbody tr:last-child td{border-bottom:0}
+.tbl .r{text-align:right;font-variant-numeric:tabular-nums}
+.tbl tr.sel td{background:var(--accent-soft)}
+.tbl.sum td:first-child{white-space:nowrap}
+.tbl.sum td:nth-child(2){width:38%}
+
+/* ------------------------------------------------------------------ */
+/* TODAY's overlay, copied from components/Dialog.css: a div over the page */
+.scrim{position:fixed;inset:0;background:var(--scrim);display:grid;place-items:center;z-index:20;animation:fade .2s}
+.old-dlg{width:var(--dialog-w);background:var(--panel);border:var(--hairline) solid var(--line);border-radius:var(--radius);padding:var(--space-5);display:flex;flex-direction:column;gap:var(--space-4);box-shadow:var(--float);animation:pop .3s var(--ease);outline:none}
+@keyframes fade{from{opacity:0}}
+@keyframes pop{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:none}}
+.dlg-actions{display:flex;justify-content:flex-end;align-items:center;gap:var(--space-3)}
+.old-list{position:fixed;z-index:30;margin:var(--space-1) 0;padding:var(--space-1);list-style:none;background:var(--panel);border:var(--hairline) solid var(--line);border-radius:var(--radius);box-shadow:var(--float);animation:pop var(--enter) var(--ease)}
+
+/* PROPOSED Dialog: the browser's own <dialog>, opened with showModal().
+   The page behind is made inert by the browser, focus stays inside and returns to the button that
+   opened it, Escape closes it, and it sits in the top layer (no z-index). */
+dialog.dlg{width:var(--dialog-w);max-width:calc(100vw - 2 * var(--space-6));max-height:calc(100dvh - 2 * var(--space-7));padding:var(--space-5);border:var(--hairline) solid var(--line);border-radius:var(--radius);background:var(--panel);color:var(--ink);box-shadow:var(--float);overflow:auto}
+dialog.dlg[open]{display:flex;flex-direction:column;gap:var(--space-4)}
+dialog.dlg:modal{overscroll-behavior:contain}
+dialog.dlg::backdrop{background:var(--scrim);overflow:hidden;overscroll-behavior:contain}
+/* Opens with a short fade and rise, closes a little faster. Firefox closes without the fade. */
+dialog.dlg,dialog.dlg::backdrop{transition:opacity var(--exit),translate var(--exit),display var(--exit),overlay var(--exit);transition-behavior:allow-discrete}
+dialog.dlg{opacity:0;translate:0 var(--rise)}
+dialog.dlg::backdrop{opacity:0}
+dialog.dlg[open],dialog.dlg[open]::backdrop{opacity:1;translate:0 0;transition-duration:var(--enter);transition-timing-function:var(--ease)}
+@starting-style{
+  dialog.dlg[open]{opacity:0;translate:0 var(--rise)}
+  dialog.dlg[open]::backdrop{opacity:0}
+}
+
+/* PROPOSED dropdown list: a popover inside the Select, so it is in the top layer above any dialog
+   and stays usable inside one. It sits under its box and flips up when there is no room. */
+.sel-list{margin:var(--space-1) 0;padding:var(--space-1);list-style:none;background:var(--panel);border:var(--hairline) solid var(--line);border-radius:var(--radius);box-shadow:var(--float);max-height:400px;overflow:auto;color:var(--ink)}
+.sel-list li,.old-list li{display:flex;align-items:center;gap:var(--space-2);min-height:var(--control-h);padding:0 var(--space-2) 0 var(--space-3);border-radius:var(--radius-sm);cursor:pointer;white-space:nowrap}
+.sel-list li > span,.old-list li > span{flex:1}
+.sel-list li::after,.old-list li::after{content:"";width:var(--icon);height:var(--icon);flex:none}
+.sel-list li[aria-selected="true"]::after,.old-list li[aria-selected="true"]::after{background:var(--ink);-webkit-mask:var(--check) center/contain no-repeat;mask:var(--check) center/contain no-repeat}
+.sel-list li.act,.old-list li.act{background:var(--tint)}
+.sel-list[popover]{inset:auto;position:fixed}
+@supports (position-area: block-end){
+  .sel-list[popover]{position-area:block-end span-inline-end;position-try-fallbacks:flip-block,flip-inline,flip-block flip-inline;min-width:anchor-size(width)}
+}
+.sel-list[popover]{opacity:0;translate:0 calc(-1 * var(--rise));transition:opacity var(--exit),translate var(--exit),display var(--exit),overlay var(--exit);transition-behavior:allow-discrete}
+.sel-list[popover]:popover-open{opacity:1;translate:0 0;transition-duration:var(--enter);transition-timing-function:var(--ease)}
+@starting-style{.sel-list[popover]:popover-open{opacity:0;translate:0 calc(-1 * var(--rise))}}
+
+/* PROPOSED tooltip for icon buttons: in the app's look, on hover after a pause, at once on keyboard
+   focus, Escape hides it, and the pointer can move onto it (WCAG 1.4.13). */
+.tip{margin:var(--space-1);padding:var(--space-1) var(--space-2);border:0;border-radius:var(--radius-sm);background:var(--ink);color:var(--on-ink);font-size:var(--text-sm);line-height:var(--leading-sm);inset:auto;position:fixed;white-space:nowrap;overflow:visible}
+@supports (position-area: block-start){
+  .tip{position-area:block-start;position-try-fallbacks:flip-block}
+}
+.tip{opacity:0;transition:opacity var(--exit),display var(--exit),overlay var(--exit);transition-behavior:allow-discrete}
+.tip:popover-open{opacity:1;transition-duration:var(--enter)}
+@starting-style{.tip:popover-open{opacity:0}}
+
+/* TODAY's toast (components/Toast.css) and the PROPOSED one, a popover in the top layer */
+.toast{position:fixed;left:calc(var(--sidebar-w) + (100% - var(--sidebar-w)) / 2);bottom:var(--space-7);translate:-50% var(--space-2);opacity:0;background:var(--ink);color:var(--on-ink);border-radius:var(--radius-sm);padding:var(--space-2) var(--space-4);box-shadow:var(--float);transition:opacity var(--enter),translate var(--enter);pointer-events:none;z-index:5}
+.toast.on{opacity:1;translate:-50% 0}
+.toast2{inset:auto;margin:0;position:fixed;left:calc(var(--sidebar-w) + (100vw - var(--sidebar-w)) / 2);bottom:var(--space-7);border:0;background:var(--ink);color:var(--on-ink);border-radius:var(--radius-sm);padding:var(--space-2) var(--space-4);box-shadow:var(--float);overflow:visible;
+  opacity:0;translate:-50% var(--space-2);transition:opacity var(--exit),translate var(--exit),display var(--exit),overlay var(--exit);transition-behavior:allow-discrete}
+.toast2:popover-open{opacity:1;translate:-50% 0;transition-duration:var(--enter);transition-timing-function:var(--ease)}
+@starting-style{.toast2:popover-open{opacity:0;translate:-50% var(--space-2)}}
+
+/* Tabs. TODAY: the underline is a box-shadow and jumps. PROPOSED: the underline is a border on one
+   line under the tab list, tied to the open tab with anchor positioning, so it slides. A border also
+   survives Windows high contrast, where a box-shadow disappears. */
+.tabs{height:var(--control-h);display:flex;align-items:stretch;gap:var(--space-5);box-shadow:inset 0 -1px 0 var(--line)}
+.tabs button{border:0;background:none;padding:0;cursor:pointer;color:var(--muted);display:flex;align-items:center;white-space:nowrap;transition:color var(--enter)}
+.tabs button:hover{color:var(--ink)}
+.tabs button:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:calc(-1 * var(--focus-ring))}
+.tabs.old button[aria-selected="true"]{color:var(--ink);box-shadow:inset 0 -2px 0 var(--accent)}
+.tabs.new{position:relative;box-shadow:none;border-bottom:var(--hairline) solid var(--line)}
+.tabs.new button{position:relative}
+.tabs.new button[aria-selected="true"]{color:var(--ink);anchor-name:var(--tab-anchor)}
+.tabs.new::after{content:"";position:absolute;position-anchor:var(--tab-anchor);left:anchor(left);right:anchor(right);top:calc(anchor(bottom) - var(--focus-ring) + var(--hairline));border-bottom:var(--focus-ring) solid var(--accent);transition:left .2s var(--ease),right .2s var(--ease)}
+@supports not (position-anchor: --a){
+  .tabs.new::after{content:none}
+  .tabs.new button[aria-selected="true"]::after{content:"";position:absolute;inset:auto 0 calc(-1 * var(--hairline));border-bottom:var(--focus-ring) solid var(--accent)}
+}
+.tab-body{min-height:88px;padding-top:var(--space-4)}
+.tab-body.vt{view-transition-name:tab-body}
+::view-transition-old(tab-body),::view-transition-new(tab-body){animation-duration:var(--enter)}
+
+/* Scroll cue for a list in the sidebar. TODAY: a script watches scrolling and draws a line.
+   PROPOSED: the list's own scroll position fades its edges, with no script where supported. */
+.notes-list{height:216px;overflow:auto;display:flex;flex-direction:column;gap:var(--space-1);border-radius:var(--radius-sm)}
+.notes-list button{flex:none;height:var(--control-h);border:0;background:none;text-align:left;padding:0 var(--space-3);border-radius:var(--radius-sm);color:var(--muted);cursor:pointer}
+.notes-list button:hover{color:var(--ink)}
+.notes-list.old.more{border-bottom:var(--hairline) solid var(--line)}
+@property --fade-start{syntax:"<length>";inherits:false;initial-value:0px}
+@property --fade-end{syntax:"<length>";inherits:false;initial-value:0px}
+.notes-list.new{--fade:var(--space-7);
+  mask:linear-gradient(#000,#000) no-clip subtract,
+       linear-gradient(to bottom,#000,transparent) 0 0/100% var(--fade-start) no-repeat no-clip,
+       linear-gradient(to bottom,transparent,#000) 0 100%/100% var(--fade-end) no-repeat no-clip;
+  scroll-padding-block:var(--fade)}
+@supports (animation-timeline: scroll()){
+  .notes-list.new{animation:reveal-start linear both,hide-end linear both;animation-timeline:scroll(self block);animation-range:0 var(--fade),calc(100% - var(--fade)) 100%}
+}
+.notes-list.new.more-start{--fade-start:var(--fade)}
+.notes-list.new.more-end{--fade-end:var(--fade)}
+@keyframes reveal-start{to{--fade-start:var(--fade)}}
+@keyframes hide-end{from{--fade-end:var(--fade)}}
+
+/* Toolbar separators */
+.toolbar .sep{width:var(--hairline);align-self:stretch;margin:var(--space-1) var(--space-1);background:var(--line)}
+.icon-btn[aria-disabled="true"]{color:var(--faint);cursor:default;background:none}
+
+/* A figure grid. TODAY: sticky header and label column, but the chosen figure can hide under them,
+   the header's line scrolls away, and a sideways trackpad swipe at the edge goes Back.
+   PROPOSED: scroll padding as large as the sticky parts, a header line that stays, sideways swipes
+   kept inside the grid, room kept for the scroll bar, and a thumb you can see (3:1). */
+.wb{height:252px;overflow:auto;border:var(--hairline) solid var(--line);border-radius:var(--radius-sm);outline:none}
+.wb:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:var(--focus-ring)}
+.grid{border-collapse:collapse;min-width:980px}
+.grid th,.grid td{height:var(--head-h);padding:0 var(--space-3);white-space:nowrap}
+.grid thead th{position:sticky;top:0;z-index:2;background:var(--panel);color:var(--muted);font-weight:400;text-align:right;border-bottom:var(--hairline) solid var(--line)}
+.grid th.lab{position:sticky;left:0;z-index:1;background:var(--panel);text-align:left;font-weight:400;width:240px;min-width:240px;max-width:240px;overflow:hidden;text-overflow:ellipsis}
+.grid thead th.lab{z-index:3}
+.grid td{text-align:right;font-variant-numeric:tabular-nums;border-bottom:var(--hairline) solid var(--line)}
+.grid td button{border:0;background:none;padding:0 var(--space-1);height:28px;border-radius:var(--radius-sm);font:inherit;font-variant-numeric:tabular-nums;cursor:pointer}
+.grid td button:focus-visible{outline:var(--focus-ring) solid var(--ink);outline-offset:0}
+.grid td button[aria-pressed="true"]{background:var(--accent-soft)}
+.wb.new{scroll-padding-top:var(--head-h);scroll-padding-left:240px;overscroll-behavior-x:contain;scrollbar-gutter:stable;scrollbar-color:var(--faint) transparent}
+.wb.new .grid{border-collapse:separate;border-spacing:0}
+@media (forced-colors: active){.grid td button[aria-pressed="true"]{outline:var(--focus-ring) solid Highlight}}
+
+/* ------------------------------------------------------------------ */
+/* Reduced motion. TODAY: every animation stops, so a spinner freezes and looks broken.
+   PROPOSED: movement goes, fades stay short, and a spinner turns slowly so work still shows.
+   The .rm class lets this page preview the setting; the app uses only the media query. */
+@media (prefers-reduced-motion: reduce){
+  :root{--rise:0px}
+  .tabs.new::after{transition:none}
+  .spin.new{animation-duration:3s}
+  .spin.old{animation:none}
+  ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none}
+}
+body.rm{--rise:0px}
+body.rm .tabs.new::after{transition:none}
+body.rm .spin.new{animation-duration:3s}
+body.rm .spin.old{animation:none}
+
+/* Windows high contrast. The browser drops backgrounds and box-shadows and uses system colours.
+   PROPOSED rules keep the focus ring, the open tab, the chosen row and a switch that is on visible.
+   .fc previews it on this page by dropping the same things inside the two example boxes. */
+@media (forced-colors: active){
+  .in:focus{outline:var(--focus-ring) solid Highlight;outline-offset:0}
+  .tbl tr.sel td:first-child{outline:var(--focus-ring) solid Highlight;outline-offset:calc(-1 * var(--focus-ring))}
+  .switch{border:var(--hairline) solid ButtonText}
+  .switch[aria-checked="true"]{forced-color-adjust:none;background:Highlight}
+  .switch::after{forced-color-adjust:none;background:ButtonText}
+  .switch[aria-checked="true"]::after{background:HighlightText}
+  .status{border:var(--hairline) solid CanvasText}
+  .spin{forced-color-adjust:none;color:CanvasText}
+}
+.fc .fcbox,.fc .fcbox *{background:#fff !important;color:#000 !important;box-shadow:none !important;border-color:#000 !important;-webkit-mask:none !important;mask:none !important}
+.fc .fcbox .tabs.new::after{border-color:#000 !important}
+.fc .fcbox.new .in.is-focus{outline:var(--focus-ring) solid #1A5FB4 !important}
+.fc .fcbox.new .tbl tr.sel td:first-child{outline:var(--focus-ring) solid #1A5FB4 !important;outline-offset:calc(-1 * var(--focus-ring))}
+.fc .fcbox.new .switch{border:var(--hairline) solid #000 !important}
+.fc .fcbox.new .switch[aria-checked="true"]{background:#1A5FB4 !important}
+.fc .fcbox.new .switch::after{background:#000 !important}
+.fc .fcbox.new .switch[aria-checked="true"]::after{background:#fff !important}
+.fc .fcbox.new .status{border:var(--hairline) solid #000 !important}
+.fc .fcbox .switch::after{background:#fff !important}
+
+.visually-hidden:where(:not(:focus-within,:active)){position:absolute !important;clip-path:inset(50%) !important;overflow:hidden !important;width:1px !important;height:1px !important;margin:-1px !important;padding:0 !important;border:0 !important;white-space:nowrap !important}
+</style>
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Sections">
+    <div class="brand">XBRL Agent</div>
+    <a href="#summary" aria-current="true">Summary</a>
+    <a href="#dialogs">Dialogs</a>
+    <a href="#dropdown">Dropdown list</a>
+    <a href="#tooltips">Icon button names</a>
+    <a href="#toast">Confirmations</a>
+    <a href="#tabs">Tabs</a>
+    <a href="#scroll">Lists and grids</a>
+    <a href="#speed">Speed</a>
+    <a href="#moving">Moving between screens</a>
+    <a href="#motion">Motion and contrast</a>
+    <a href="#rules">Design rules</a>
+  </nav>
+  <main class="main">
+    <div class="page-header">
+      <h1>Fluid experience proposal</h1>
+      <span class="switch-with-label">Reduce motion <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Preview reduced motion" id="rm-toggle"></button></span>
+      <span class="switch-with-label">High contrast <button type="button" class="switch" role="switch" aria-checked="false" aria-label="Preview high contrast" id="fc-toggle"></button></span>
+    </div>
+    <div class="body" id="body">
+
+      <section class="panel" id="summary" aria-labelledby="summary-h">
+        <h2 id="summary-h">Summary</h2>
+        <p>Google's Modern Web Guidance asks for the browser's own building blocks where they now exist: the native dialog, popovers in the top layer, anchor positioning, CSS that reads scroll position, and settings that follow the person's own motion and contrast choices. Our shared parts were built by hand before most of these were in every browser. The look stays exactly as approved. What changes is how the parts open, move, scroll and recover.</p>
+        <table class="tbl sum">
+          <thead><tr><th scope="col">Part</th><th scope="col">Change</th><th scope="col">What the person notices</th><th scope="col">Browsers</th><th scope="col" class="r">Size</th></tr></thead>
+          <tbody id="summary-rows"></tbody>
+        </table>
+      </section>
+
+      <section class="panel" id="dialogs" aria-labelledby="dialogs-h">
+        <h2 id="dialogs-h">Dialogs</h2>
+        <p>Today a dialog is a grey layer drawn over the page. The page behind can still be scrolled with the wheel, a screen reader can still wander into it, the dialog vanishes without a fade, and every dialog uses the same title id, so two open at once confuse each other. The proposal uses the browser's own dialog. Try both: press Tab, scroll the wheel over the grey, press Escape, click outside.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="row"><button type="button" class="btn outline" id="old-open">Delete run</button></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="row"><button type="button" class="btn outline" id="new-open">Delete run</button></div></div>
+        </div>
+        <ul class="notes">
+          <li><b>The page behind is closed off.</b> The browser makes it inert, so neither the keyboard, the mouse nor a screen reader reaches it, and the wheel no longer scrolls it.</li>
+          <li><b>No hand-made focus trap.</b> Focus starts on Cancel, the safe choice in a delete, and goes back to the button that opened the dialog.</li>
+          <li><b>A fade both ways.</b> It opens in 0.15 seconds and closes in 0.1 seconds. Chrome, Edge and Safari animate the close; Firefox closes at once.</li>
+          <li><b>Clicking outside closes it,</b> as today. Chrome, Edge and Firefox do this themselves; for Safari a few lines check where the press landed, so dragging to select text never closes it.</li>
+        </ul>
+      </section>
+
+      <section class="panel" id="dropdown" aria-labelledby="dropdown-h">
+        <h2 id="dropdown-h">Dropdown list</h2>
+        <p>Today the open list is drawn at the end of the page and placed by a script that works out the room above and below. Once dialogs use the browser's own dialog, a list drawn outside the dialog would sit behind it and could not be clicked. The proposal keeps the list inside the Select as a popover. The browser lifts it above everything, closes it on a click outside or Escape, and places it with anchor positioning, flipping it up when there is no room below. Older browsers keep today's placement script.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Proposed, at the top of a box</span><div class="row" id="sel-a"></div></div>
+          <div class="side" style="justify-content:flex-end;min-height:160px"><span class="lab">Proposed, near the bottom of the window: it opens upwards when it must</span><div class="row" id="sel-b"></div></div>
+        </div>
+        <ul class="notes">
+          <li><b>Escape closes only the list,</b> never the dialog around it, without our stopPropagation workaround.</li>
+          <li><b>No listeners on the whole page</b> for outside clicks, scrolling and resizing. The list follows its box as the page scrolls.</li>
+          <li><b>The keyboard stays the same:</b> arrows, Home, End, Enter, Space, Escape and typing a few letters.</li>
+          <li><b>Not chosen:</b> the browser's new styled select. Firefox does not have it yet and would fall back to the computer's own menu, which design.md rules out.</li>
+        </ul>
+      </section>
+
+      <section class="panel" id="tooltips" aria-labelledby="tooltips-h">
+        <h2 id="tooltips-h">Icon button names</h2>
+        <p>Today an icon button shows its name with the browser's title box. It takes about a second, never shows for keyboard users, cannot be dismissed and is drawn in the computer's style. The proposal shows the same name in a small dark label in the app's look: after a short pause on hover, at once on keyboard focus, gone on Escape, and the pointer can rest on it. Moving along a toolbar shows each name without waiting again.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="toolbar" id="tb-old"></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="toolbar" id="tb-new"></div></div>
+        </div>
+        <ul class="notes">
+          <li><b>The toolbar is one Tab stop.</b> Tab enters it, the arrow keys, Home and End move along it, and Tab leaves. Today the note toolbar has 13 Tab stops.</li>
+          <li><b>Focus is never dropped.</b> Today every button is switched off while a change saves, so the button you just pressed loses focus and the keyboard lands at the top of the page. The proposal marks buttons unavailable without switching them off (try Undo, which is unavailable here). Previous and Next on the page picture work the same way.</li>
+          <li><b>Only real toggles say "pressed".</b> Today Indent and No borders are announced as toggle buttons.</li>
+          <li><b>The spoken name does not change.</b> It stays on the button's aria-label, and the label is hidden from screen readers so the name is not read twice.</li>
+          <li><b>The same part serves a cut-off cell</b> in a sheet: it shows the full text only when the text is cut off, instead of a title on every cell.</li>
+        </ul>
+      </section>
+
+      <section class="panel" id="toast" aria-labelledby="toast-h">
+        <h2 id="toast-h">Confirmations</h2>
+        <p>Today "Run deleted" fades after 2.4 seconds even while the person is reading it. The proposal keeps the same dark label but pauses while the pointer or focus is on it, waits until a dialog has closed before it shows, and sits in the top layer so nothing covers it. A screen reader hears it once, politely, through one announcer for the whole app.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="row"><button type="button" class="btn outline" id="toast-old-btn">Clear drafts</button></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="row"><button type="button" class="btn outline" id="toast-new-btn">Clear drafts</button></div></div>
+        </div>
+      </section>
+
+      <section class="panel" id="tabs" aria-labelledby="tabs-h">
+        <h2 id="tabs-h">Tabs</h2>
+        <p>Today the orange underline jumps from tab to tab and is drawn as a shadow, which Windows high contrast removes. The proposal draws it as a border and slides it to the new tab in 0.2 seconds; the content cross-fades instead of snapping. Each tab bar gets its own ids, so the Settings tabs and the run side panel can never share one.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="tabs old" role="tablist" aria-label="Today's tabs" id="tabs-old"></div><div class="tab-body" id="tabs-old-body" role="tabpanel"></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="tabs new" role="tablist" aria-label="Proposed tabs" id="tabs-new" style="--tab-anchor:--tab-on-1"></div><div class="tab-body vt" id="tabs-new-body" role="tabpanel"></div></div>
+        </div>
+      </section>
+
+      <section class="panel" id="scroll" aria-labelledby="scroll-h">
+        <h2 id="scroll-h">Lists and grids</h2>
+        <p>The sidebar's list of notes can be longer than the window. Today a script watches every scroll and draws a line while more notes sit below. The proposal fades the top and bottom edges from the list's own scroll position, with no script in Chrome, Edge, Safari and the latest Firefox, and a small observer elsewhere. The fade only appears at an edge with more notes beyond it.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="notes-list old" id="list-old"></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="notes-list new" id="list-new"></div></div>
+        </div>
+        <p>The figure grid is where accountants spend their day. Click a figure in each grid below, then use the arrow keys to move up and left. Today the chosen figure slides under the sticky header or the pinned line names, and the header's line scrolls away. On a Mac, swiping sideways past the grid's edge goes Back and leaves the run.</p>
+        <div class="pair">
+          <div class="side"><span class="lab">Today</span><div class="wb old" role="region" aria-label="Today's grid" tabindex="0" id="grid-old"></div></div>
+          <div class="side"><span class="lab">Proposed</span><div class="wb new" role="region" aria-label="Proposed grid" tabindex="0" id="grid-new"></div></div>
+        </div>
+        <ul class="notes">
+          <li><b>The chosen figure stays in view.</b> The grid reserves room for its sticky header (one or two rows) and its pinned line names, so the browser scrolls a little further.</li>
+          <li><b>The header keeps its line.</b> Rows never slide under a header with no edge.</li>
+          <li><b>A sideways swipe stays in the grid.</b> It no longer goes Back. The same applies to the sheet and the A4 page.</li>
+          <li><b>Columns do not jump</b> on Windows when a scroll bar appears as the agent adds rows. Room for the bar is kept.</li>
+          <li><b>The scroll bar can be seen.</b> Today its thumb is about 1.5 to 1 against white. The proposal draws it in the existing faint grey (about 3 to 1), and darker still when the computer asks for more contrast.</li>
+        </ul>
+      </section>
+
+      <section class="panel" id="speed" aria-labelledby="speed-h">
+        <h2 id="speed-h">Speed on the run screen</h2>
+        <p>Nothing here changes the look. These are the causes of the small delays a reviewer feels while an agent is working: a click that lands a beat late, or an arrow key held down that stutters. The reviewers checked each one in the code.</p>
+        <table class="tbl sum">
+          <thead><tr><th scope="col">Today</th><th scope="col">Proposed</th><th scope="col">What the person notices</th></tr></thead>
+          <tbody>
+            <tr><td>Every poll, about once a second, redraws the whole run screen: grid, side panel and note page</td><td>Updates from the server wait behind clicks and key presses (React transitions); each grid row redraws only when its own figures change</td><td>Clicks and arrow keys answer at once while agents run</td></tr>
+            <tr><td>The Activity tab redraws every agent and every step once a second to move its clocks</td><td>Each clock is its own small part that ticks alone</td><td>Scrolling a long transcript stays smooth</td></tr>
+            <tr><td>Picking a figure redraws every cell of an Excel sheet and re-checks each one</td><td>Cell styles are worked out once per sheet; only the two changed rows redraw</td><td>Large trial balances respond like small ones</td></tr>
+            <tr><td>The note page re-reads all its cells before every paint</td><td>It does so only when the note or the selection changes</td><td>Typing and moving in a note keep pace</td></tr>
+            <tr><td>A long list of agent steps is fully drawn, though most sits off screen</td><td>Steps off screen are skipped until scrolled to (content-visibility)</td><td>The Activity tab opens faster on long runs</td></tr>
+            <tr><td>Page pictures start at no height and push the panel down when they load</td><td>Their space is reserved from the page's shape</td><td>Nothing jumps when a page picture arrives</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="panel" id="moving" aria-labelledby="moving-h">
+        <h2 id="moving-h">Moving between screens</h2>
+        <ul class="notes">
+          <li><b>No blank flash.</b> Today, choosing another statement empties the grid until the new one arrives. The proposal keeps the current statement on screen and swaps it in one step. Figures themselves never animate.</li>
+          <li><b>A short fade between screens.</b> The runs list, a run and Settings cross-fade in 0.15 seconds, as the tabs above do, and focus moves to the new page title. Browsers without view transitions simply swap.</li>
+          <li><b>Back and reload keep your place.</b> The open statement, note or report goes into the address, so Back returns to the previous one and a reload reopens the same view.</li>
+          <li><b>The browser tab names the screen,</b> for example "Note 14 · Run 214 · XBRL Agent". Today every tab reads "XBRL Agent".</li>
+          <li><b>A side panel tab opens at its top,</b> not at the scroll position of the tab before.</li>
+          <li><b>Folds can be searched.</b> A check's explanation inside a closed fold is found by Ctrl+F and opens itself (Chrome, Edge, Firefox).</li>
+          <li><b>"Copied" is heard,</b> not only shown, and reading progress uses the browser's own progress bar.</li>
+        </ul>
+      </section>
+
+      <section class="panel" id="motion" aria-labelledby="motion-h">
+        <h2 id="motion-h">Motion and contrast</h2>
+        <p>Use the two switches at the top of the page. Reduce motion: today every animation stops, so the spinner in "In progress" freezes and the run looks stuck; the proposal removes movement but keeps a slow spin. High contrast: today the focus ring on a field, the open tab's underline, the chosen row and the state of a switch all disappear, because they are drawn with shadows and fills. The proposal adds a high contrast rule for each.</p>
+        <div class="pair">
+          <div class="side fcbox old"><span class="lab">Today</span>
+            <div class="row"><span class="status"><i class="spin old" aria-hidden="true"></i>In progress</span><span class="status">Complete</span></div>
+            <input class="in is-focus" value="Field with focus" aria-label="Example field">
+            <div class="tabs old" role="tablist" aria-label="Example"><button type="button" role="tab" aria-selected="true" tabindex="0">Activity</button><button type="button" role="tab" aria-selected="false" tabindex="-1">Notes</button></div>
+            <table class="tbl"><tbody><tr><td>Revenue</td><td class="r">12,480</td></tr><tr class="sel"><td>Cost of sales</td><td class="r">(7,215)</td></tr></tbody></table>
+            <span class="switch-with-label">Use last year <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Use last year"></button></span>
+          </div>
+          <div class="side fcbox new"><span class="lab">Proposed</span>
+            <div class="row"><span class="status"><i class="spin new" aria-hidden="true"></i>In progress</span><span class="status">Complete</span></div>
+            <input class="in is-focus" value="Field with focus" aria-label="Example field">
+            <div class="tabs new" role="tablist" aria-label="Example" style="--tab-anchor:--tab-on-2"><button type="button" role="tab" aria-selected="true" tabindex="0">Activity</button><button type="button" role="tab" aria-selected="false" tabindex="-1">Notes</button></div>
+            <table class="tbl"><tbody><tr><td>Revenue</td><td class="r">12,480</td></tr><tr class="sel"><td>Cost of sales</td><td class="r">(7,215)</td></tr></tbody></table>
+            <span class="switch-with-label">Use last year <button type="button" class="switch" role="switch" aria-checked="true" aria-label="Use last year"></button></span>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel" id="rules" aria-labelledby="rules-h">
+        <h2 id="rules-h">Design rules</h2>
+        <p>If approved, these lines go into docs/design.md and AGENTS.md in the same step as the code.</p>
+        <ul class="notes" id="rules-list"></ul>
+      </section>
+
+    </div>
+  </main>
+</div>
+
+<!-- Today's toast and the proposed one. One announcer for the app, present from the start. -->
+<div class="toast" id="toast-old" role="status"></div>
+<div class="toast2" id="toast-new" popover="manual" aria-hidden="true"></div>
+<div class="visually-hidden" id="announcer" aria-live="polite"></div>
+<div class="tip" id="tip" popover="manual" aria-hidden="true"></div>
+
+<!-- PROPOSED dialog -->
+<dialog class="dlg" id="new-dlg" closedby="any" aria-labelledby="new-dlg-title">
+  <h2 id="new-dlg-title">Delete this run?</h2>
+  <p>The run, its figures and its notes are removed. This cannot be undone.</p>
+  <label class="field"><span id="reason-lab">Reason</span><span id="sel-dlg"></span></label>
+  <form method="dialog" class="dlg-actions">
+    <button class="btn outline" value="" autofocus>Cancel</button>
+    <button class="btn primary" value="delete">Delete run</button>
+  </form>
+</dialog>
+
+<script>
+const $ = (s, el = document) => el.querySelector(s);
+const prefersReduced = () => document.body.classList.contains('rm') || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const anchorsSupported = CSS.supports('position-area', 'block-end');
+
+/* ---------------- Summary rows ---------------- */
+const SUMMARY = [
+  ['Dialog', 'The browser’s own dialog, opened with showModal()', 'The page behind cannot be scrolled or reached; a fade both ways; focus goes back where it was', 'All', 'Medium'],
+  ['Select', 'The open list becomes a popover inside the Select, placed with anchor positioning', 'Lists work inside dialogs, follow their box as the page scrolls, open upwards near the bottom', 'All; older browsers keep today’s placement script', 'Medium'],
+  ['IconButton', 'A tooltip in the app’s look replaces the browser’s title box', 'Names show sooner, for keyboard users too, and can be dismissed', 'All', 'Small'],
+  ['Toast', 'A top-layer popover that pauses on hover and waits for dialogs to close', 'Confirmations are never covered or cut short', 'All', 'Small'],
+  ['Tabs', 'Underline drawn as a border and slid with anchor positioning; panel cross-fades', 'Calmer movement between views; visible in high contrast', 'Slide in Chrome, Edge, Safari; Firefox shows it without the slide', 'Small'],
+  ['Sidebar list', 'Edge fades from the list’s own scroll position', 'A clear cue that more notes are below or above, with no scroll script', 'All', 'Small'],
+  ['Motion', 'Reduced motion removes movement but keeps a slow spinner', 'Work in progress never looks frozen', 'All', 'Small'],
+  ['Contrast', 'A high contrast rule for focus, the open tab, the chosen row, switches and statuses', 'Nothing important vanishes in Windows high contrast', 'All', 'Small'],
+  ['Toolbar', 'One Tab stop with arrow keys; buttons marked unavailable instead of switched off', 'Keyboard focus is never lost while a change saves', 'All', 'Small'],
+  ['Figure grid', 'Scroll padding for sticky parts, a header line that stays, sideways swipes contained, a visible scroll bar', 'The chosen figure is never hidden; a swipe never leaves the run', 'All', 'Small'],
+  ['Run screen speed', 'Server updates yield to input; rows, clocks and sheet cells redraw only when they change', 'No lag on clicks and arrow keys while agents work', 'All', 'Medium'],
+  ['Navigation', 'Keep the old view until the new one arrives; fade between screens; view in the address', 'No blank flashes; Back and reload keep your place', 'All; the fade needs view transitions', 'Medium'],
+  ['Page title','The browser tab names the screen and run, e.g. "Run 214 · XBRL Agent"', 'Several open tabs can be told apart; screen readers announce the screen', 'All', 'Small'],
+];
+$('#summary-rows').innerHTML = SUMMARY.map(r => `<tr>${r.map((c, i) => `<td${i === 4 ? ' class="r"' : i ? '' : ''}>${c}</td>`).join('')}</tr>`).join('');
+
+/* ---------------- Preview switches ---------------- */
+function bindSwitch(el, on) { el.addEventListener('click', () => { const v = el.getAttribute('aria-checked') !== 'true'; el.setAttribute('aria-checked', v); on(v); }); }
+bindSwitch($('#rm-toggle'), v => document.body.classList.toggle('rm', v));
+bindSwitch($('#fc-toggle'), v => document.body.classList.toggle('fc', v));
+document.querySelectorAll('.fcbox .switch').forEach(s => bindSwitch(s, () => {}));
+
+/* ---------------- Sidebar: the section in view is current ---------------- */
+const links = [...document.querySelectorAll('.nav a')];
+const spy = new IntersectionObserver(entries => {
+  for (const e of entries) if (e.isIntersecting) links.forEach(a => a.setAttribute('aria-current', String(a.hash === '#' + e.target.id)));
+}, { root: $('#body'), rootMargin: '0px 0px -70% 0px' });
+document.querySelectorAll('.body > section').forEach(s => spy.observe(s));
+
+/* ---------------- Proposed Select ---------------- */
+const REASONS = ['Uploaded the wrong file', 'Wrong reporting period', 'Duplicate of another run', 'Test run', 'Other'];
+let selCount = 0;
+function makeSelect(host, options, label, value) {
+  const n = ++selCount, listId = `sel-list-${n}`;
+  host.innerHTML = `<button type="button" class="in sel" role="combobox" aria-haspopup="listbox" aria-expanded="false" aria-controls="${listId}" ${label}
+      style="anchor-name:--sel-${n}" popovertarget="${listId}">${options[value]}</button>
+    <ul class="sel-list" id="${listId}" role="listbox" popover="auto" style="position-anchor:--sel-${n}">
+      ${options.map((o, i) => `<li role="option" id="${listId}-${i}" aria-selected="${i === value}"><span>${o}</span></li>`).join('')}
+    </ul>`;
+  const btn = host.querySelector('button'), list = host.querySelector('ul'), items = [...list.children];
+  let active = value, typed = { t: '', at: 0 };
+  const setActive = i => { items.forEach((li, k) => li.classList.toggle('act', k === i)); active = i; btn.setAttribute('aria-activedescendant', items[i].id); items[i].scrollIntoView({ block: 'nearest' }); };
+  const choose = i => { value = i; btn.textContent = options[i]; items.forEach((li, k) => li.setAttribute('aria-selected', k === i)); list.hidePopover(); };
+  list.addEventListener('toggle', e => {
+    const open = e.newState === 'open';
+    btn.setAttribute('aria-expanded', open);
+    if (open) {
+      setActive(value);
+      if (!anchorsSupported) place(btn, list);  /* older browsers: today's placement */
+    } else btn.removeAttribute('aria-activedescendant');
+  });
+  list.addEventListener('mousedown', e => e.preventDefault());   /* keep focus on the box */
+  items.forEach((li, i) => { li.addEventListener('mousemove', () => active !== i && setActive(i)); li.addEventListener('click', () => choose(i)); });
+  btn.addEventListener('keydown', e => {
+    const open = list.matches(':popover-open');
+    if (!open) { if (['ArrowDown', 'ArrowUp'].includes(e.key)) { e.preventDefault(); list.showPopover(); } return; }
+    if (e.key === 'ArrowDown') setActive(Math.min(items.length - 1, active + 1));
+    else if (e.key === 'ArrowUp') setActive(Math.max(0, active - 1));
+    else if (e.key === 'Home') setActive(0);
+    else if (e.key === 'End') setActive(items.length - 1);
+    else if (e.key === 'Enter' || e.key === ' ') choose(active);
+    else if (e.key === 'Tab') { list.hidePopover(); return; }
+    else if (e.key.length === 1) {
+      const now = Date.now(); typed = { t: (now - typed.at < 600 ? typed.t : '') + e.key.toLowerCase(), at: now };
+      const hit = options.findIndex(o => o.toLowerCase().startsWith(typed.t)); if (hit >= 0) setActive(hit);
+    } else return;
+    e.preventDefault();
+  });
+}
+/* The fallback where anchor positioning is missing: below the box, or above it when there is no room. */
+function place(anchor, el) {
+  const box = anchor.getBoundingClientRect(), h = el.offsetHeight + 8;
+  const up = innerHeight - box.bottom < h && box.top > innerHeight - box.bottom;
+  Object.assign(el.style, { left: box.left + 'px', minWidth: box.width + 'px', top: up ? 'auto' : box.bottom + 'px', bottom: up ? (innerHeight - box.top) + 'px' : 'auto' });
+}
+makeSelect($('#sel-a'), ['All statuses', 'In progress', 'Review required', 'Complete', 'Failed'], 'aria-label="Status"', 0);
+makeSelect($('#sel-b'), ['2026', '2025', '2024', '2023', '2022', '2021'], 'aria-label="Year"', 0);
+makeSelect($('#sel-dlg'), REASONS, 'aria-labelledby="reason-lab"', 0);
+
+/* ---------------- Today's dialog: a div, a hand-made focus trap, an Escape handler ---------------- */
+$('#old-open').addEventListener('click', e => {
+  const opener = e.currentTarget;
+  const scrim = document.createElement('div');
+  scrim.className = 'scrim';
+  scrim.innerHTML = `<div class="old-dlg" role="dialog" aria-modal="true" aria-labelledby="dialog-title" tabindex="-1">
+    <h2 id="dialog-title">Delete this run?</h2><p>The run, its figures and its notes are removed. This cannot be undone.</p>
+    <div class="dlg-actions"><button class="btn outline">Cancel</button><button class="btn primary">Delete run</button></div></div>`;
+  document.body.append(scrim);
+  const box = scrim.firstElementChild, btns = [...box.querySelectorAll('button')];
+  btns[0].focus();
+  const close = (msg) => { scrim.remove(); opener.focus(); if (msg) showToastOld(msg); };
+  scrim.addEventListener('mousedown', ev => ev.target === scrim && close());
+  btns[0].onclick = () => close();
+  btns[1].onclick = () => close('Run deleted');
+  box.addEventListener('keydown', ev => {
+    if (ev.key === 'Escape') close();
+    if (ev.key === 'Tab') { ev.preventDefault(); (document.activeElement === btns[0] ? btns[1] : btns[0]).focus(); }
+  });
+});
+
+/* ---------------- Proposed dialog ---------------- */
+const dlg = $('#new-dlg');
+$('#new-open').addEventListener('click', () => dlg.showModal());
+dlg.addEventListener('close', () => {
+  if (dlg.returnValue === 'delete') toast('Run deleted');
+  dlg.returnValue = '';
+});
+/* Click outside for Safari, which has no closedby yet: the press and the release must both land outside. */
+if (!('closedBy' in HTMLDialogElement.prototype)) {
+  const outside = (e, d) => { const r = d.getBoundingClientRect(); return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom; };
+  let pressedOutside = false;
+  dlg.addEventListener('pointerdown', e => { pressedOutside = outside(e, dlg); });
+  dlg.addEventListener('pointerup', e => { if (pressedOutside && outside(e, dlg)) dlg.close(); });
+}
+
+/* ---------------- Toasts ---------------- */
+let oldTimer;
+function showToastOld(text) {
+  const t = $('#toast-old'); t.textContent = text; t.classList.add('on');
+  clearTimeout(oldTimer); oldTimer = setTimeout(() => t.classList.remove('on'), 2400);
+}
+$('#toast-old-btn').addEventListener('click', () => showToastOld('3 drafts cleared'));
+
+const toastEl = $('#toast-new');
+let toastTimer, pending = null;
+function toast(text) {
+  if (document.querySelector('dialog:modal')) { pending = text; return; }  /* wait for the dialog to close */
+  toastEl.textContent = text;
+  if (!toastEl.matches(':popover-open')) toastEl.showPopover();
+  announce(text);
+  restartToast();
+}
+function restartToast() { clearTimeout(toastTimer); toastTimer = setTimeout(() => toastEl.hidePopover(), 4000); }
+toastEl.addEventListener('pointerenter', () => clearTimeout(toastTimer));
+toastEl.addEventListener('pointerleave', restartToast);
+document.addEventListener('close', () => { if (pending && !document.querySelector('dialog:modal')) { const t = pending; pending = null; setTimeout(() => toast(t), 120); } }, true);
+$('#toast-new-btn').addEventListener('click', () => toast('3 drafts cleared'));
+/* One polite announcer for the app. ariaNotify where the browser has it. */
+function announce(text) {
+  if ('ariaNotify' in document) { document.ariaNotify(text); return; }
+  const a = $('#announcer'); a.textContent = ''; setTimeout(() => { a.textContent = text; }, 100);
+}
+
+/* ---------------- Icon buttons and the tooltip ---------------- */
+const ICONS = {
+  'Align left': 'M2 4h12M2 8h8M2 12h10', 'Align centre': 'M2 4h12M4 8h8M3 12h10', 'Align right': 'M2 4h12M6 8h8M4 12h10',
+  'Indent': 'M2 3h12M7 8h7M2 13h12M2 6l3 2-3 2', 'Outdent': 'M2 3h12M7 8h7M2 13h12M5 6L2 8l3 2', 'Undo': 'M5.5 3 2.5 6l3 3M2.5 6h7a3.5 3.5 0 0 1 0 7H6',
+};
+const iconBtns = (useTitle) => Object.entries(ICONS).map(([name, d]) =>
+  `<button type="button" class="icon-btn" aria-label="${name}" ${useTitle ? `title="${name}"` : ''}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="${d}"/></svg></button>`).join('');
+$('#tb-old').innerHTML = iconBtns(true);
+/* Proposed: groups with separators, one Tab stop, Undo marked unavailable rather than switched off. */
+const tbNew = $('#tb-new');
+tbNew.setAttribute('role', 'toolbar'); tbNew.setAttribute('aria-label', 'Format');
+tbNew.innerHTML = iconBtns(false).replace(/(<button[^>]*aria-label="Indent")/, '<span class="sep" role="separator" aria-orientation="vertical"></span>$1')
+  .replace(/(<button[^>]*aria-label="Undo")/, '<span class="sep" role="separator" aria-orientation="vertical"></span>$1')
+  .replace('aria-label="Undo"', 'aria-label="Undo" aria-disabled="true"');
+const tbButtons = [...tbNew.querySelectorAll('.icon-btn')];
+tbButtons.forEach((b, i) => b.tabIndex = i ? -1 : 0);
+tbNew.addEventListener('keydown', e => {
+  const i = tbButtons.indexOf(document.activeElement); if (i < 0) return;
+  const k = { ArrowRight: (i + 1) % tbButtons.length, ArrowLeft: (i - 1 + tbButtons.length) % tbButtons.length, Home: 0, End: tbButtons.length - 1 }[e.key];
+  if (k === undefined) return; e.preventDefault();
+  tbButtons.forEach((b, j) => b.tabIndex = j === k ? 0 : -1); tbButtons[k].focus();
+});
+tbNew.addEventListener('click', e => { const b = e.target.closest('.icon-btn'); if (!b) return; tbButtons.forEach(x => x.tabIndex = x === b ? 0 : -1); });
+
+const tip = $('#tip');
+let tipTimer, hideTimer, lastShown = 0, tipFor = null, n = 0;
+function showTip(btn) {
+  clearTimeout(hideTimer); clearTimeout(tipTimer);
+  if (!btn.style.anchorName) btn.style.anchorName = `--tip-${++n}`;
+  tip.style.positionAnchor = btn.style.anchorName;
+  tip.textContent = btn.getAttribute('aria-label');
+  tipFor = btn;
+  if (!tip.matches(':popover-open')) tip.showPopover();
+  if (!anchorsSupported) { const r = btn.getBoundingClientRect(); Object.assign(tip.style, { left: r.left + r.width / 2 - tip.offsetWidth / 2 + 'px', top: r.top - tip.offsetHeight - 8 + 'px' }); }
+}
+function hideTip(now) {
+  clearTimeout(tipTimer); clearTimeout(hideTimer);
+  const go = () => { if (tip.matches(':popover-open')) { tip.hidePopover(); lastShown = Date.now(); } tipFor = null; };
+  now ? go() : (hideTimer = setTimeout(go, 100));
+}
+$('#tb-new').addEventListener('pointerover', e => {
+  const btn = e.target.closest('.icon-btn'); if (!btn || btn === tipFor) return;
+  const quick = tip.matches(':popover-open') || Date.now() - lastShown < 600;   /* moving along a toolbar */
+  clearTimeout(tipTimer); tipTimer = setTimeout(() => showTip(btn), quick ? 0 : 400);
+});
+$('#tb-new').addEventListener('pointerout', e => { if (!e.relatedTarget || !e.relatedTarget.closest?.('#tb-new .icon-btn, #tip')) hideTip(); });
+tip.addEventListener('pointerenter', () => clearTimeout(hideTimer));          /* the pointer can rest on it */
+tip.addEventListener('pointerleave', () => hideTip());
+$('#tb-new').addEventListener('focusin', e => { const b = e.target.closest('.icon-btn'); if (b && b.matches(':focus-visible')) showTip(b); });
+$('#tb-new').addEventListener('focusout', () => hideTip(true));
+$('#tb-new').addEventListener('click', () => hideTip(true));
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && tipFor) hideTip(true); });
+
+/* ---------------- Tabs ---------------- */
+const TABS = [['activity', 'Activity'], ['notes', 'Notes'], ['history', 'History'], ['questions', 'Questions']];
+const BODIES = {
+  activity: 'Statement of financial position: 42 lines filled, 2 need review.',
+  notes: '28 notes placed. Note 14 is waiting for the related-party schedule.',
+  history: '17 changes since the run started. The latest is a corrected comparative for trade receivables.',
+  questions: 'One question is waiting for an answer: which page holds the lease maturity table?',
+};
+function makeTabs(list, body, smooth) {
+  let current = 'activity';
+  list.innerHTML = TABS.map(([v, l]) => `<button type="button" role="tab" id="${list.id}-${v}" aria-selected="${v === current}" tabindex="${v === current ? 0 : -1}">${l}</button>`).join('');
+  const tabs = [...list.children];
+  const render = () => { body.textContent = BODIES[current]; body.setAttribute('aria-labelledby', `${list.id}-${current}`); };
+  const select = (v, focus) => {
+    current = v;
+    tabs.forEach(t => { const on = t.id.endsWith('-' + v); t.setAttribute('aria-selected', on); t.tabIndex = on ? 0 : -1; if (on && focus) t.focus(); });
+    if (smooth && document.startViewTransition && !prefersReduced()) document.startViewTransition(render); else render();
+  };
+  tabs.forEach((t, i) => {
+    t.addEventListener('click', () => select(TABS[i][0]));
+    t.addEventListener('keydown', e => {
+      const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+      let k = step ? (i + step + tabs.length) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1;
+      if (k < 0) return; e.preventDefault(); select(TABS[k][0], true);
+    });
+  });
+  render();
+}
+makeTabs($('#tabs-old'), $('#tabs-old-body'), false);
+makeTabs($('#tabs-new'), $('#tabs-new-body'), true);
+
+/* ---------------- Sidebar list scroll cue ---------------- */
+const NOTES = ['1 Corporate information', '2 Basis of preparation', '3 Significant accounting policies', '4 Critical judgements', '5 Revenue', '6 Cost of sales', '7 Finance costs', '8 Income tax', '9 Earnings per share', '10 Property, plant and equipment', '11 Right-of-use assets', '12 Intangible assets', '13 Inventories', '14 Trade receivables', '15 Cash and bank balances', '16 Share capital'];
+const noteButtons = NOTES.map(t => `<button type="button">${t}</button>`).join('');
+const oldList = $('#list-old'), newList = $('#list-new');
+oldList.innerHTML = noteButtons; newList.innerHTML = noteButtons;
+/* Today: a scroll listener on every scroll. */
+const moreOld = () => oldList.classList.toggle('more', oldList.scrollTop + oldList.clientHeight < oldList.scrollHeight - 1);
+oldList.addEventListener('scroll', moreOld, { passive: true }); moreOld();
+/* Proposed: CSS does it; an observer only where scroll-driven animations are missing. */
+if (!CSS.supports('animation-timeline', 'scroll()')) {
+  const [first, last] = [newList.firstElementChild, newList.lastElementChild];
+  new IntersectionObserver(es => es.forEach(({ target, intersectionRatio }) =>
+    newList.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1)), { root: newList, threshold: 1, rootMargin: '1px' }).observe(first);
+  new IntersectionObserver(es => es.forEach(({ target, intersectionRatio }) =>
+    newList.classList.toggle(target === first ? 'more-start' : 'more-end', intersectionRatio < 1)), { root: newList, threshold: 1, rootMargin: '1px' }).observe(last);
+}
+
+/* ---------------- Figure grids ---------------- */
+const LINES = ['Revenue', 'Cost of sales', 'Gross profit', 'Other income', 'Distribution costs', 'Administrative expenses', 'Other expenses', 'Finance income', 'Finance costs', 'Share of profit of associates', 'Profit before tax', 'Income tax expense', 'Profit for the year', 'Owners of the company', 'Non-controlling interests', 'Basic earnings per share', 'Diluted earnings per share', 'Dividends declared'];
+const COLS = ['Group 2026', 'Group 2025', 'Company 2026', 'Company 2025', 'Restated 2025', 'Restated 2024'];
+const fig = (r, c) => { const v = ((r * 7919 + c * 104729) % 90000) + 1200; return (r % 4 === 1 ? '(' + v.toLocaleString('en-GB') + ')' : v.toLocaleString('en-GB')); };
+function makeGrid(host) {
+  host.innerHTML = `<table class="grid"><thead><tr><th class="lab" scope="col">Line</th>${COLS.map(c => `<th scope="col">${c}</th>`).join('')}</tr></thead><tbody>${
+    LINES.map((l, r) => `<tr><th class="lab" scope="row">${l}</th>${COLS.map((_, c) => `<td><button type="button" tabindex="-1" data-r="${r}" data-c="${c}" aria-pressed="false">${fig(r, c)}</button></td>`).join('')}</tr>`).join('')}</tbody></table>`;
+  let on = null;
+  const pick = b => { on?.setAttribute('aria-pressed', 'false'); on && (on.tabIndex = -1); on = b; b.setAttribute('aria-pressed', 'true'); b.tabIndex = 0; b.focus({ preventScroll: true }); b.scrollIntoView({ block: 'nearest', inline: 'nearest' }); };
+  host.addEventListener('click', e => { const b = e.target.closest('td button'); if (b) pick(b); });
+  host.addEventListener('keydown', e => {
+    if (!on || !host.contains(document.activeElement) || document.activeElement === host) return;
+    const d = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] }[e.key]; if (!d) return;
+    const b = host.querySelector(`button[data-r="${+on.dataset.r + d[0]}"][data-c="${+on.dataset.c + d[1]}"]`);
+    if (b) { e.preventDefault(); pick(b); }
+  });
+  host.scrollTop = 200; host.scrollLeft = 300;
+}
+makeGrid($('#grid-old')); makeGrid($('#grid-new'));
+
+/* ---------------- Rules ---------------- */
+const RULES = [
+  ['Overlays use the browser’s top layer.', 'A dialog is a <dialog> opened with showModal(). A list, tooltip or toast is a popover. No z-index values and no portals to the end of the page.'],
+  ['Motion has three values.', '--enter 0.15s with the existing ease, --exit 0.1s, --rise 4px. Only opacity and a small rise move. Nothing animates width, height, top or left.'],
+  ['Reduced motion removes movement, not feedback.', 'Fades stay, rises go, and a spinner turns slowly.'],
+  ['Every state survives high contrast.', 'Focus, the open tab, the chosen row and an on switch each have a forced-colors rule. Underlines are borders, not shadows.'],
+  ['Icon buttons show their name in the app’s tooltip,', 'never the browser’s title box.'],
+  ['Ids come from the part, not the page.', 'Dialog titles and tabs use React’s useId, so two parts on one screen never share an id.'],
+  ['A toolbar is one Tab stop.', 'Arrow keys move inside it. A button that cannot act now is marked unavailable (aria-disabled), never switched off, so focus stays put.'],
+  ['A scroll area with sticky parts reserves room for them.', 'scroll-padding as large as the sticky header and pinned column; overscroll-behavior contains sideways swipes; scrollbar-gutter keeps room for the bar.'],
+  ['The scroll thumb uses --faint.', 'About 3 to 1 against white, as WCAG asks of controls. --scroll is retired.'],
+  ['Server updates never block input.', 'Polled data is applied as a low-priority update; large lists redraw by row.'],
+  ['Open for the owner, not proposed here:', 'text sizes in rem so the browser’s font size setting works, and darker faint text (about 4.5 to 1). Both change approved values, so they need a separate decision.'],
+  ['Browser support (for AGENTS.md).', 'Chrome and Edge only, version 151 or later (owner, 1 December 2026). Use their newest features directly, with no fallbacks for other browsers and no polyfill packages. The fallbacks on this page are no longer needed; prototypes/review-workspace-prototype.html shows the run screen built this way.'],
+];
+$('#rules-list').innerHTML = RULES.map(([b, t]) => `<li><b>${b}</b> ${t}</li>`).join('');
+</script>
+</body>
+</html>
