@@ -70,6 +70,22 @@ describe("Run screen", () => {
     expect(screen.getByText("Note 11 includes 42,000 due from a director.")).toBeInTheDocument();
   });
 
+  it("walks For review from the figure itself, and Right moves on to the next item", async () => {
+    const fetch = mockFetch(routes({}, { "POST /api/runs/1/figures/18/confirm": { body: { figure: {} } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Other receivables, this year"));
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next for review" })).toHaveAttribute("aria-disabled", "true");
+    // Right confirms the figure and opens the next item; at the end of the list, the one before.
+    fireEvent.click(screen.getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/18/confirm")).toHaveLength(1));
+    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Next for review" }));
+    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("aria-pressed", "true");
+  });
+
   it("opens a failed check on its line in the template, with the check's explanation", async () => {
     const fetch = mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);
@@ -305,6 +321,13 @@ describe("Run screen", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Send 2 comments" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/rounds")).toHaveLength(1));
     expect(typeof posts(fetch, "/api/runs/1/rounds")[0].client_id).toBe("string");
+  });
+
+  it("opens a figure's source when it is clicked while a round works", async () => {
+    mockFetch(routes({ status: "correcting", rounds: [round({ status: "working" })], comments: [comment({ status: "sent" })] }));
+    render(<RunPage runId={1} user={admin} />);
+    await waitFor(() => expect(tab("Activity")).toHaveAttribute("aria-selected", "true"));
+    await openCell("Cash and bank balances, This year");
   });
 
   it("offers Stop while a round works", async () => {

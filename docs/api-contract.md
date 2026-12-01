@@ -324,7 +324,7 @@ for the owner to confirm; the ninth is the owner's decision). Each is the
 whole `detail`:
 
 1. A value in a heading: "`<field>` is a heading and cannot hold a value, so save the figure on a line under it."
-2. A typed value on a calculated total: "`<field>` is added up from the lines under it, so save those lines, or save this total as printed or as a total with no breakdown."
+2. A typed value on a calculated total: "`<field>` is added up from the lines under it, so save those lines, or save this total as printed or as a total with no breakdown." An agent saves only on lines, never on a total, which mTool works out with its formula (owner, 1 December 2026): a typed value or a total with no breakdown from an agent is refused with "`<field>` is worked out by the template's formula, so save its amount on the lines under it; you may also record the amount the report prints as printed, so the checks compare the two." A person may still keep a total with no breakdown, and an import keeps one a person typed over the formula.
 3. A total with no breakdown whose saved lines add to another amount: "The lines under `<field>` already add up to `<amount>`, so correct or clear them before saving this total with no breakdown."
 4. A zero that no printed amount backs (agents only): "Give the printed amount of the line that shows this zero, such as 0 or a dash, because a zero needs a printed source like any other figure." A zero whose printed lines add to zero is accepted.
 5. A value that is not the sum of its printed lines (agents only). A line given with no amount: "Give the printed amount of each line given for this figure, so the value can be checked against them." Lines that add to another number: "The printed lines given add up to `<amount>` but the value given is `<amount>`, so check the sign of each line and whether a line is missing, because a value must be the sum of its printed lines and not a number found by subtraction."
@@ -957,9 +957,20 @@ or `"auditors_report"`.
   "standard": "MFRS", "level": "Company", "unit": "RM",
   "statements": [{"statement": "SOFP", "layout": "CuNonCu", "included": true, "pages": [13]}],
   "notes_included": true,
+  "policies": "whole",
   "notes": [{"number": "4", "title": "Revenue", "first_page": 23, "last_page": 23}]
 }
 ```
+
+- `policies` says how the notes agent places the accounting policies note
+  (owner, 1 December 2026): `"whole"` in the field for the policies as a
+  whole (the default when it is left out), `"by_topic"` split into the
+  topic fields, or `"as_last_year"` as the run's starting workbook placed
+  it. `"as_last_year"` needs a starting workbook. Refusals: "Choose how the
+  accounting policies note is placed: whole, by topic or as last year.";
+  "No starting workbook is attached, so the accounting policies note cannot
+  follow last year: attach last year's workbook, or place the note whole or
+  by topic."
 
 - `statements` holds all five statements once each. `layout` is one of
   the statement's layouts for the chosen standard (`SuggestedSetup`), and
@@ -1595,37 +1606,26 @@ already answered in this run.
 
 ### Setup question cards
 
-`SuggestedSetup` (`GET /api/runs/{run_id}/setup`) gains `questions`, one
-card for each unsure suggestion of the standard, the level, the unit or a
-statement's layout:
+`SuggestedSetup` (`GET /api/runs/{run_id}/setup`) has `questions`. A card
+is only for something critical that the person must answer before the run
+can be right, and that the setup form itself cannot hold, such as accounts
+in a currency other than RM (owner, 1 December 2026). Anything the form can
+hold is guessed and marked to check instead. Nothing the Reader records
+today needs a card, so the list is empty.
 
-```json
-"questions": [
-  {"field": "unit", "statement": null, "question": "Are the amounts in RM or RM thousands?",
-   "reason": "No unit is printed above the statements.", "pages": [7],
-   "choices": [{"value": "RM", "label": "RM", "effect": "Figures are filed as printed, in RM", "suggested": true},
-               {"value": "RM'000", "label": "RM thousands", "effect": "Figures are filed as printed, in RM thousands", "suggested": false}]},
-  {"field": "layout", "statement": "SOPL", "question": "Which layout does the statement of profit or loss use?",
-   "reason": "…", "pages": [8],
-   "choices": [{"value": "Function", "label": "By function", "layout": "Function", "included": true, "effect": "…", "suggested": true},
-               {"value": "Nature", "label": "By nature", "layout": "Nature", "included": true, "effect": "…", "suggested": false},
-               {"value": null, "label": "Not printed", "layout": "Function", "included": false, "effect": "…", "suggested": false}]}
-]
-```
+An unsure standard, level, unit, statement layout or reporting period is
+never a card. The Reader's likelier answer fills the form, the field shows
+"Check" with the Reader's reason, and the person changes it there if it is
+wrong. Start run is never held back by an unsure suggestion. A standard the
+Reader could not tell (`"unknown"`) comes back with `unsure` true, so the
+form's MFRS default is marked to check. A suggestion of first financial
+statements (`first_statements` value `"yes"`) fills the form with "This year
+only", marked to check.
 
-- `reason` and `pages` are the Reader's, as in `Finding`; the browser shows
-  the reason with a page link for each page.
-- A layout card offers exactly what `POST .../setup` accepts for that
-  statement under the suggested standard (MFRS when the standard is
-  unknown). Each layout choice says what it sets: `layout` and `included`.
-  Comprehensive income's "Not printed" is its layout `"NotPrepared"`
-  (`included` false). Any other statement's "Not printed" has `value`
-  null and sets `included` false, keeping its `layout`. The suggested choice is the
-  Reader's value; when the Reader's standard is `"unknown"`, no standard
-  choice is suggested. The year end and the company's name are typed, so
-  they have no card.
-- Choosing a card's answer only fills the setup form; the setup is still
-  confirmed with `POST /api/runs/{run_id}/setup`.
+The card's shape, for when a card is added: `{"field", "statement",
+"question", "reason", "pages", "choices"}`, each choice `{"value", "label",
+"effect", "suggested"}`. Choosing a card's answer only fills the setup form;
+the setup is still confirmed with `POST /api/runs/{run_id}/setup`.
 
 ### Events (source `extraction` or `figures`)
 
@@ -3073,9 +3073,8 @@ Replaces `GET /api/runs` and `DELETE /api/runs/{run_id}` above.
 - `DocumentMap` and `SuggestedSetup` gain `first_statements`: a `Finding`
   whose value is `"yes"` when the Reader saw no prior-year figures, `"no"`
   otherwise, or null for a map read before the Reader looked.
-- When it is `"yes"`, the setup's `questions` include one card with
-  `field: "period"` and choices `"only"` (suggested) and `"both"`. The
-  person answers it before the run can start.
+- When it is `"yes"`, the setup form opens on "This year only", marked to
+  check (owner, 1 December 2026: no card). The person can change it.
 - The fill's `template.reasons` gains one sentence, and the fill needs
   review, when the template's own level of rounding is not the run's unit:
   "The template is in RM thousands but the report is in RM millions, so

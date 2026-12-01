@@ -223,10 +223,11 @@ class FigureSave(BaseModel):
     field: str = Field(description="The field id from the outline, such as FP-s141.")
     lines: list[PrintedLine] = Field(description="The printed line or lines this figure comes from. "
                                                  "For each year the figure is the sum of their amounts.")
-    total: Optional[Literal["printed", "no_breakdown"]] = Field(
-        default=None, description="Only on a total: printed records the amount the report prints beside the "
-                                  "template's own sum; no_breakdown keeps it as the figure when the report "
-                                  "gives no parts.")
+    total: Optional[Literal["printed"]] = Field(
+        default=None, description="Only on a total: printed records the amount the report prints, so the "
+                                  "checks compare it with the template's own sum. It is a record only: "
+                                  "mTool works every total out with its formula, so a total's amount is "
+                                  "filed only through the lines under it.")
     certainty: Literal["sure", "unsure"] = "sure"
     reason: str = Field(default="", description="One line: why this field, and the arithmetic of any sum.")
 

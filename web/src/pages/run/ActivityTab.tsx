@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { RunEvent, RunStage, ScopeQuestion } from "../../api";
 import { Spinner } from "../../components/Spinner";
 import { Status } from "../../components/Status";
@@ -36,11 +36,22 @@ function Mark({ block, waiting }: { block: AgentBlock; waiting: boolean }) {
 /** The right end of an agent's row: a status where the person must act now, else its time. Only the agent
  * that stopped to ask, while the run waits for the answer, is "Review required"; an agent that finished with
  * points to check shows its time, and its points are in For review. */
-function End({ block, waiting, time }: { block: AgentBlock; waiting: boolean; time: string }) {
+function End({ block, waiting, time }: { block: AgentBlock; waiting: boolean; time: ReactNode }) {
   if (block.state === "failed") return <Status kind="failure">Failed</Status>;
   if (waiting && (block.state === "asked" || block.state === "working")) return <Status kind="attention">Review required</Status>;
   if (block.state === "waiting") return <Status kind="neutral">Queued</Status>;
   return <span className="mono ct">{time}</span>;
+}
+
+/** A working agent's running time. Only this ticks each second; the rest of the list is left alone, so a
+ * long transcript scrolls smoothly while an agent works. */
+function Elapsed({ from }: { from: string }) {
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const timer = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(timer);
+  }, []);
+  return <>{clock(from, Date.now())}</>;
 }
 
 export interface ActivityTabProps {
@@ -55,23 +66,16 @@ export interface ActivityTabProps {
 }
 
 /** Every agent of the run in one list: its name, its state, its time and one line on where it is. The
- * picked agent's steps follow, oldest first. The list opens on the agent working now. */
+ * picked agent's steps follow, newest first. The list opens on the agent working now. */
 export function ActivityTab({ events, busy, stages, waiting = false, questions = [], onPage }: ActivityTabProps) {
   const [picked, setPicked] = useState<string | null>(null);
-  const [, setNow] = useState(0);
   const blocks = agentBlocks(events, busy, stages);
-
-  useEffect(() => {
-    if (!busy) return;
-    const timer = setInterval(() => setNow(Date.now()), 1000);
-    return () => clearInterval(timer);
-  }, [busy]);
 
   if (blocks.length === 0) return <div className="empty">No activity</div>;
 
   const shown = blocks.find((b) => b.key === picked) ?? [...blocks].reverse().find((b) => b.state === "working") ?? blocks[blocks.length - 1];
   const live = (b: AgentBlock) => b.state === "working";
-  const time = (b: AgentBlock) => (b.state === "waiting" || b.name === RUN ? "" : clock(b.start, live(b) ? Date.now() : b.end));
+  const time = (b: AgentBlock) => (b.state === "waiting" || b.name === RUN ? "" : live(b) ? <Elapsed from={b.start} /> : clock(b.start, b.end));
 
   return (
     <div className="activity">
@@ -96,9 +100,11 @@ export function ActivityTab({ events, busy, stages, waiting = false, questions =
       </div>
       <div className="steps">
         <h3>{shown.name}</h3>
-        {shown.lines.map((e, i) => {
+        {/* Newest first: the step in progress is the first line under the agent's name, so nobody scrolls to
+            the bottom to find it (owner, 1 December 2026). */}
+        {[...shown.lines].reverse().map((e, i) => {
           const qa = e.kind === "answered" && e.question_id ? questions.find((q) => q.id === e.question_id && q.answer) : undefined;
-          const now = live(shown) && !waiting && i === shown.lines.length - 1;
+          const now = live(shown) && !waiting && i === 0;
           return (
             <div key={e.id} className={now ? "st cur" : "st"}>
               <span className="mono t">{clock(shown.start, e.created_at)}</span>

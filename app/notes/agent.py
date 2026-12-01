@@ -27,7 +27,7 @@ from app.extraction import outline as outline_mod, outline_text
 from app.extraction.agent import _answers
 from app.extraction.state import budgeted
 from app.guidance import framing
-from app.notes import briefing, coverage, figure_tools, instructions, look_tools, tools
+from app.notes import briefing, coverage, figure_tools, instructions, last_year, look_tools, tools
 from app.notes.state import NAME, PROSE_STATEMENT, NotesDeps, notes_outline
 from app.reading import store as reading
 from app.review import leave
@@ -97,7 +97,9 @@ def _sections(conn, deps: NotesDeps, family) -> list[tuple[str, str]]:
         lines = [tools.field_line(deps, f) for f in deps.outline.notes.values() if not f.heading]
         out += [("The note fields of every template (id, template, place under its headings):", "\n".join(lines)),
                 ("Each note's likely fields from every template, with their official meanings (a search on its "
-                 "title, so a starting point):", "\n".join(briefing.candidate_lines(deps)))]
+                 "title, so a starting point):", "\n".join(briefing.candidate_lines(deps))),
+                ("The accounting policies note:", last_year.POLICIES[last_year.policies_choice(conn, deps.run_id)]),
+                (last_year.GUIDE, last_year.placements(conn, deps.run_id))]
     else:
         outline = deps.outline
         out += [("The share capital and related-party sheets:",

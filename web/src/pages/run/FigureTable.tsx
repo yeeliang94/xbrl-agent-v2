@@ -1,13 +1,16 @@
-import type { KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import type { Cell, StatementColumn, StatementRow } from "../../api";
-import { Status, type StatusKind } from "../../components/Status";
-import { formatAmount } from "./runModel";
+import type { StatusKind } from "../../components/Status";
+import { FigureRow, WRITE_AS, type CellView, type RowActions } from "./FigureRow";
+import { formatAmount, parseAmount } from "./runModel";
 
 export interface FigureTableProps {
   columns: StatementColumn[];
   rows: StatementRow[];
   /** The first column's heading, such as "Line in report". */
   first: string;
+  /** The table's name for screen readers, such as the statement's name. Not drawn. */
+  caption?: string;
   labels: (row: StatementRow) => string;
   /** A total drawn with a rule above its figures. */
   ruled?: (row: StatementRow) => boolean;
@@ -15,6 +18,9 @@ export interface FigureTableProps {
   cellMarked: (row: StatementRow, column: StatementColumn) => boolean;
   /** A figure the agent was unsure of: a grey mark in its corner, no word. */
   cellUnsure?: (row: StatementRow, column: StatementColumn) => boolean;
+  /** What lies behind a marked figure (the agent's doubt, a comment), shown on hover or keyboard focus
+   * without choosing the figure. */
+  cellHint?: (row: StatementRow, column: StatementColumn) => { title: string; text: string } | null;
   lineMarked?: (row: StatementRow) => boolean;
   lineSelected?: (row: StatementRow) => boolean;
   status: (row: StatementRow) => { kind: StatusKind; word: string } | null;
@@ -27,11 +33,15 @@ export interface FigureTableProps {
   arrived?: boolean;
   /** Escape clears the selection. */
   onClear?: () => void;
+  /** Figures a person may type over in the grid. */
+  editable?: (row: StatementRow, column: StatementColumn) => boolean;
+  /** Saves a typed figure; resolves to the server's sentence when it is refused, or null once saved. */
+  onEdit?: (row: StatementRow, column: StatementColumn, value: number | null) => Promise<string | null>;
 }
 
 /** The arrow keys move from a focused figure or line to its neighbour and open it, skipping headings. */
 function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => void) {
-  const cell = (event.target as HTMLElement).closest("td");
+  const cell = (event.target as HTMLElement).closest("td, th");
   const row = cell?.parentElement as HTMLTableRowElement | null;
   if (!cell || !row) return;
   // Escape clears the selection but keeps the keyboard where it is, so the arrows carry on from there.
@@ -40,13 +50,13 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
     onClear();
     return;
   }
-  let target: HTMLTableCellElement | null | undefined = null;
-  if (event.key === "ArrowLeft") target = cell.previousElementSibling as HTMLTableCellElement | null;
-  else if (event.key === "ArrowRight") target = cell.nextElementSibling as HTMLTableCellElement | null;
+  let target: Element | null | undefined = null;
+  if (event.key === "ArrowLeft") target = cell.previousElementSibling;
+  else if (event.key === "ArrowRight") target = cell.nextElementSibling;
   else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     let next = (event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling) as HTMLTableRowElement | null;
     while (next?.classList.contains("hd")) next = (event.key === "ArrowUp" ? next.previousElementSibling : next.nextElementSibling) as HTMLTableRowElement | null;
-    target = next?.cells[cell.cellIndex];
+    target = next?.cells[(cell as HTMLTableCellElement).cellIndex];
   } else return;
   const button = target?.querySelector<HTMLButtonElement>("button");
   if (!button) return;
@@ -85,13 +95,97 @@ export function entityHeads(columns: StatementColumn[]): { entity: string; span:
 /** The figures grid (prototypes/run-screen-prototype.html): a line across the table above each section,
  * thin lines between rows and between figure columns, a darker one where the Group's columns meet the
  * Company's, and totals in medium weight. The figure columns share the panel's width, so they reach its
- * right edge. */
-export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMarked, cellUnsure, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
+ * right edge. Each line's name is its row's header, so a screen reader says it with every figure. */
+export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn, cellMarked, cellUnsure, cellHint, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear, editable, onEdit }: FigureTableProps) {
+  const ids = useId();
+  const body = useRef<HTMLTableSectionElement>(null);
+  // The figure being typed over: its line (the row itself, never its place in the list, which changes when
+  // the order or the lines shown change), its column, the text it starts from, and a number of its own, so a
+  // save that comes back late closes only its own edit, never a newer one.
+  const [editing, setEditing] = useState<{ id: number; row: StatementRow; key: string; start: string; typed: boolean } | null>(null);
+  const edits = useRef(0);
+  // Every edit by its number, so a save always knows its own line, even one that arrives after a newer edit.
+  const byId = useRef(new Map<number, NonNullable<typeof editing>>());
+  const current = useRef(editing);
+  current.current = editing;
+  const latestRows = useRef(rows);
+  latestRows.current = rows;
+  const lineOf = (row: StatementRow) => `${row.concept_uuid}|${row.label}`;
+  const buttonAt = (index: number, key: string) => body.current?.querySelector<HTMLButtonElement>(`td[data-at="${index}|${key}"] .cell-btn`) ?? null;
+
+  function keyDown(event: KeyboardEvent<HTMLTableSectionElement>) {
+    const at = (event.target as HTMLElement).closest<HTMLElement>("td[data-at]")?.dataset.at;
+    const typed = event.key.length === 1 && /[0-9(.-]/.test(event.key) && !event.ctrlKey && !event.metaKey && !event.altKey;
+    if (at && onEdit && (event.key === "Enter" || event.key === "F2" || typed)) {
+      const [i, key] = at.split("|");
+      const row = rows[Number(i)];
+      const column = columns.find((c) => c.key === key);
+      if (row && column && editable?.(row, column)) {
+        event.preventDefault();
+        if (!isOn(row, column)) onCell(row, column);
+        const next = { id: ++edits.current, row, key, start: typed ? event.key : formatAmount(row.cells[key]?.value), typed };
+        byId.current.set(next.id, next);
+        setEditing(next);
+        return;
+      }
+    }
+    move(event, onClear);
+  }
+
+  // What a row does when used, kept current here; the rows hold the ref, so they never redraw for it.
+  const actions = useRef<RowActions>({ onCell: () => {}, save: async () => null, cancel: () => {} });
+  actions.current = {
+    onLine,
+    onCell: (row, key) => {
+      const column = columns.find((c) => c.key === key);
+      if (column) onCell(row, column);
+    },
+    save: (id, key, text, then) => save(id, columns.find((c) => c.key === key)!, text, then),
+    cancel: (index, key) => {
+      setEditing(null);
+      requestAnimationFrame(() => buttonAt(index, key)?.focus());
+    },
+  };
+
+  // A line that leaves the list while it is being typed over (another Show) takes its edit with it.
+  useEffect(() => {
+    if (editing && !rows.some((r) => lineOf(r) === lineOf(editing.row))) setEditing(null);
+  }, [rows, editing]);
+
+  async function save(id: number, column: StatementColumn, text: string, then: "down" | "stay"): Promise<string | null> {
+    const edit = byId.current.get(id);
+    if (!edit) return null;
+    const value = parseAmount(text);
+    if (value === undefined) return WRITE_AS;
+    // The figure saved is the line the edit started on, whatever the list shows by now.
+    const refused = await onEdit!(edit.row, column, value);
+    if (refused) return refused;
+    // A newer edit started while this one saved: it is left alone, and so is the keyboard.
+    if (current.current?.id !== edit.id) return null;
+    setEditing(null);
+    // Enter moves down the column to the next line with a figure, as a spreadsheet does, from where the line
+    // stands in the list now.
+    const now = latestRows.current;
+    const index = now.findIndex((r) => lineOf(r) === lineOf(edit.row));
+    let next = index + 1;
+    while (then === "down" && index >= 0 && next < now.length && now[next].kind === "heading") next += 1;
+    const target = then === "down" && index >= 0 && next < now.length ? buttonAt(next, column.key) : null;
+    requestAnimationFrame(() => {
+      if (current.current !== null) return;
+      if (target) {
+        target.focus();
+        target.click();
+      } else if (index >= 0) buttonAt(index, column.key)?.focus();
+    });
+    return null;
+  }
   // The equity grid always scrolls sideways: its component names need the room a figure column gets there.
   const wide = columns.length > WIDE || columns.some((c) => c.matrix_col);
   const span = columns.length + 1;
-  // Few columns: each takes a share of the panel, so the figures widen with it and end at its right edge;
-  // the table never gets narrower than the line names' minimum plus each figure's own minimum.
+  // Widths are set once, on the table's columns, so a Group and Company heading row above the period row
+  // cannot even them out. Few columns: each takes a share of the panel but never less than a figure's
+  // minimum (RunPage.css), and the line names take the rest. Many columns: a fixed width each, scrolling
+  // sideways. The table never gets narrower than the line names' minimum plus each figure's own minimum.
   const number = wide ? "var(--grid-num-narrow-w)" : `${Math.round(36 / columns.length)}%`;
   const each = wide ? "var(--grid-num-narrow-w)" : "var(--grid-num-w)";
   const floor = `calc(var(--grid-label-min-w) + ${columns.length} * ${each})`;
@@ -100,6 +194,13 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
   const starts = new Set(heads ? columns.filter((c, i) => i === 0 || columns[i - 1].entity_scope !== c.entity_scope).map((c) => c.key) : columns.slice(0, 1).map((c) => c.key));
   return (
     <table className={["grid", wide ? "wide" : "", arrived ? "arrived" : ""].filter(Boolean).join(" ")} style={{ minWidth: floor }}>
+      {caption && <caption className="visually-hidden">{caption}</caption>}
+      <colgroup>
+        <col className="lab-col" />
+        {columns.map((c) => (
+          <col key={c.key} style={{ width: number }} />
+        ))}
+      </colgroup>
       <thead>
         {heads && (
           <tr className="eh">
@@ -114,13 +215,13 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
         <tr className={heads ? "ph" : undefined}>
           <th scope="col" className="lab">{first}</th>
           {columns.map((c) => (
-            <th key={c.key} scope="col" className={starts.has(c.key) ? "n split" : "n"} style={{ width: number }} aria-label={c.label}>
+            <th key={c.key} scope="col" className={starts.has(c.key) ? "n split" : "n"} aria-label={c.label}>
               {heads ? PERIODS[c.period!] : c.label}
             </th>
           ))}
         </tr>
       </thead>
-      <tbody onKeyDown={(event) => move(event, onClear)}>
+      <tbody ref={body} onKeyDown={keyDown}>
         {rows.map((row, index) => {
           const key = `${row.concept_uuid}|${row.label}|${index}`;
           if (row.kind === "heading") {
@@ -133,43 +234,34 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
             );
           }
           const label = labels(row);
-          const shown = status(row);
-          const classes = [row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""];
-          // A row's status sits at the right end of the name's cell, level with the name.
-          const text = (
-            <div className="lab-in">
-              <span className="lab-name">{label}</span>
-              {shown && (
-                <span className="row-status">
-                  <Status kind={shown.kind}>{shown.word}</Status>
-                </span>
-              )}
-            </div>
-          );
+          const cells: CellView[] = columns.map((column) => {
+            const on = isOn(row, column);
+            const marked = cellMarked(row, column);
+            const unsure = !marked && !!cellUnsure?.(row, column) && row.cells[column.key]?.value != null;
+            return {
+              key: column.key,
+              label: column.label,
+              className: ["v", starts.has(column.key) ? "split" : "", on ? "sel" : "", marked ? "mk" : "", unsure ? "un" : ""].filter(Boolean).join(" "),
+              on,
+              text: figureText(shownAmount(row.cells[column.key])),
+              hint: marked || unsure ? cellHint?.(row, column) ?? null : null,
+            };
+          });
           return (
-            <tr key={key} className={classes.filter(Boolean).join(" ") || undefined}>
-              <td className={lineMarked?.(row) ? "lab mk" : "lab"}>
-                {onLine ? (
-                  <button type="button" className="lab-btn" onClick={() => onLine(row)}>
-                    {text}
-                  </button>
-                ) : (
-                  <div className="lab-btn lab-text">{text}</div>
-                )}
-              </td>
-              {columns.map((column) => {
-                const on = isOn(row, column);
-                const unsure = !cellMarked(row, column) && cellUnsure?.(row, column) && row.cells[column.key]?.value != null;
-                const cls = ["v", starts.has(column.key) ? "split" : "", on ? "sel" : "", cellMarked(row, column) ? "mk" : "", unsure ? "un" : ""].filter(Boolean).join(" ");
-                return (
-                  <td key={column.key} className={cls}>
-                    <button type="button" className="cell-btn" aria-label={`${label}, ${column.label}`} title={unsure ? "Unsure" : undefined} aria-pressed={on} onClick={() => onCell(row, column)}>
-                      <span>{figureText(shownAmount(row.cells[column.key]))}</span>
-                    </button>
-                  </td>
-                );
-              })}
-            </tr>
+            <FigureRow
+              key={key}
+              row={row}
+              index={index}
+              label={label}
+              status={status(row)}
+              rowClass={[row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""].filter(Boolean).join(" ")}
+              labClass={lineMarked?.(row) ? "lab mk" : "lab"}
+              cells={cells}
+              editing={editing && lineOf(editing.row) === lineOf(row) ? { id: editing.id, key: editing.key, start: editing.start, typed: editing.typed } : null}
+              hintPrefix={ids}
+              hasLine={onLine !== undefined}
+              actions={actions}
+            />
           );
         })}
       </tbody>

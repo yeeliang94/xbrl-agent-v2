@@ -13,8 +13,8 @@ How to read the outline. Every field has its own id: save and clear figures by i
 - "heading": a section title. It never holds a value.
 - "line": a field to fill.
 - "total": the template works it out from the parts named after "=", each with its sign. Do not type \
-it: save its parts. You may also record the amount the report prints for a total, saved as printed, so the \
-checks compare the two.
+it: save its parts, since mTool works every total out itself and files only lines. You may also record \
+the amount the report prints for a total, saved as printed, so the checks compare the two.
 - A total marked "face row" is a formula on the face statement fed by the sub-sheet lines nested under \
 it: fill those lines and the face row follows.
 - Nesting shows which total each line belongs to. * marks a field the filing requires."""
@@ -130,7 +130,7 @@ def render_grid(outline: Outline, grid: Grid, title: str) -> str:
         "id, never by label.",
         "- A \"line\" row or column holds figures to fill. A \"total\" row or column is worked out by the "
         "template from the rows or columns named after \"=\", each with its sign; a cell is a total when its row "
-        "or its column is one. Do not type a total: save the line cells. You may also record the amount the "
+        "or its column is one. Do not type a total: save the line cells, which are all mTool files. You may also record the amount the "
         "report prints for a total cell, saved as printed, so the checks compare the two.",
         f"- show_section takes a cell id, a row ({grid.row_id(first.row) if first else grid.code + '-<row>'}) or a "
         f"column ({grid.column_id(line_col.letter) if line_col else grid.code + '-<column>'}) and shows its cells "

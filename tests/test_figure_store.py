@@ -48,19 +48,31 @@ def test_a_value_in_a_heading_row_is_refused_with_a_plain_sentence():
 
 def test_a_typed_value_on_a_calculated_total_is_refused():
     run_id = make_run()
-    assert _refusal(run_id, field(SOFP, FACE, 23), 500) == (
+    assert _refusal(run_id, field(SOFP, FACE, 23), 500, actor=PERSON) == (
         "Total non-current assets is added up from the lines under it, so save those lines, "
         "or save this total as printed or as a total with no breakdown.")
+
+
+def test_an_agent_saves_only_on_lines_never_on_a_total():
+    # Owner, 1 December 2026: mTool works every total out with its formula, so an agent's amount kept on a
+    # total would never reach the filing. A printed amount may still be recorded beside the total.
+    run_id = make_run()
+    told = ("Total property, plant and equipment is worked out by the template's formula, so save its amount on "
+            "the lines under it; you may also record the amount the report prints as printed, so the checks "
+            "compare the two.")
+    assert _refusal(run_id, field(SOFP, SUB, 39), 150) == told
+    assert _refusal(run_id, field(SOFP, SUB, 39), 150, total="no_breakdown") == told
+    assert _save(run_id, field(SOFP, SUB, 39), 150, total="printed")["stated_value"] == 150
 
 
 def test_a_total_with_no_breakdown_is_refused_when_its_lines_disagree():
     run_id = make_run()
     _save(run_id, field(SOFP, SUB, 38), 100)  # Other property, plant and equipment
-    assert _refusal(run_id, field(SOFP, SUB, 39), 150, total="no_breakdown") == (
+    assert _refusal(run_id, field(SOFP, SUB, 39), 150, total="no_breakdown", actor=PERSON) == (
         "The lines under Total property, plant and equipment already add up to 100, "
         "so correct or clear them before saving this total with no breakdown.")
     # When the lines agree it is accepted.
-    assert _save(run_id, field(SOFP, SUB, 39), 100, total="no_breakdown")["value"] == 100
+    assert _save(run_id, field(SOFP, SUB, 39), 100, total="no_breakdown", actor=PERSON)["value"] == 100
 
 
 def test_a_zero_needs_a_printed_amount_and_lines_that_add_to_zero_are_accepted():
@@ -254,7 +266,7 @@ def test_restore_brings_back_how_a_total_is_added_up():
     with db.connect() as conn:
         itemised_entry = store.figure_history(conn, run_id, printed["id"])[-1]["id"]
         store.clear_figure(conn, run_id, line["id"], PERSON)
-    assert _save(run_id, total, 150, total="no_breakdown", lines=_line(150, label=label))["value"] == 150
+    assert _save(run_id, total, 150, total="no_breakdown", lines=_line(150, label=label), actor=PERSON)["value"] == 150
     with db.connect() as conn:
         restored = store.restore_figure(conn, run_id, itemised_entry, PERSON)
     assert (restored["children_status"], restored["stated_value"], restored["value"]) == ("itemised", 100, None)
@@ -266,7 +278,7 @@ def test_restore_brings_back_a_total_given_with_no_breakdown():
     run_id = make_run()
     other_ppe, total = field(SOFP, SUB, 38), field(SOFP, SUB, 39)
     label = "Property, plant and equipment"
-    typed = _save(run_id, total, 150, total="no_breakdown", lines=_line(150, label=label))
+    typed = _save(run_id, total, 150, total="no_breakdown", lines=_line(150, label=label), actor=PERSON)
     with db.connect() as conn:
         typed_entry = store.figure_history(conn, run_id, typed["id"])[-1]["id"]
         store.clear_figure(conn, run_id, typed["id"], PERSON)

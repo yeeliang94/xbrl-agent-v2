@@ -119,26 +119,55 @@ library is installed.
 | Job | Part | Pattern |
 |---|---|---|
 | Any action | `Button` | Primary (orange fill, one per view), secondary (white, grey border), quiet (text only). Normal and compact. |
-| Icon-only action | `IconButton` | 28 square, with an `aria-label` |
+| Icon-only action | `IconButton` | 28 square, with an `aria-label`. Its name shows in a `Hint`. When it cannot act it is marked unavailable (`aria-disabled`), never switched off, so focus stays on it. Only a button that stays on or off says "pressed". |
+| A name or a reason on hover | `Hint` | A dark label under an icon button, or a white card behind a mark (a figure's doubt or comment, a review item's reason). Opens on hover after a pause, at once on keyboard focus, closes on Escape; the pointer can rest on it. Never the only place a fact is shown. |
 | On or off | `Switch` | Orange when on |
 | Views of one thing | `Tabs` | Words on a line over a thin rule. The current tab has a 2px orange underline. Used for Settings sections and the run side panel. |
 | Pick one of a few | `Segmented` | Joined buttons in one grey border. The chosen one has the page grey fill. |
-| Pick from a list | `Select` | A bordered button with a chevron. It opens the app's own list (`Menu` look), never the computer's menu; the chosen item has a tick (prototypes/dropdown-prototype.html). |
+| Pick from a list | `Select` | The browser's own select in the app's look (Chrome and Edge customizable select): a bordered box with a chevron, as wide as its longest choice, opening a list in the `Menu` look with a tick on the chosen item (prototypes/dropdown-prototype.html). Never the computer's own menu. |
 | A list of choices | `Menu` | White, radius 10. Items are 36 high with radius 6. Hover is the page grey. |
 | Type text | `TextInput`, `TextArea` | White, grey border. An error turns the border red. |
 | A state | `Status` | A small label with a word in it. No dot. |
 | A container | `Panel` | White, radius 10, padding 24 |
 | Rows of records | `Table` | Thin lines between rows and no column lines |
-| A question that blocks | `Dialog` | Title, one sentence, buttons on the right |
+| A question that blocks | `Dialog` | The browser's own dialog (`showModal`): title, one sentence, buttons on the right. Escape or a click outside closes it. |
 | A failure | `Failure` | A red-tint box with the server's sentence |
 | Nothing to show | Empty state | One short sentence on the page grey |
-| A quiet confirmation | `Toast` | Dark grey, radius 6 |
+| A quiet confirmation | `Toast` | Dark grey, radius 6. In the top layer; waits for a dialog to close; stays while the pointer rests on it. |
 
 ### Status
 
 A status is a word in a small label. It is grey for every normal state
 (Queued, In progress, Complete). It is orange tint for "Review required" and
 red tint for "Failed". Colour appears only when the reader has to act.
+
+## Behaviour
+
+Owner approved on 1 December 2026, from `prototypes/review-workspace-prototype.html` and
+`prototypes/fluid-prototype.html`, following Google's Modern Web Guidance.
+
+- **Chrome and Edge only**, version 151 or later. Their newest features are used directly, with no
+  fallbacks for other browsers and no polyfill packages.
+- **Overlays use the browser's top layer.** A dialog is a `<dialog>` opened with `showModal()`. A list,
+  hint or toast is a popover. No z-index values for them and no portals to the end of the page.
+- **Motion has few values:** `--enter` 0.15s with `--ease`, `--exit` 0.1s, `--rise` 4px, `--slide` 0.2s for
+  the tab underline. Only opacity and a small rise move. Nothing animates width, height, top or left, and a
+  figure never animates.
+- **Less motion removes movement, not feedback.** Fades are dropped with everything else, but a spinner
+  still turns, slowly.
+- **Every state survives Windows high contrast.** Focus, the open tab, the chosen row and figure, a switch
+  that is on and a status each have a forced-colors rule. Underlines and dividers are borders, never
+  shadows or fills.
+- **A highlight box fills its row.** The box round a figure, its hover box and its edit field always take
+  the row's real height, including a row whose name wraps onto two lines.
+- **A scroll area with sticky parts reserves room for them** (`scroll-padding`), keeps sideways swipes in
+  itself (`overscroll-behavior`) and keeps room for its scroll bar (`scrollbar-gutter`). The scroll bar's
+  thumb is `--faint`, about 3 to 1 on white.
+- **A toolbar is one Tab stop.** The arrow keys move inside it (`focusgroup`). So do tab bars.
+- **Keyboard work is never thrown away.** A change shows at once and saves behind it; a change made
+  while one saves waits its turn.
+- **Ids come from the part**, so two parts on one screen never share one.
+- **The address and the browser tab name what is on screen,** so Back, Forward and a reload return to it.
 
 ## Alignment
 

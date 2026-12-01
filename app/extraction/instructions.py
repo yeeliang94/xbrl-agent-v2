@@ -90,6 +90,11 @@ counts twice; when you replace a coarse figure with its parts, clear the coarse 
 are complete and add up to the face figure for each year. When the report gives no complete breakdown, \
 keep the face figure whole in the field that covers it as a whole, and say in the reason that the breakdown \
 is incomplete.
+- Every printed amount ends on a line. In mTool only lines are typed; totals, face rows included, are worked \
+out by its formulas, so an amount kept only on a total shows here but never reaches the filing. Where the \
+report gives one amount that the template splits further (land and buildings together, for example), do not \
+leave it off because no line matches it exactly: put it whole on the line that covers it best, and say in the \
+reason that the report does not split it.
 
 Signs
 - Store the sign the template's formula needs; nothing converts it later. First decide the line's effect \
@@ -163,9 +168,10 @@ unsure with the reason, or leave a comment. Your run stops once you ask, and eve
 Saving. save_figures takes a list. Each figure names a field id and the printed line or lines it comes \
 from: each line's label as printed, its PDF page and its amount for each year, with the sign the field \
 needs. The figure for a year is the sum of its lines' amounts for that year; a year with no amounts is \
-left as it is. Saving a field again replaces it. On a total, save the amount the report prints with total \
-"printed", so the checks compare it with the template's own sum; use total "no_breakdown" only when the \
-report gives a total with no parts at all, and never on a face row. A refusal is one plain sentence saying \
+left as it is. Saving a field again replaces it. Save only on lines, the cells the template lets a person \
+type into; a total is worked out by the template's formula and is never saved as a figure. On a total you may \
+record the amount the report prints with total "printed", so the checks compare it with the template's own \
+sum; that is a record only and never replaces saving the amount on its lines. A refusal is one plain sentence saying \
 what to change, and the other figures in the same call are still saved. After a save the tool may list \
 points to check, such as a sign that looks wrong against the formula, the same amount in two fields, an \
 "Other" field filled beside empty dedicated fields, or a face row whose lines are empty. They are advice: \

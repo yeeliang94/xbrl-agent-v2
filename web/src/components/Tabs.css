@@ -1,5 +1,15 @@
-/* Views of one thing: words on a line over a thin rule, the open one underlined in orange. */
-.tabs { flex: none; height: var(--control-h); display: flex; align-items: stretch; gap: var(--space-5); box-shadow: inset 0 calc(-1 * var(--hairline)) 0 var(--line); }
+/* Views of one thing: words on a line over a thin rule, the open one underlined in orange. The underline is
+   one border under the tab list, tied to the open tab with anchor positioning, so it slides between tabs. */
+.tabs {
+  flex: none;
+  height: var(--control-h);
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-5);
+  position: relative;
+  border-bottom: var(--hairline) solid var(--line);
+  anchor-scope: --tab-on;
+}
 .tabs button {
   border: 0;
   background: none;
@@ -13,5 +23,17 @@
   transition: color var(--fast);
 }
 .tabs button:hover { color: var(--ink); }
-.tabs button.on { color: var(--ink); box-shadow: inset 0 calc(-1 * var(--focus-ring)) 0 var(--accent); }
+.tabs button[aria-selected="true"] { color: var(--ink); anchor-name: --tab-on; }
+.tabs::after {
+  content: "";
+  position: absolute;
+  position-anchor: --tab-on;
+  left: anchor(left);
+  right: anchor(right);
+  top: calc(anchor(bottom) - var(--focus-ring) + var(--hairline));
+  border-bottom: var(--focus-ring) solid var(--accent);
+  pointer-events: none;
+  transition: left var(--slide) var(--ease), right var(--slide) var(--ease);
+}
 .tabs button:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
+@media (prefers-reduced-motion: reduce) { .tabs::after { transition: none; } }
