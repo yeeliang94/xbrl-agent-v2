@@ -29,6 +29,20 @@ describe("Statement table", () => {
     expect(screen.getByRole("columnheader", { name: "Company, last year" })).toHaveTextContent("Last year");
   });
 
+  it("sets the figure columns' widths on the table's columns, so the Group and Company heading row cannot even them out", () => {
+    const { container } = grid(group);
+    const cols = [...container.querySelectorAll("colgroup col")] as HTMLElement[];
+    expect(cols).toHaveLength(5);
+    expect(cols[0].style.width).toBe("");
+    expect(cols.slice(1).map((c) => c.style.width)).toEqual(["9%", "9%", "9%", "9%"]);
+  });
+
+  it("names the statement's table and makes each line's name its row's header", () => {
+    grid(sofp);
+    expect(screen.getByRole("table", { name: "Financial position" })).toBeInTheDocument();
+    expect(screen.getByRole("rowheader", { name: /Total equity and liabilities/ })).toBeInTheDocument();
+  });
+
   it("marks an unsure figure with a corner mark, not a word beside its name, and keeps the other statuses", () => {
     grid(sofp);
     const row = screen.getByText("Other receivables, deposits and prepayments").closest("tr") as HTMLElement;

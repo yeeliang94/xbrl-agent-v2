@@ -120,7 +120,7 @@ def _apply(conn: sqlite3.Connection, family: lookup.RunFamily, w: FigureWrite, a
                                                  _rows.typed_import(existing))
     refusal = refusal or stops.sign_question(bool(existing and existing["sign_question"]), actor.kind)
     if refusal is None and not clearing:
-        refusal = stops.calculated_total(label, concept.is_total, w.total)
+        refusal = stops.calculated_total(label, concept.is_total, w.total, agent=actor.kind == "agent")
     # An import keeps a typed total as the workbook holds it, whatever its lines add up to: the printed-totals
     # check shows the difference (step 10d).
     if refusal is None and concept.is_total and w.total == "no_breakdown" and actor.kind != "import":

@@ -212,3 +212,24 @@ def test_a_reading_run_shows_its_file_name_and_no_company(signed_in):
     run_id = mapped_run(signed_in, status="working")
     row = next(r for r in signed_in.get("/api/runs").json()["runs"] if r["id"] == run_id)
     assert (row["company"], row["filename"], row["status"]) == (None, "t.pdf", "reading")
+
+
+def test_the_accounting_policies_choice_is_saved_and_as_last_year_needs_a_starting_workbook(signed_in):
+    # Owner, 1 December 2026: the person says at setup how the accounting policies note is placed.
+    left_out = mapped_run(signed_in)
+    assert signed_in.post(f"/api/runs/{left_out}/setup", json=GOOD).status_code == 200
+    by_topic = mapped_run(signed_in)
+    assert signed_in.post(f"/api/runs/{by_topic}/setup", json=body(policies="by_topic")).status_code == 200
+    with db.connect() as conn:
+        saved = {r[0]: r[1] for r in conn.execute("SELECT run_id, policies FROM run_setup")}
+    assert (saved[left_out], saved[by_topic]) == ("whole", "by_topic")
+
+    run_id = mapped_run(signed_in)
+    wrong = signed_in.post(f"/api/runs/{run_id}/setup", json=body(policies="sometimes"))
+    assert wrong.status_code == 422
+    assert wrong.json() == {"detail": "Choose how the accounting policies note is placed: whole, by topic or as last year."}
+    no_workbook = signed_in.post(f"/api/runs/{run_id}/setup", json=body(policies="as_last_year"))
+    assert no_workbook.status_code == 422
+    assert no_workbook.json()["detail"].startswith("No starting workbook is attached")
+    with db.connect() as conn:
+        assert conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()[0] == "setup"

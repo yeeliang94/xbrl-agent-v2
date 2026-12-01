@@ -103,6 +103,7 @@
   --progress-h: 4px;
   --note-no-w: 64px;
   --note-page-w: 72px;
+  --page-box-w: 56px;   /* the Source panel's page number box */
   /* A sheet of an Excel run (source-file-prototype.html) */
   --sheet-rn-w: 32px;
   --sheet-row-h: 28px;

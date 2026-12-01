@@ -267,7 +267,11 @@ export interface ConfirmedSetup {
   notes: MapNote[];
   /** True for "This year only": the company's first financial statements, with no prior year. */
   first_statements: boolean;
+  /** How the accounting policies note is placed; "as_last_year" needs a starting workbook. */
+  policies?: Policies;
 }
+
+export type Policies = "whole" | "by_topic" | "as_last_year";
 
 // Step 1 and step 5a: statements, figures, checks, comments, rounds, Needs you.
 

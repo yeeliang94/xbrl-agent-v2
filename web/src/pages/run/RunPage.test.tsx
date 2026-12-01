@@ -307,6 +307,13 @@ describe("Run screen", () => {
     expect(typeof posts(fetch, "/api/runs/1/rounds")[0].client_id).toBe("string");
   });
 
+  it("opens a figure's source when it is clicked while a round works", async () => {
+    mockFetch(routes({ status: "correcting", rounds: [round({ status: "working" })], comments: [comment({ status: "sent" })] }));
+    render(<RunPage runId={1} user={admin} />);
+    await waitFor(() => expect(tab("Activity")).toHaveAttribute("aria-selected", "true"));
+    await openCell("Cash and bank balances, This year");
+  });
+
   it("offers Stop while a round works", async () => {
     const fetch = mockFetch(routes({ status: "correcting", rounds: [round({ status: "working" })], comments: [comment({ status: "sent" })] }, { "POST /api/runs/1/rounds/2/stop": { body: { round: round({ status: "stopped" }) } } }));
     render(<RunPage runId={1} user={admin} />);

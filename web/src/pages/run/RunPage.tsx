@@ -166,19 +166,21 @@ export function RunPage({ runId }: { runId: number; user: User }) {
 
   function pickOnMap(noteId: number) {
     setMapNote(noteId);
-    if (!busy) setTab("source");
+    setTab("source");
   }
 
   function selectNote(next: NoteSelection) {
     setNoteSel(next);
-    if (!busy) setTab("source");
+    setTab("source");
   }
 
   function select(next: Selection) {
     setWhy(null);
     setArrival(null);
     setSelection(next);
-    if (!busy) setTab("source");
+    // A figure picked shows its source, even while an agent works: the person asked to see it (owner,
+    // 1 December 2026). Activity comes back on its own when a stage or round starts.
+    setTab("source");
   }
 
   /** Opens a figure from a list. A failed check's line is a template total, which only the template order
@@ -493,7 +495,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
               onBack={() => setReportText(false)}
               onSelect={(id) => {
                 setReportField(id);
-                if (!busy) setTab("source");
+                setTab("source");
               }}
             />
           ) : section === "placement" ? (
@@ -520,7 +522,7 @@ export function RunPage({ runId }: { runId: number; user: User }) {
               note={compareNote}
               onNote={(next) => {
                 setCompareNote(next);
-                if (next && !busy) setTab("source");
+                if (next) setTab("source");
               }}
             />
           ) : section === "checks" ? (

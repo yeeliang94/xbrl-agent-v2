@@ -238,7 +238,37 @@ describe("Setup page", () => {
       notes_included: true,
       notes: map.notes,
       first_statements: false,
+      policies: "whole",
     });
+  });
+
+  it("asks how the accounting policies note is placed, offering As last year while last year's workbook is attached", async () => {
+    let sent: { policies?: string } = {};
+    const book = {
+      filename: "last.xlsx", sha256: "x", uploaded_by: "aina@firm.my", uploaded_at: "2026-11-24T08:00:00Z",
+      workbook: { standard: "MFRS", level: "Company", unit: "RM", year_end: "2020-12-31" }, imported_at: null, imported: null,
+    };
+    mockFetch(routes(progress({ status: "done", map_saved: true }), {
+      "GET /api/runs/5/starting-workbook": { body: { starting_workbook: book } },
+      "POST /api/runs/5/setup": (init) => {
+        sent = JSON.parse(String(init?.body));
+        return { body: { run: run({ id: 5, status: "ready" }) } };
+      },
+    }));
+    render(<SetupPage runId={5} />);
+    // With last year's workbook attached, the note follows last year unless the person picks otherwise.
+    expect(await screen.findByRole("radio", { name: "As last year" })).toBeChecked();
+    fireEvent.click(screen.getByRole("radio", { name: "By topic" }));
+    fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+    await waitFor(() => expect(sent.policies).toBe("by_topic"));
+  });
+
+  it("offers only Whole and By topic without last year's workbook, and hides the choice when the notes are off", async () => {
+    await ready();
+    expect(screen.getByRole("radio", { name: "Whole" })).toBeChecked();
+    expect(screen.queryByRole("radio", { name: "As last year" })).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "Notes" }));
+    expect(screen.queryByRole("radio", { name: "Whole" })).toBeNull();
   });
 
   it("shows the server's refusal when the setup is refused", async () => {
