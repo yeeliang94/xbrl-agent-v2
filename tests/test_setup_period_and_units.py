@@ -122,32 +122,31 @@ def test_a_this_year_only_run_fills_the_first_time_template_with_no_prior_year(t
     assert read.cells and {key[1] for key in read.cells} == {"CY"}
 
 
-def test_the_reader_may_suggest_first_statements_and_setup_asks_the_person(signed_in):
+def test_the_reader_may_suggest_first_statements_without_a_question_card(signed_in):
     run_id = mapped_run(signed_in)
     first = fakes.finding("yes", (2, 3), "Every statement has one column of amounts.")
     with db.connect(immediate=True) as conn:
         reading.save_map(conn, run_id, fakes.good_map(first_statements=first), [])
     setup = signed_in.get(f"/api/runs/{run_id}/setup").json()["setup"]
     assert setup["first_statements"]["value"] == "yes"
-    card = next(q for q in setup["questions"] if q["field"] == "period")
-    assert card["question"] == "No figures for last year were found. Are these the company's first financial statements?"
-    assert (card["reason"], card["pages"]) == ("Every statement has one column of amounts.", [2, 3])
-    assert [(c["value"], c["label"], c["suggested"]) for c in card["choices"]] == [
-        ("only", "Yes, this year only", True), ("both", "No, this year and last year", False)]
+    assert setup["first_statements"]["reason"] == "Every statement has one column of amounts."
+    # The form takes the suggestion and the person checks it there: no card stops the setup.
+    assert setup["questions"] == []
     # The suggestion is never saved by itself: the run stays at both years until a person confirms.
     with db.connect() as conn:
         assert conn.execute("SELECT first_statements FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()[0] == 0
 
 
-@pytest.mark.parametrize("first", [None, "no"])
-def test_setup_does_not_ask_when_the_reader_saw_last_year_or_never_looked(signed_in, first):
+def test_unsure_suggestions_fill_the_form_and_an_unknown_standard_is_marked_to_check(signed_in):
     run_id = mapped_run(signed_in)
-    if first:
-        with db.connect(immediate=True) as conn:
-            reading.save_map(conn, run_id, fakes.good_map(
-                first_statements=fakes.finding(first, (2,), "Two columns of amounts.")), [])
+    with db.connect(immediate=True) as conn:
+        reading.save_map(conn, run_id, fakes.good_map(
+            standard=fakes.finding("unknown", (2,), "The note names neither standard."),
+            unit=fakes.finding("RM", (2,), "No unit above the amounts.", unsure=True)), [])
     setup = signed_in.get(f"/api/runs/{run_id}/setup").json()["setup"]
-    assert [q for q in setup["questions"] if q["field"] == "period"] == []
+    assert setup["questions"] == []
+    assert setup["standard"]["unsure"] is True
+    assert (setup["unit"]["value"], setup["unit"]["unsure"]) == ("RM", True)
 
 
 def test_the_readers_first_statements_finding_is_checked_like_the_rest_of_the_map():
