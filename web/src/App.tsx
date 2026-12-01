@@ -62,7 +62,7 @@ export function App() {
       {route.name === "runs" && <RunsPage user={user} />}
       {route.name === "new-run" && <NewRunPage />}
       {route.name === "setup" && <SetupPage key={route.runId} runId={route.runId} />}
-      {route.name === "run" && <RunPage key={route.runId} runId={route.runId} user={user} />}
+      {route.name === "run" && <RunPage key={route.runId} runId={route.runId} view={route.view ?? null} user={user} />}
     </AppShell>
   );
 }

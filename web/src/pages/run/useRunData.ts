@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { startTransition, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   api,
   type AcceptAll,
@@ -99,7 +99,8 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
       lastEvent.current = Math.max(lastEvent.current, next.last_id);
       fresh.push(...next.events);
       // Two reads may overlap (a poll and a refresh): keep each event once.
-      if (next.events.length) setEvents((old) => [...old, ...next.events.filter((e) => !old.some((o) => o.id === e.id))]);
+      // The agents' news is drawn at low priority, so a click or key press never waits behind it.
+      if (next.events.length) startTransition(() => setEvents((old) => [...old, ...next.events.filter((e) => !old.some((o) => o.id === e.id))]));
       if (!next.has_more || next.events.length === 0) break;
     }
     return fresh;
@@ -168,7 +169,9 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
   }, [runId, loadReview, loadRounds, loadEvents]);
 
   useEffect(() => {
-    setStatement((old) => (old && old.statement === code && old.order === order ? old : null));
+    // Switching between As printed and Template keeps the statement on screen until the other order arrives,
+    // so the grid never flashes empty. Another statement clears it, so no figure of the last one is clicked.
+    setStatement((old) => (old && old.statement === code ? old : null));
     loadStatement().catch((failure) => setError(errorMessage(failure)));
   }, [code, order, loadStatement]);
 
@@ -195,7 +198,7 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
         if (waiting || fresh.some((e) => END_KINDS.has(e.kind)) || tick % RUN_EVERY === 0) {
           const now = await api.run(runId);
           if (!live) return;
-          setRun(now);
+          startTransition(() => setRun(now));
           await loadQuestions();
           if (!isBusy(now)) {
             // The closing lines of the stage arrive with the last read.

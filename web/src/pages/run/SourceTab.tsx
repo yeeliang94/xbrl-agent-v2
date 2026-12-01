@@ -35,10 +35,12 @@ export interface SourceTabProps {
   changed: Set<string>;
   onSelect: (selection: Selection) => void;
   onChanged: () => Promise<void>;
+  /** Right was saved on the figure: move on to the next item for review. */
+  onConfirmed?: () => void;
 }
 
 /** The Source tab: the selected figure, line or statement, then its page. */
-export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged }: SourceTabProps) {
+export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged, onConfirmed }: SourceTabProps) {
   const found = findCell(statement, selection);
   const line = findLine(statement, selection);
   const fields = useFields(runId, statement.statement, !busy && (found !== null || line !== null));
@@ -54,7 +56,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
     await onChanged();
   }
 
-  const props: DetailProps = { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment: comment };
+  const props: DetailProps = { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment: comment, onConfirmed };
 
   if (found) {
     return (

@@ -1,0 +1,49 @@
+/* Hints (Modern Web Guidance, interest-triggered tooltips and hovercards). The browser shows them; these
+   rules only place and draw them. A hint repeats or explains its button, so it is never the only way to a
+   fact: the same text is in the review panel. */
+[interestfor] { interest-delay-start: var(--hint-delay); interest-delay-end: var(--hint-leave); }
+.hint-tip, .hint-card {
+  inset: auto;
+  margin: var(--space-1);
+  overflow: visible;
+  opacity: 0;
+  transition: opacity var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+}
+.hint-tip:popover-open, .hint-card:popover-open { opacity: 1; transition-duration: var(--enter); }
+@starting-style { .hint-tip:popover-open, .hint-card:popover-open { opacity: 0; } }
+/* The name of an icon button: dark, small, under the button (a toolbar runs sideways, so a hint beside a
+   button would cover the next one). */
+.hint-tip {
+  position-area: block-end;
+  position-try-fallbacks: flip-block;
+  padding: var(--space-1) var(--space-2);
+  border: var(--hairline) solid transparent;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: var(--text-sm);
+  line-height: var(--leading-sm);
+  white-space: nowrap;
+}
+/* What lies behind a mark: a white card under the figure, its right edge on the figure's. */
+.hint-card {
+  position-area: block-end span-inline-start;
+  position-try-fallbacks: flip-block, flip-inline;
+  width: var(--hint-card-w);
+  padding: var(--space-3) var(--space-4);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--float);
+  text-align: left;
+  font-weight: var(--weight-regular);
+  font-variant-numeric: normal;
+  white-space: normal;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.hint-card:popover-open { display: flex; }
+.hint-card > b { font-weight: var(--weight-semibold); }
+/* Once one hint shows, the next shows without waiting, so a toolbar can be read along. */
+:has(> [interestfor]:interest-source) > [interestfor], .tb:has(:interest-source) [interestfor] { interest-delay-start: 0s; }
