@@ -13,6 +13,8 @@
 .wh .spacer, .bar .spacer, .page-header .spacer { flex: 1; }
 .wh h2 { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .wb { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-5) var(--space-5); }
+/* A statement's grid can be scrolled from the keyboard (Modern Web Guidance, responsive tables). */
+.wb[tabindex]:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
 /* A table reaches into the panel's padding by its cell padding, so its text starts on the title's line. */
 .wb > table, .wb > * > .tbl { width: calc(100% + 2 * var(--space-3)); margin: 0 calc(-1 * var(--space-3)); }
 .work-failure { flex: none; display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-5) var(--space-5) 0; }
@@ -23,8 +25,12 @@
 /* The statement grid (prototypes/run-screen-prototype.html). Number cells are never animated.
    Lines: thin between rows and between figure columns; darker above each section and where one entity's
    columns start. */
-.grid { border-collapse: collapse; width: 100%; table-layout: fixed; }
-.grid th {
+/* A few figure columns: each takes its share of the width (set on its col) but never less than a figure's
+   minimum, so the browser lays the table out from its content. Many columns: fixed widths that scroll. */
+.grid { border-collapse: collapse; width: 100%; table-layout: auto; }
+.grid.wide { table-layout: fixed; }
+.grid:not(.wide) td.v, .grid:not(.wide) thead th.n { min-width: var(--grid-num-w); }
+.grid thead th {
   position: sticky;
   top: 0;
   background: var(--panel);
@@ -39,17 +45,18 @@
   text-overflow: ellipsis;
   border-bottom: var(--hairline) solid var(--line);
 }
-.grid th.n { text-align: right; }
+.grid thead th.n { text-align: right; }
 .grid tr.eh th { color: var(--ink); text-align: center; border-bottom-color: var(--line); }
 .grid tr.eh td { border: 0; background: var(--panel); position: sticky; top: 0; z-index: 1; }
 .grid tr.ph th { top: var(--grid-head-h); }
 .grid .split { border-left: var(--hairline) solid var(--edge); }
 .grid td.v:not(.split), .grid th.n:not(.split) { border-left: var(--hairline) solid var(--line); }
-.grid td { height: var(--grid-row-h); padding: 0; border-bottom: var(--hairline) solid var(--line); }
-.grid th.lab { width: auto; }
+.grid td, .grid tbody th { height: var(--grid-row-h); padding: 0; border-bottom: var(--hairline) solid var(--line); }
+/* A line's name is its row's header (th), drawn like any other cell. */
+.grid tbody th { font-weight: var(--weight-regular); text-align: left; }
 .grid tr.hd td { font-weight: var(--weight-semibold); padding: var(--space-5) var(--space-3) var(--space-2); border-top: var(--hairline) solid var(--edge); }
 .grid tr.hd.first td { padding-top: var(--space-3); border-top: 0; }
-.grid tr.tot td { font-weight: var(--weight-semibold); }
+.grid tr.tot > * { font-weight: var(--weight-semibold); }
 /* A rule above a total's figures only, none where the total has no figure. It runs the full width of the
    figure's column and is drawn on the grey row line itself, so it starts and ends on the grid's column lines.
    It sits above the figure's button, so it stays visible when the figure is hovered or selected. */
@@ -64,19 +71,18 @@
   z-index: 1;
   pointer-events: none;
 }
-.grid tr.emp td { color: var(--faint); }
+.grid tr.emp > * { color: var(--faint); }
 /* Many figure columns (changes in equity): the line names stay pinned while the figures scroll sideways. */
-.grid.wide th.lab, .grid.wide td.lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
-.grid.wide th.lab { z-index: 3; }
-.grid tr:not(.hd):hover td { background: var(--tint); }
-.grid tr.rsel td, .grid.wide tr.rsel td.lab { background: var(--accent-soft); }
-.grid.wide tr:not(.hd):not(.rsel):hover td.lab { background: var(--tint); }
+.grid.wide .lab { position: sticky; left: 0; z-index: 2; background: var(--panel); width: var(--grid-label-min-w); }
+.grid.wide thead th.lab { z-index: 3; }
+.grid tbody tr:not(.hd):hover > * { background: var(--tint); }
+.grid tr.rsel > * { background: var(--accent-soft); }
 /* A name and its status on one line, the status at the right end and centred on the name. */
 .lab-in { display: flex; align-items: center; gap: var(--space-3); min-width: 0; }
 .lab-in .lab-name { min-width: 0; }
 .grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; }
 /* Corner marks, as in a spreadsheet: orange for a comment, grey for a figure the agent was unsure of. */
-.grid td.v.mk::after, .grid td.v.un::after, .grid td.lab.mk::after {
+.grid td.v.mk::after, .grid td.v.un::after, .grid tbody .lab.mk::after {
   content: "";
   position: absolute;
   top: 0;
@@ -86,7 +92,7 @@
   border-color: transparent var(--accent) transparent transparent;
 }
 .grid td.v.un:not(.mk)::after { border-right-color: var(--faint); }
-.grid:not(.wide) td.lab.mk { position: relative; }
+.grid:not(.wide) tbody .lab.mk { position: relative; }
 .grid td.v { text-align: right; font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
 /* The selected figure's ring sits on its rounded button, the same shape as the hover box. */
 .grid td.v.sel .cell-btn { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }

@@ -26,6 +26,8 @@ export function IconButton({ label, pressed, className, children, type = "button
 /** Line icons drawn on a 16 by 16 grid, as in the prototype. */
 const ICONS = {
   close: [{ d: "M4 4l8 8M12 4l-8 8" }],
+  previous: [{ d: "M10 3.5 5.5 8l4.5 4.5" }],
+  next: [{ d: "M6 3.5 10.5 8 6 12.5" }],
   alignLeft: [{ d: "M2 4h12M2 8h8M2 12h10" }],
   alignCenter: [{ d: "M2 4h12M4 8h8M3 12h10" }],
   alignRight: [{ d: "M2 4h12M6 8h8M4 12h10" }],

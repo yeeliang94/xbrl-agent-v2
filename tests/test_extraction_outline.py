@@ -93,6 +93,26 @@ def test_advice_after_a_save_names_signs_double_bookings_catch_alls_and_empty_fa
                            ("CY", "PY")) == []
 
 
+def test_a_face_row_whose_lines_fall_short_of_the_printed_amount_gets_advice(sofp):
+    # Berkat Pasifik (owner, 1 December 2026): RM 3 of small lines saved, RM 4,700,000 of combined land and
+    # buildings left on no line. The advice comes whichever field was saved: the face row or a line under it.
+    outline, _, _ = sofp
+    line = next(d for d in outline.descendants("FP-s39") if outline.fields[d].kind == ol.LINE)
+    saved = _saved(outline, {(line, "CY"): 3.0})
+    saved[(outline.fields["FP-s39"].concept_uuid, "CY")] = {"value": 3.0, "stated_value": 4_700_003.0,
+                                                           "children_status": None}
+    for written in ([(line, "CY")], [("FP-s39", "CY")]):
+        text = "\n".join(feedback.points(outline, saved, written, ("CY", "PY")))
+        assert ("FP-s39 Property, plant and equipment prints 4,700,003 for this year, but its sub-sheet lines add "
+                "up to 3, so 4,700,000 of what the report prints is on none of them") in text
+        assert "only lines can be typed" in text
+    # Lines that agree with the printed amount, or a year with no printed amount, get no such advice.
+    saved[(outline.fields["FP-s39"].concept_uuid, "CY")]["stated_value"] = 3.0
+    assert not [p for p in feedback.points(outline, saved, [(line, "CY")], ("CY", "PY")) if "prints" in p]
+    saved[(outline.fields["FP-s39"].concept_uuid, "CY")]["stated_value"] = None
+    assert not [p for p in feedback.points(outline, saved, [(line, "CY")], ("CY", "PY")) if "prints" in p]
+
+
 def test_coverage_finds_the_printed_lines_and_tolerates_wording():
     contents = {2: fakes.good_page(2)}
     printed = coverage.printed_lines(contents, [2])

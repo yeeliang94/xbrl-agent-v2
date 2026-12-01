@@ -38,8 +38,14 @@ def heading(label: str, kind: str) -> Optional[str]:
     return None
 
 
-def calculated_total(label: str, is_total: bool, total: Optional[str]) -> Optional[str]:
-    """2. Overwriting a calculated total with a typed value."""
+def calculated_total(label: str, is_total: bool, total: Optional[str], agent: bool = False) -> Optional[str]:
+    """2. Overwriting a calculated total with a typed value. An agent saves only on cells the template lets a
+    person type into, never on a total, which mTool works out with its formula (owner, 1 December 2026): a
+    total kept with no breakdown would show in the app but never reach the filing. A person may still keep one,
+    and an import keeps one a person typed over the formula."""
+    if is_total and agent and total != "printed":
+        return (f"{label} is worked out by the template's formula, so save its amount on the lines under it; "
+                "you may also record the amount the report prints as printed, so the checks compare the two.")
     if is_total and total is None:
         return (f"{label} is added up from the lines under it, so save those lines, "
                 "or save this total as printed or as a total with no breakdown.")
