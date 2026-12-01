@@ -1,25 +1,43 @@
-import type { ButtonHTMLAttributes, ReactNode } from "react";
+import { useId, type ButtonHTMLAttributes, type MouseEvent, type ReactNode } from "react";
+import { Hint, hintFor } from "./Hint";
 import "./IconButton.css";
 
 export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  /** Spoken name and tooltip. */
+  /** Spoken name, also shown in the app's dark label on hover or keyboard focus. */
   label: string;
+  /** Only for a button that stays on or off (Bold, an alignment). An action button leaves it out. */
   pressed?: boolean;
   children: ReactNode;
 }
 
-export function IconButton({ label, pressed, className, children, type = "button", ...rest }: IconButtonProps) {
+/** An icon-only button. When it cannot act now it is marked unavailable but stays focusable, so the
+ * keyboard is never thrown off it (Modern Web Guidance, toolbar). Its name shows in the app's own hint,
+ * never the browser's title box. */
+export function IconButton({ label, pressed, className, children, type = "button", disabled, onClick, ...rest }: IconButtonProps) {
+  const hint = useId();
+  function click(event: MouseEvent<HTMLButtonElement>) {
+    if (disabled) {
+      event.preventDefault();
+      return;
+    }
+    onClick?.(event);
+  }
   return (
-    <button
-      type={type}
-      className={["icon-btn", pressed ? "on" : "", className ?? ""].filter(Boolean).join(" ")}
-      aria-label={label}
-      title={label}
-      aria-pressed={pressed}
-      {...rest}
-    >
-      {children}
-    </button>
+    <>
+      <button
+        type={type}
+        className={["icon-btn", className ?? ""].filter(Boolean).join(" ")}
+        aria-label={label}
+        aria-pressed={pressed}
+        aria-disabled={disabled || undefined}
+        onClick={click}
+        {...hintFor(hint)}
+        {...rest}
+      >
+        {children}
+      </button>
+      <Hint id={hint}>{label}</Hint>
+    </>
   );
 }
 

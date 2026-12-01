@@ -1,6 +1,6 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { Button } from "./Button";
 import { Dialog } from "./Dialog";
 
@@ -39,25 +39,27 @@ describe("Dialog", () => {
     expect(screen.getByRole("button", { name: "Open" })).toHaveFocus();
   });
 
-  it("closes with Escape and with a click outside", () => {
+  it("is the browser's own modal dialog, named by its title, closed by Escape or a click outside", () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    const dialog = screen.getByRole("dialog", { name: "Prepare mTool file" });
+    // showModal(): the browser closes off the page behind and keeps focus inside, so no trap is drawn by hand.
+    expect(dialog.tagName).toBe("DIALOG");
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(dialog).not.toHaveAttribute("aria-modal");
+    // A click outside closes it in the browser (closedby), as does Escape.
+    expect(dialog).toHaveAttribute("closedby", "any");
+    fireEvent.keyDown(dialog, { key: "Escape" });
     expect(screen.queryByRole("dialog")).toBeNull();
-
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    fireEvent.mouseDown(screen.getByRole("dialog").parentElement!);
-    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByRole("button", { name: "Open" })).toBeInTheDocument();
+    showModal.mockRestore();
   });
 
-  it("keeps Tab inside the dialog", () => {
-    render(<Harness />);
-    fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    const prepare = screen.getByRole("button", { name: "Prepare" });
-    prepare.focus();
-    fireEvent.keyDown(prepare, { key: "Tab" });
-    expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
-    fireEvent.keyDown(screen.getByRole("button", { name: "Cancel" }), { key: "Tab", shiftKey: true });
-    expect(prepare).toHaveFocus();
+  it("tells its owner once when the browser closes it", () => {
+    const onClose = vi.fn();
+    render(<Dialog open title="Delete run" onClose={onClose} />);
+    fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });

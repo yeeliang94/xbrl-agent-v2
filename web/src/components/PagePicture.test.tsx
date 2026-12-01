@@ -66,9 +66,9 @@ describe("Page picture", () => {
     mockFetch({ "GET /api/runs/22/document": { body: { document: { page_count: 2 } } } });
     render(<PagePicture runId={22} page={1} />);
     fireEvent.load(screen.getByRole("img", { name: "Page 1", hidden: true }));
-    expect(await screen.findByRole("button", { name: "Previous page" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Previous page" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
-    expect(screen.getByRole("button", { name: "Next page" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.error(screen.getByRole("img", { name: "Page 2" }));
     expect(screen.getByText("No picture of this page")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to page 1" })).toBeInTheDocument();

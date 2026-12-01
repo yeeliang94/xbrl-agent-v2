@@ -1049,3 +1049,42 @@ person typed over the formula. The demo run now saves its three whole amounts on
 
 - **Checks:** server tests 1,136 passed (one demo score updated for the three extra scored lines); web
   build and tests unchanged (358 passed). **Not run:** a live figures run.
+
+## A fluid review workspace (1 December 2026)
+
+Owner approved `prototypes/review-workspace-prototype.html` and `prototypes/fluid-prototype.html`, from a
+review of the app against Google's Modern Web Guidance, and set the browsers to Chrome and Edge 151 or
+later. New rules are in `docs/design.md`, "Behaviour", and the browser line in `AGENTS.md`.
+
+- **Statement grid.** A figure's box, hover box and edit field fill the row, also when a line name wraps.
+  The pinned line names no longer cover the first 12px of the first figure column. The chosen figure stays
+  clear of the sticky header and pinned names; sideways swipes stay in the grid; the header keeps its line
+  and darkens while rows pass under it; the scroll bar can be seen. A marked figure shows its doubt or
+  comment on hover or keyboard focus.
+- **Typing over a figure.** On a chosen figure, typing or Enter or F2 edits it in place; Enter saves and
+  moves down, Escape puts it back, a refusal stays on the field in one sentence (`figureEdit.ts`).
+- **Review queue.** A figure or note opened from For review shows "2 of 5" with Previous and Next above
+  it; Right confirms the figure and opens the next item. For review items show their reason on hover.
+- **Note editor.** The toolbar is one Tab stop with named groups; buttons are marked unavailable, never
+  switched off, so focus stays put; changes made while one saves are sent in order, not dropped;
+  Ctrl+B, I and U work on the note; only toggles say "pressed"; Copy is announced.
+- **Review panel.** Tabs: the browser moves between them, the underline slides, each tab keeps its own
+  scroll, a tab change cross-fades. Activity lists an agent's steps newest first and only its clock ticks
+  each second; steps off screen are not laid out. The comment box grows with its text and opens smoothly
+  under Wrong.
+- **Shared parts.** `Dialog` is the browser's dialog (`showModal`). `Select` is the browser's select in
+  the app's look. `Toast` is a top-layer popover. New `Hint` for button names and mark details. Icon
+  buttons use `aria-disabled`.
+- **Speed and navigation.** The agents' news is drawn at low priority so clicks never wait behind it;
+  switching As printed and Template keeps the grid until the other order arrives. The address and the
+  browser tab name the open statement, note or page; Back, Forward and reload return to it. Page pictures
+  keep their space before they load. Less motion keeps a slow spinner; Windows high contrast keeps focus,
+  selection, switches and statuses visible.
+- **Checks:** server tests 1,136 passed; web build passed; web tests 365 passed; the run screen, a dialog
+  with a dropdown, the note toolbar (with test notes), Activity with an agent at work (test steps), Back,
+  Forward and reload, high contrast and less motion checked in Chromium 158. **Not run:** a live agent run
+  (no report document in the cloud session, and no web access to fetch a public one).
+- **Follow-ups done the same day:** the note page re-reads its cells only when the note, the selection or
+  the person's comments change; grid rows redraw only when their own figures, marks or selection change
+  (`FigureRow.tsx`); `RunPage.tsx` split from 621 to 404 lines (`useRunScreen.ts` holds what is open and
+  how it opens, `RunAction.tsx` the main action button).

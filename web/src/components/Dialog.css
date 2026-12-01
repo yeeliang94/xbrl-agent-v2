@@ -1,27 +1,42 @@
-.scrim {
-  position: fixed;
-  inset: 0;
-  background: var(--scrim);
-  display: grid;
-  place-items: center;
-  z-index: 20;
-  animation: fade .2s;
-}
-.dlg {
+/* The browser's own dialog, in the app's look: white, radius 10, a line and one soft shadow, over the grey
+   scrim. It fades and rises a little as it opens and fades a little faster as it closes. */
+dialog.dlg {
   width: var(--dialog-w);
-  background: var(--panel);
+  max-width: calc(100vw - 2 * var(--space-6));
+  max-height: calc(100dvh - 2 * var(--space-7));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
   border: var(--hairline) solid var(--line);
   border-radius: var(--radius);
-  padding: var(--space-5);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--float);
+  opacity: 0;
+  translate: 0 var(--rise);
+  transition: opacity var(--exit), translate var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+}
+dialog.dlg[open] {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  outline: none;
-  box-shadow: var(--float);
-  animation: pop .3s var(--ease);
+  opacity: 1;
+  translate: 0 0;
+  transition-duration: var(--enter);
+  transition-timing-function: var(--ease);
 }
+@starting-style { dialog.dlg[open] { opacity: 0; translate: 0 var(--rise); } }
+dialog.dlg::backdrop {
+  background: var(--scrim);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+}
+dialog.dlg[open]::backdrop { opacity: 1; transition-duration: var(--enter); }
+@starting-style { dialog.dlg[open]::backdrop { opacity: 0; } }
 .dlg-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
-.dlg.wide { width: var(--dialog-wide-w); max-height: 90vh; overflow: auto; }
+dialog.dlg.wide { width: var(--dialog-wide-w); }
 /* Pushes the buttons after it to the right, leaving the ones before it on the left. */
 .dlg-actions .spacer { flex: 1; }
 .dlg-title > h2 { flex: 1; }

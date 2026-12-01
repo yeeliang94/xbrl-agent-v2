@@ -48,7 +48,12 @@ describe("Statement table", () => {
     const row = screen.getByText("Other receivables, deposits and prepayments").closest("tr") as HTMLElement;
     expect(within(row).queryByText("Unsure")).toBeNull();
     expect(row.querySelector("td.v.un")).not.toBeNull();
-    expect(within(row).getByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("title", "Unsure");
+    // The doubt is in a hint card the browser opens on hover or keyboard focus, not in a title box.
+    const figure = within(row).getByRole("button", { name: "Other receivables, deposits and prepayments, This year" });
+    expect(figure).not.toHaveAttribute("title");
+    const card = document.getElementById(figure.getAttribute("interestfor")!);
+    expect(card).toHaveAttribute("popover", "hint");
+    expect(card).toHaveTextContent(/^Unsure/);
     const total = screen.getByText("Total equity and liabilities").closest("tr") as HTMLElement;
     expect(within(total).getByText("Does not tally")).toBeInTheDocument();
   });

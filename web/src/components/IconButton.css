@@ -1,6 +1,6 @@
 .icon-btn {
-  width: var(--control-sm-h);
-  height: var(--control-sm-h);
+  min-width: var(--control-sm-h);
+  min-height: var(--control-sm-h);
   border-radius: var(--radius-sm);
   border: 0;
   background: none;
@@ -11,7 +11,7 @@
   flex: none;
   transition: background var(--fast), color var(--fast);
 }
-.icon-btn:hover, .icon-btn.on { background: var(--bg); color: var(--ink); }
-.icon-btn:disabled { color: var(--faint); cursor: default; background: none; }
+.icon-btn:hover, .icon-btn[aria-pressed="true"] { background: var(--bg); color: var(--ink); }
+.icon-btn[aria-disabled="true"] { color: var(--faint); cursor: default; background: none; }
 .icon-btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 .icon-btn svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }

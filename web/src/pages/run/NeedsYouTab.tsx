@@ -1,10 +1,11 @@
-import { useState, type KeyboardEvent } from "react";
+import { useId, useState, type KeyboardEvent } from "react";
+import { Hint, hintFor } from "../../components/Hint";
 import { errorMessage, type FigurePlace, type NeedsYou, type NeedsYouItem } from "../../api";
 import { Button } from "../../components/Button";
 import { Status } from "../../components/Status";
 
 /** The reason each kind of item waits for a person. */
-function reason(item: NeedsYouItem): string {
+export function reason(item: NeedsYouItem): string {
   switch (item.kind) {
     case "failed_check":
       return "Check failed";
@@ -38,7 +39,7 @@ export interface OpenOptions {
 }
 
 /** What to carry when an item opens. */
-function openOptions(item: NeedsYouItem, stay = false): OpenOptions {
+export function openOptions(item: NeedsYouItem, stay = false): OpenOptions {
   return {
     failure: item.kind === "failed_check" ? item.message : undefined,
     comment: item.kind === "agent_comment" && item.statement === "NOTES" && !item.note_id && !item.report_id ? item.comment_id ?? undefined : undefined,
@@ -119,6 +120,7 @@ function itemKeys(items: NeedsYouItem[]): string[] {
 
 /** Everything that waits for a person, in the server's order: one line each. */
 export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, onClear, others = false }: NeedsYouTabProps) {
+  const hints = useId();
   if (extracting) return <div className="empty">Shown when the agents finish</div>;
   if (!needs) return <div className="empty">Loading items for review</div>;
   const keys = itemKeys(needs.items);
@@ -149,12 +151,20 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
         item.kind === "alike" ? (
           <Alike key={`alike-${index}`} item={item} busy={busy} onOpen={onOpen} onAccept={onAcceptAlike} />
         ) : (
-          <button key={keys[index]} type="button" className="nyi" data-i={index} title={item.message} onClick={() => onOpen(item, openOptions(item))}>
-            <span className="dh">
-              <span className="nyi-title">{item.title}</span>
-              <Status kind={item.kind === "note_too_long" || item.kind === "failed_check" ? "failure" : "neutral"}>{reason(item)}</Status>
-            </span>
-          </button>
+          <div key={keys[index]} className="nyi-wrap">
+            {/* Why it needs a look shows on hover or keyboard focus, in place of a title box. */}
+            <button type="button" className="nyi" data-i={index} onClick={() => onOpen(item, openOptions(item))} {...(item.message ? hintFor(`${hints}-${index}`) : {})}>
+              <span className="dh">
+                <span className="nyi-title">{item.title}</span>
+                <Status kind={item.kind === "note_too_long" || item.kind === "failed_check" ? "failure" : "neutral"}>{reason(item)}</Status>
+              </span>
+            </button>
+            {item.message && (
+              <Hint id={`${hints}-${index}`} kind="card">
+                <span>{item.message}</span>
+              </Hint>
+            )}
+          </div>
         ),
       )}
     </div>

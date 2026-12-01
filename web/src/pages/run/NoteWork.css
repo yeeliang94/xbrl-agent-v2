@@ -10,8 +10,11 @@
 .wh .status { flex: none; }
 
 .tb { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1); padding: 0 var(--space-5) var(--space-3); }
-.tb .spacer { flex: 1; }
-.tb-div { width: var(--hairline); height: var(--leading); background: var(--line); margin: 0 var(--space-1); }
+/* Cell, Row, Column or Table keeps to the right edge, also when a narrow panel wraps it onto its own line. */
+.tb-scope { margin-left: auto; display: flex; }
+/* Drawn as a border, so it stays in Windows high contrast. */
+.tb-div { width: 0; height: var(--leading); border-left: var(--hairline) solid var(--line); margin: 0 var(--space-1); }
+.tb-group { display: flex; align-items: center; gap: var(--space-1); }
 .glyph { font-size: var(--text); line-height: 1; font-family: var(--paper-font); }
 .work-note-error { flex: none; padding: 0 var(--space-5) var(--space-3); }
 
