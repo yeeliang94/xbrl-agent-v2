@@ -347,7 +347,8 @@ CREATE TABLE IF NOT EXISTS run_setup (
     first_statements  INTEGER NOT NULL DEFAULT 0,        -- 1: first financial statements, no prior year
     unit              TEXT NOT NULL DEFAULT 'RM',        -- the report's unit, as printed (RM, RM'000)
     year_end          TEXT,                              -- YYYY-MM-DD, confirmed at setup
-    notes_included    INTEGER NOT NULL DEFAULT 1         -- 0: the person switched the notes off at setup
+    notes_included    INTEGER NOT NULL DEFAULT 1,        -- 0: the person switched the notes off at setup
+    policies          TEXT NOT NULL DEFAULT 'whole'      -- the accounting policies note: whole, by_topic, as_last_year
 );
 
 -- The confirmed layout of each statement in a run.

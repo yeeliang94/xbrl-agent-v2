@@ -301,7 +301,7 @@ for the owner to confirm; the ninth is the owner's decision). Each is the
 whole `detail`:
 
 1. A value in a heading: "`<field>` is a heading and cannot hold a value, so save the figure on a line under it."
-2. A typed value on a calculated total: "`<field>` is added up from the lines under it, so save those lines, or save this total as printed or as a total with no breakdown."
+2. A typed value on a calculated total: "`<field>` is added up from the lines under it, so save those lines, or save this total as printed or as a total with no breakdown." An agent saves only on lines, never on a total, which mTool works out with its formula (owner, 1 December 2026): a typed value or a total with no breakdown from an agent is refused with "`<field>` is worked out by the template's formula, so save its amount on the lines under it; you may also record the amount the report prints as printed, so the checks compare the two." A person may still keep a total with no breakdown, and an import keeps one a person typed over the formula.
 3. A total with no breakdown whose saved lines add to another amount: "The lines under `<field>` already add up to `<amount>`, so correct or clear them before saving this total with no breakdown."
 4. A zero that no printed amount backs (agents only): "Give the printed amount of the line that shows this zero, such as 0 or a dash, because a zero needs a printed source like any other figure." A zero whose printed lines add to zero is accepted.
 5. A value that is not the sum of its printed lines (agents only). A line given with no amount: "Give the printed amount of each line given for this figure, so the value can be checked against them." Lines that add to another number: "The printed lines given add up to `<amount>` but the value given is `<amount>`, so check the sign of each line and whether a line is missing, because a value must be the sum of its printed lines and not a number found by subtraction."
@@ -934,9 +934,20 @@ or `"auditors_report"`.
   "standard": "MFRS", "level": "Company", "unit": "RM",
   "statements": [{"statement": "SOFP", "layout": "CuNonCu", "included": true, "pages": [13]}],
   "notes_included": true,
+  "policies": "whole",
   "notes": [{"number": "4", "title": "Revenue", "first_page": 23, "last_page": 23}]
 }
 ```
+
+- `policies` says how the notes agent places the accounting policies note
+  (owner, 1 December 2026): `"whole"` in the field for the policies as a
+  whole (the default when it is left out), `"by_topic"` split into the
+  topic fields, or `"as_last_year"` as the run's starting workbook placed
+  it. `"as_last_year"` needs a starting workbook. Refusals: "Choose how the
+  accounting policies note is placed: whole, by topic or as last year.";
+  "No starting workbook is attached, so the accounting policies note cannot
+  follow last year: attach last year's workbook, or place the note whole or
+  by topic."
 
 - `statements` holds all five statements once each. `layout` is one of
   the statement's layouts for the chosen standard (`SuggestedSetup`), and

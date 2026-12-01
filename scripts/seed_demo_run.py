@@ -37,13 +37,13 @@ AGENT = store.Actor("agent", "seed")
 # them (outflows and expenses negative). "total" lines are printed totals.
 SOFP = ("mfrs-company-sofp-cunoncu-v1", 7, [
     ("Non-current assets", None),
-    (("SOFP-Sub-CuNonCu", 39), "Property, plant and equipment", 4812300, 4356900, "no_breakdown"),
+    (("SOFP-Sub-CuNonCu", 38), "Property, plant and equipment", 4812300, 4356900, None),
     (("SOFP-CuNonCu", 11), "Right-of-use assets", 386400, 441600, None),
-    (("SOFP-Sub-CuNonCu", 69), "Intangible assets", 92750, 110300, "no_breakdown"),
+    (("SOFP-Sub-CuNonCu", 66), "Intangible assets", 92750, 110300, None),
     (("SOFP-CuNonCu", 20), "Deferred tax assets", 64200, 58900, None),
     (("SOFP-CuNonCu", 23), "Total non-current assets", 5355650, 4967700, "printed"),
     ("Current assets", None),
-    (("SOFP-Sub-CuNonCu", 136), "Inventories", 1947800, 1702450, "no_breakdown"),
+    (("SOFP-Sub-CuNonCu", 135), "Inventories", 1947800, 1702450, None),
     (("SOFP-Sub-CuNonCu", 139), "Trade receivables", 2385600, 2104300, None),
     (("SOFP-Sub-CuNonCu", 166), "Other receivables, deposits and prepayments", 318450, 276900, None),
     (("SOFP-Sub-CuNonCu", 182), "Cash and bank balances", 1264900, 986750, None),
@@ -149,7 +149,7 @@ def _writes(conn, statement) -> list[store.FigureWrite]:
             writes.append(store.FigureWrite(
                 concept, period, "Company", value, [line], certainty="unsure" if unsure else "sure",
                 reason=_REASONS.get(printed, "") if (unsure or printed in _REASONS) else "",
-                total=how if how in ("printed", "no_breakdown") else None))
+                total=how if how == "printed" else None))
     return writes
 
 

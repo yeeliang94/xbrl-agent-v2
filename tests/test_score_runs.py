@@ -38,7 +38,7 @@ def test_the_table_has_scores_and_counts_and_no_company_or_figures(demo_with_wor
     lines = out.splitlines()
     assert lines[0].split()[:4] == ["Run", "Statement", "Complete", "Accurate"]
     all_row = next(line for line in lines if line.split()[:2] == [str(run_id), "All"])
-    assert all_row.split()[2:5] == ["98.6%", "95.7%", "94.3%"]
+    assert all_row.split()[2:5] == ["98.7%", "96.0%", "94.7%"]
     # Extra, sign only, scale, different, missing: one each; no zero left blank.
     assert next(line for line in lines if line.split()[:1] == ["SOFP"]).split()[6:12] == [
         "1", "1", "1", "1", "1", "0"]
