@@ -142,6 +142,37 @@ describe("Notes screen", () => {
     await waitFor(() => expect(within(toolbar).getByRole("button", { name: "Bold" })).toHaveAttribute("aria-pressed", "true"));
   });
 
+  it("keeps an undo for each of two quick changes, so both can be taken back", async () => {
+    const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue), "POST /api/runs/1/notes/2/undo": reply(revenue) } });
+    await openNote(nav, "List of notes", "Revenue");
+    fireEvent.click(await screen.findByText("11,930,400"));
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toHaveLength(1));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/undo")).toHaveLength(2));
+    const [first, second] = posts(fetch, "/api/runs/1/notes/2/undo").map((b) => b.history_id);
+    expect(first).toBeGreaterThan(second);
+  });
+
+  it("builds a change made during an undo on the undo's result, so the undone style stays undone", async () => {
+    const { fetch, nav } = show({ extra: { "POST /api/runs/1/notes/2/look": echoLook(revenue), "POST /api/runs/1/notes/2/undo": reply(revenue) } });
+    await openNote(nav, "List of notes", "Revenue");
+    fireEvent.click(await screen.findByText("11,930,400"));
+    fireEvent.click(screen.getByRole("button", { name: "Bold" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Undo" })).not.toHaveAttribute("aria-disabled"));
+    // Undo the bold, and set italic before the undo has come back.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/2/look")).toHaveLength(2));
+    const bolds = (blocks: unknown) => (JSON.stringify(blocks).match(/"bold":true/g) ?? []).length;
+    expect(bolds(posts(fetch, "/api/runs/1/notes/2/look")[1].blocks)).toBe(bolds(revenue.blocks));
+  });
+
   it("draws the server's review text, with the house style's double line", async () => {
     const cell = () => screen.getByText("18,642,300").closest("td") as HTMLElement;
     const first = show();

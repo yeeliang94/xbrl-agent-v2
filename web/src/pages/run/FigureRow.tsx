@@ -93,7 +93,8 @@ export interface CellView {
 export interface RowActions {
   onLine?: (row: StatementRow) => void;
   onCell: (row: StatementRow, key: string) => void;
-  save: (index: number, key: string, text: string, then: "down" | "stay") => Promise<string | null>;
+  /** Saves the edit with this number: its own line, whatever the list shows by the time it saves. */
+  save: (edit: number, key: string, text: string, then: "down" | "stay") => Promise<string | null>;
   cancel: (index: number, key: string) => void;
 }
 
@@ -105,7 +106,7 @@ export interface FigureRowProps {
   rowClass: string;
   labClass: string;
   cells: CellView[];
-  editing: { key: string; start: string; typed: boolean } | null;
+  editing: { id: number; key: string; start: string; typed: boolean } | null;
   hintPrefix: string;
   hasLine: boolean;
   actions: MutableRefObject<RowActions>;
@@ -148,10 +149,11 @@ export const FigureRow = memo(
             <td key={cell.key} className={cell.className} data-at={`${index}|${cell.key}`}>
               {typing && (
                 <CellEditor
+                  key={editing.id}
                   start={editing.start}
                   typed={editing.typed}
                   label={`${label}, ${cell.label}`}
-                  onSave={(value, then) => actions.current.save(index, cell.key, value, then)}
+                  onSave={(value, then) => actions.current.save(editing.id, cell.key, value, then)}
                   onCancel={() => actions.current.cancel(index, cell.key)}
                 />
               )}

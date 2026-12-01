@@ -206,7 +206,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const sideNeeds = section === "checks" && needs ? { ...needs, items: needs.items.filter((i) => i.kind !== "failed_check") } : needs;
   // The figure or note open from For review, and its place in that list.
   const queue = extracting ? [] : queueOf(sideNeeds?.items);
-  const at = queueIndex(queue, section === "notes" ? null : selection, section === "notes" ? noteView : null);
+  const at = queueIndex(queue, section === "notes" ? null : selection, section === "notes" ? noteView : null, screen.opened);
   // Right on a figure in the list opens the next one (or the one before, at the end of the list).
   const onConfirmed = () => {
     const next = at >= 0 ? queue[at + 1] ?? queue[at - 1] : undefined;

@@ -1,4 +1,4 @@
-import type { NeedsYouItem } from "../../api";
+import type { FigurePlace, NeedsYouItem } from "../../api";
 import { Icon, IconButton } from "../../components/IconButton";
 import { openOptions, reason, type OpenOptions } from "./NeedsYouTab";
 import type { NoteView } from "./NoteWork";
@@ -8,9 +8,15 @@ import type { Selection } from "./runModel";
  * or opened line by line from the list itself. */
 export const queueOf = (items: NeedsYouItem[] | undefined) => (items ?? []).filter((i) => i.kind !== "alike");
 
-/** Where the open figure or note sits in the queue, or -1 when it is not in it. */
-export function queueIndex(queue: NeedsYouItem[], selection: Selection, note: NoteView | null): number {
-  return queue.findIndex((item) => {
+/** The fields that tell one item from another across reloads of the list. */
+const itemKey = (i: FigurePlace & { kind?: string; title?: string }) =>
+  [i.kind, i.title, i.statement, i.concept_uuid, i.period, i.entity_scope, i.note_id, i.report_id, i.field_id].map((v) => v ?? "").join("|");
+
+/** Where the open figure or note sits in the queue, or -1 when it is not in it. A note or figure can be in
+ * the list more than once (a note to check that also has a gap in its source): the item the person opened
+ * is the one meant, so Next moves on from it. */
+export function queueIndex(queue: NeedsYouItem[], selection: Selection, note: NoteView | null, opened: FigurePlace | null = null): number {
+  const matches = (item: NeedsYouItem) => {
     if (note) return (note.kind === "note" && item.note_id === note.id) || (note.kind === "missing" && item.report_id === note.id);
     if (selection?.kind !== "cell" || item.note_id || item.report_id) return false;
     return (
@@ -19,7 +25,9 @@ export function queueIndex(queue: NeedsYouItem[], selection: Selection, note: No
       (item.entity_scope ?? "Company") === selection.entity_scope &&
       (!item.statement || item.statement === selection.statement)
     );
-  });
+  };
+  const mine = opened ? queue.findIndex((item) => itemKey(item) === itemKey(opened) && matches(item)) : -1;
+  return mine >= 0 ? mine : queue.findIndex(matches);
 }
 
 /** Above the figure or note opened from For review: why it is there, where it sits in the list, and the

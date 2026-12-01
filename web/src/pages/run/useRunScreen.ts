@@ -50,6 +50,8 @@ export function useRunScreen() {
   const [reportText, setReportText] = useState(false);
   const [compareNote, setCompareNote] = useState<NoteDifference | null>(null);
   const loaded = useRef<Loaded>({ statements: [], statement: null, busy: false, groups: [] });
+  // The item last opened from a list, so the review queue knows which of two items on one note is meant.
+  const [opened, setOpened] = useState<FigurePlace | null>(null);
 
   function openSection(next: Section) {
     setSection(next);
@@ -103,6 +105,7 @@ export function useRunScreen() {
    * shows, so it opens there with the check's explanation; everything else opens where the report prints it.
    * `stay` keeps the side panel on Needs you, for moving through that list with the keyboard. */
   function open(place: FigurePlace, { failure, stay = false, comment }: OpenOptions = {}) {
+    setOpened(place);
     setWhy(failure ?? null);
     reach(place, failure, stay);
     setFirstComment(comment ?? null);
@@ -159,6 +162,7 @@ export function useRunScreen() {
 
   return {
     loaded,
+    opened,
     why, arrival, section, setSection, order, setOrder, filter, setFilter, selection, tab, setTab, firstComment,
     noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote,
     openSection, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck, openTemplate,

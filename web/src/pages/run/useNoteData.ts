@@ -14,7 +14,9 @@ export interface NoteData {
   looking: boolean;
   /** Whether this person may undo a look change they made to the open note. */
   canUndo: boolean;
-  changeLook: (blocks: NoteBlock[]) => Promise<void>;
+  /** A look change, as what to do to the note's blocks: it is applied to the note as the server has it when
+   * the change's turn comes, so a change queued behind another, or behind an undo, builds on its result. */
+  changeLook: (make: (blocks: NoteBlock[]) => NoteBlock[] | null) => Promise<void>;
   undo: () => Promise<void>;
   moveTo: (noteId: number, nodeUuid: string | null) => Promise<void>;
   confirm: () => Promise<void>;
@@ -52,6 +54,8 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
   const queue = useRef<Promise<void>>(Promise.resolve());
   const waiting = useRef(0);
   const latest = useRef(0);
+  // The note as the server last gave it, in the queue's order: each queued change and undo starts from it.
+  const base = useRef<Note | null>(null);
   const [looking, setLooking] = useState(false);
   const [, setVersion] = useState(0);
   const openRef = useRef(openId);
@@ -155,19 +159,31 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
     }
   }
 
-  async function changeLook(blocks: NoteBlock[]) {
+  /** With nothing on its way, the note on screen is the server's: the queue starts from it. */
+  function startFrom(was: Note) {
+    if (waiting.current === 0 || base.current?.id !== was.id) base.current = was;
+  }
+
+  async function changeLook(make: (blocks: NoteBlock[]) => NoteBlock[] | null) {
     const was = note;
-    if (!was) return;
+    const shown = was && make(was.blocks);
+    if (!was || !shown) return;
+    startFrom(was);
     const mine = ++latest.current;
     // The change shows at once; the server's answer replaces it unless a newer change is already on screen.
-    setNote({ ...was, blocks });
+    setNote({ ...was, blocks: shown });
     await oneAtATime(() =>
       act(
         async () => {
-          const before = stack(seen(was).id);
-          const { note: changed, history_id } = await api.setNoteLook(runId, was.id, blocks);
+          // Built at its turn from the server's note, after every change and undo made before it.
+          const from = base.current ?? was;
+          const blocks = make(from.blocks);
+          if (!blocks) return;
+          const before = stack(seen(from).id);
+          const { note: changed, history_id } = await api.setNoteLook(runId, from.id, blocks);
           // The server names the history row it wrote. Without that, this change gets no undo entry.
-          undoable.current.set(was.id, { ids: history_id ? [...before, history_id] : before, revision: changed.revision });
+          undoable.current.set(from.id, { ids: history_id ? [...before, history_id] : before, revision: changed.revision });
+          base.current = changed;
           if (mine === latest.current) setNote(changed);
           setVersion((v) => v + 1);
         },
@@ -180,6 +196,7 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
   async function undo() {
     const was = note;
     if (!was) return;
+    startFrom(was);
     const mine = ++latest.current;
     await oneAtATime(() =>
       act(async () => {
@@ -189,6 +206,7 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
         const last = ids[ids.length - 1];
         const back = await api.undoNote(runId, was.id, last);
         undoable.current.set(was.id, { ids: ids.slice(0, -1), revision: back.revision });
+        base.current = back;
         if (mine === latest.current) setNote(back);
         setVersion((v) => v + 1);
       }),
