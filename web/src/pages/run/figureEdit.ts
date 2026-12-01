@@ -5,7 +5,10 @@ import { cellPlace } from "./runModel";
  * server works out), a field a person may write, and a source page already known. A figure with no page yet
  * is edited in the review panel, which asks for the page. */
 export function editableInPlace(row: StatementRow, column: StatementColumn, busy: boolean): boolean {
-  return !busy && row.kind === "line" && (row.cells[column.key]?.writable ?? true) && row.page !== null;
+  // A cell showing one printed line's part of a field that adds up several is not typed over: the field's
+  // total is changed in the side panel, where it is shown.
+  return !busy && row.kind === "line" && (row.cells[column.key]?.writable ?? true) && row.page !== null
+    && row.cells[column.key]?.part == null;
 }
 
 /** Saves a person's figure through the same call the review panel uses. A figure with no stored record yet

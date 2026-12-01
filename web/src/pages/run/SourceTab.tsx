@@ -3,7 +3,8 @@ import { api, type Comment, type CommentScope, type Statement, type StatementCod
 import { Status } from "../../components/Status";
 import { statementName } from "../setup/setupModel";
 import { CommentBox } from "./CommentBox";
-import { AgentComments, FieldSelect, FigureDetail, type DetailProps } from "./FigureDetail";
+import { AgentComments, AlsoFills, FieldSelect, FigureDetail, type DetailProps } from "./FigureDetail";
+import { shownAmount } from "./FigureTable";
 import { SourceLine, SourceView, sourcePlace } from "./SourceView";
 import { cellPlace, commentIsOn, findCell, findLine, formatAmount, rowLabels, rowStatus, targetFor, type Selection } from "./runModel";
 
@@ -46,9 +47,11 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
   const fields = useFields(runId, statement.statement, !busy && (found !== null || line !== null));
   const agentComments = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOn(c, selection));
   const kind = statement.source_kind;
-  const firstRow = statement.rows.find((r) => r.page !== null) ?? null;
-  const firstPage = firstRow?.page ?? null;
-  // A line with no page of its own shows the statement's first page or sheet, with nothing marked on it.
+  // The statement's own page, as setup recorded it, not one a borrowed line comes from (changes in equity
+  // citing the comprehensive income page).
+  const firstPage = statement.pages?.[0] ?? statement.rows.find((r) => r.page !== null)?.page ?? null;
+  const firstRow = statement.rows.find((r) => r.page === firstPage) ?? statement.rows.find((r) => r.page !== null) ?? null;
+  // A line with no page of its own shows the statement's own page or sheet, with nothing marked on it.
   const fallback = firstRow?.source ? { ...firstRow, source: { ...firstRow.source, row: null } } : firstRow;
 
   async function comment(text: string, scope: CommentScope) {
@@ -89,9 +92,10 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
           {statement.columns.map((c) => (
             <div className="frow" key={c.key}>
               <span>{c.label}</span>
-              <span className="mono">{formatAmount(line.cells[c.key]?.value) || "-"}</span>
+              <span className="mono">{formatAmount(shownAmount(line.cells[c.key])) || "-"}</span>
             </div>
           ))}
+          <AlsoFills row={line} />
           {!busy && line.kind === "line" && withFigure && (
             <FieldSelect
               runId={runId}

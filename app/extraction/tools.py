@@ -210,7 +210,8 @@ def lookup_definitions(ctx: RunContext[FiguresDeps], queries: list[str]) -> str:
 # Saving ------------------------------------------------------------------------
 
 class PrintedLine(BaseModel):
-    label: str = Field(description="The line's label as printed.")
+    label: str = Field(description="The line's label in the report's own words, as printed on its row; "
+                                   "a column's or a field's name is not part of it.")
     page: int = Field(description="The PDF page it is printed on.")
     cy: Optional[float] = Field(default=None, description="This year's amount, with the sign the field needs; "
                                                           "null when the line has no amount this year.")

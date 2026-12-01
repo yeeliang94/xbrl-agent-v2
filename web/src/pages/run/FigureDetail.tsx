@@ -187,7 +187,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
   return (
     <div className="det">
       <div className="dh">
-        <h3>{row.field_label}</h3>
+        <h3>{cell?.field_label ?? row.field_label}</h3>
         {shownStatus && <Status kind={shownStatus.kind}>{shownStatus.word}</Status>}
       </div>
       <div className="frow">
@@ -195,7 +195,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
         {editable ? (
           <TextInput
             className="mono num-in"
-            aria-label={`${row.field_label}, ${column.label}`}
+            aria-label={`${cell?.field_label ?? row.field_label}, ${column.label}`}
             value={typed}
             onChange={(e) => setTyped(e.target.value)}
             // With no source yet, the amount waits for its page: it is saved with Save or Enter.
@@ -206,6 +206,13 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
           <span className="mono">{formatAmount(cell?.value) || "-"}</span>
         )}
       </div>
+      {cell?.part != null && (
+        <div className="frow">
+          <span>On this line</span>
+          <span className="mono">{formatAmount(cell.part) || "-"}</span>
+        </div>
+      )}
+      <AlsoFills row={row} />
       {needsSource && (
         <>
           <div className="frow">
@@ -277,6 +284,17 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
         />
         </div>
       )}
+    </div>
+  );
+}
+
+/** The other fields a printed line fills, named once where the line is shown once (As printed). */
+export function AlsoFills({ row }: { row: StatementRow }) {
+  if (!row.other_fields?.length) return null;
+  return (
+    <div className="frow">
+      <span>Also fills</span>
+      <span>{row.other_fields.map((f) => f.field_label).join(", ")}</span>
     </div>
   );
 }

@@ -178,11 +178,28 @@ sentence>"}` and saves nothing. The refusals are listed below.
   template field. `printed_label` is null when nothing was printed.
 - In report order there is one row per printed line, sorted by page and
   `print_order`. A heading row is added where the printed section changes.
-  A figure saved from two printed lines shows as two rows.
+  A figure saved from two printed lines shows as two rows, each cell
+  carrying its own line's amount as `part` while the lines still add up to
+  the figure (a person's correction shows the figure). A printed line that fills
+  several fields shows once: the row is the face sheet's field (else the
+  one whose amounts the line prints, else the one named like it, else
+  the most specific), and the
+  others are listed in `other_fields`
+  (`[{"concept_uuid", "field_label", "places"}]`, empty otherwise; `places`
+  maps each column holding a figure to its field id), filling any
+  column the row leaves blank. The row's `status` covers all of them. A
+  field holding a different non-nil amount stays a row of its own: merging
+  never hides an amount (a nil field is named in `other_fields`).
 - In template order every template line is a row, the face sheet first,
   then its sub-sheet, including lines with no figure.
 - Equity statement rows also carry `entity_scope` and `period`; each block
-  starts with a heading row such as `"This year"`.
+  starts with a heading row such as `"This year"`. Its rows follow the
+  template's movement order in both orders. In report order a row is named
+  by the words its saved labels share (a trailing ", <column name>" an agent
+  added is dropped), else by the template's row name, and
+  rows saved with the same words on the same page show once by the same
+  rule, the others in `other_fields` (with `concept_uuid` null: an equity
+  row has one per column).
 - `status` is null or one of, in this priority: `"does_not_tally"` (a
   failed check points at this line), `"differs_from_report"` (a total the
   report prints, or a total saved with no breakdown, differs by more than
@@ -190,6 +207,10 @@ sentence>"}` and saves nothing. The refusals are listed below.
   (a person changed it).
 - `certainty` is `"unsure"` when any figure on the row is unsure, and
   `reason` is that figure's one-line reason.
+
+`Statement` also carries `pages`: the pages setup recorded for the statement
+(`run_statements`), first page first, empty when none; the Source tab opens
+on the first.
 
 `Statement` also carries `source_kind`: `"pdf"`, `"word"` or `"excel"`,
 what the run started from (go-live plan C6). On a Word or Excel run every
@@ -216,6 +237,13 @@ figure a person typed is found the same way.
   line is never shown as zero.
 - `printed` is the amount on the printed line (report order and the equity
   statement), else null. `stated` is a total as the report prints it.
+- `part` (report order only) is, for a figure saved from several printed
+  lines, the amount this row's line adds to it, with the field's sign; the
+  grid shows it in place of `value`. Null otherwise.
+- `field_label` (report order only) is set on a cell that belongs to a
+  field merged into the row (it fills a column the row leaves blank): the
+  panel names that field, which an edit changes. A column a printed line
+  holds no amount for is blank, not the figure printed on other lines.
 - `origin` is `"agent"`, `"person"`, `"calculated"`, `"prior_workbook"`,
   `"typed_in_workbook"`, or null when there is no figure.
 - `writable` is false for headings, totals and figures kept from last

@@ -12,6 +12,7 @@ Figures are read through the figure store.
 """
 from __future__ import annotations
 
+import json
 import sqlite3
 from typing import Optional
 
@@ -148,8 +149,11 @@ def statement_view(conn: sqlite3.Connection, run_id: int, statement: str, order:
     else:
         columns, rows = _columns(family), _report_rows(family, concepts, figures, failing,
                                                        _printed_rows(conn, run_id, figures))
+    saved = conn.execute("SELECT pages_json FROM run_statements WHERE run_id = ? AND statement = ?",
+                         (run_id, stmt.value)).fetchone()
+    pages = json.loads(saved["pages_json"]) if saved and saved["pages_json"] else []
     return {"run_id": run_id, "statement": stmt.value, "variant": family.variants.get(stmt),
-            "template_id": template_id, "order": order, "columns": columns, "rows": rows}
+            "template_id": template_id, "order": order, "columns": columns, "rows": rows, "pages": pages}
 
 
 def _template_rows(conn, family, template_id, concepts, figures, failing) -> list[dict]:
@@ -195,43 +199,136 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
     Each saved line is placed back on its row of the page's transcription, matched by its label and its
     amounts: the row's position orders it, the row's own wording labels it, and the heading printed above
     it is its section. A line the transcription does not show keeps the label, order and section saved with
-    it, after the page's matched lines."""
+    it, after the page's matched lines.
+
+    A printed line is shown once, however many fields it fills (live run, 1 December 2026: the face line and
+    its note breakdown showed as two identical rows). The row is the face sheet's field, else the one whose
+    amounts the line prints, else the one named like the line, else the most specific (not a total); the rest
+    join it in `other_fields` where that hides no amount (`_one_row_per_line`). Where a field adds up several
+    printed lines, each of its rows carries the amount printed on that line as `part`, shown in place of the sum."""
     rows_of = rows_of or {}
     grouped: dict[tuple, dict] = {}
     for (uuid, scope, period), figure in figures.items():
         concept = concepts[uuid]
+        # A field adding up several printed lines shows each line's own amount, while the lines still add up
+        # to it; once a person corrects the figure, its value is shown instead.
+        total = sum((ln["amount"] or 0) * ln.get("coefficient", 1) for ln in figure["lines"])
+        several = len(figure["lines"]) > 1 and figure["value"] is not None and abs(total - figure["value"]) < 0.005
         for line in figure["lines"]:
             key = (line["page"], line["print_order"], line["printed_label"], uuid)
             entry = grouped.setdefault(key, {"concept": concept, "section": line["section"], "cells": {},
                                              "amounts": [], "seen": len(grouped)})
-            entry["cells"][f"{scope}:{period}"] = _cell(figure, concept, line["amount"])
+            cell = _cell(figure, concept, line["amount"])
+            # What this printed line adds to a field that adds up several, with the field's sign; else None.
+            amount = line["amount"]
+            cell["part"] = amount * line.get("coefficient", 1) if several and amount is not None else None
+            entry["cells"][f"{scope}:{period}"] = cell
             entry["amounts"].append(line["amount"])
-    placed = []
+    lines: dict[tuple, dict] = {}
     for (page, print_order, printed_label, uuid), entry in grouped.items():
         found = printed.find_row(rows_of.get(page, []), printed_label, entry["amounts"])
         if found is not None:
             # A total printed with no label is shown by the field it fills; its source label stays the saved
             # one, never words the report lacks.
-            label = found.label or entry["concept"].plain_label
-            placed.append(((page, 0, found.order, entry["seen"]), label, found.label or printed_label,
-                           found.heading, print_order, entry))
+            place = (page, 0, found.order)
+            entry["held"] = sum(1 for a in entry["amounts"] if printed.holds(found, a))
+            shown = {"label": found.label or entry["concept"].plain_label, "source": found.label or printed_label,
+                     "heading": found.heading}
         else:
-            placed.append(((page, 1, print_order, entry["seen"]), printed_label, printed_label, entry["section"],
-                           print_order, entry))
+            place = (page, 1, print_order, printed.normalise(printed_label))
+            shown = {"label": printed_label, "source": printed_label, "heading": entry["section"]}
+        slot = lines.setdefault(place, {**shown, "page": page, "print_order": print_order, "entries": []})
+        slot["entries"].append(entry)
+    columns = _columns(family)
     rows, section = [], None
-    for (page, *_), label, source_label, heading, print_order, entry in sorted(placed, key=lambda p: p[0]):
+    for place, slot in sorted(lines.items(), key=lambda kv: (*kv[0][:3], min(e["seen"] for e in kv[1]["entries"]))):
+        entries = sorted(slot["entries"], key=lambda e: (
+            _sheet_rank(e["concept"].sheet)[0], -e.get("held", 0),
+            printed.normalise(e["concept"].plain_label) != printed.normalise(slot["source"]),
+            e["concept"].is_total, e["seen"]))
+        heading, page = slot["heading"], slot["page"]
         if heading and heading != section:
             section = heading
             rows.append(_row("heading", heading, heading, {}, failing, concept_uuid=None, sheet=None, row=None,
                              page=page, print_order=None, printed_label=heading))
-        concept = entry["concept"]
-        cells = {col["key"]: entry["cells"].get(col["key"]) or _cell(
-            figures.get((concept.concept_uuid, col["entity_scope"], col["period"])), concept)
-            for col in _columns(family)}
-        rows.append(_row("total" if concept.is_total else "line", label, concept.plain_label, cells,
-                         failing, concept_uuid=concept.concept_uuid, sheet=concept.sheet, row=concept.row,
-                         page=page, print_order=print_order, printed_label=source_label))
+
+        def row_of(entry: dict) -> dict:
+            c = entry["concept"]
+
+            def other_year(col: dict) -> dict:
+                # A column this printed line holds no amount for: the figure itself when it was saved with no
+                # printed line, else blank. A figure printed on other lines is not this line's (PR review:
+                # a year saved on one of two lines showed its whole figure on the other).
+                figure = figures.get((c.concept_uuid, col["entity_scope"], col["period"]))
+                return _cell(figure if figure and not figure["lines"] else None, c)
+
+            cells = {col["key"]: entry["cells"].get(col["key"]) or other_year(col) for col in columns}
+            return _row("total" if c.is_total else "line", slot["label"], c.plain_label, cells, failing,
+                        concept_uuid=c.concept_uuid, sheet=c.sheet, row=c.row, page=page,
+                        print_order=slot["print_order"], printed_label=slot["source"])
+
+        rows.extend(_one_row_per_line([row_of(e) for e in entries], failing))
     return rows
+
+
+def _grid_row_label(saved: list[tuple[str, str]], template_label: str) -> Optional[str]:
+    """The label of an equity grid row as printed, from its saved (label, column name) pairs. An agent
+    sometimes adds the column's name to a label ("At 1 April 2024, share capital"). A trailing ", <its
+    column's name>" is dropped; then the row is named by the words its labels share: the label when they
+    agree, else the text before the last comma that every label starts with, else the template's own row
+    name. None when nothing is saved."""
+    labels = []
+    for text, column in saved:
+        text = " ".join((text or "").split())
+        if not text:
+            continue
+        head, _, tail = text.rpartition(",")
+        labels.append(head.strip() if head and printed.same_line(tail, column) else text)
+    if not labels:
+        return None
+    if len(set(labels)) == 1:
+        return labels[0]
+    heads = {label.rsplit(",", 1)[0].strip() for label in labels}
+    if len(heads) == 1 and all("," in label for label in labels):
+        return heads.pop()
+    return template_label
+
+
+def _shown(cell: dict) -> Optional[float]:
+    """The amount a cell shows: its printed line's own part of the field, else the figure."""
+    return cell["part"] if cell.get("part") is not None else cell["value"]
+
+
+def _one_row_per_line(rows: list[dict], failing: set[str]) -> list[dict]:
+    """Rows saved from one printed line, best first, shown as one row wherever that hides no amount (live
+    runs, 1 December 2026: a face line and its note breakdown, or "Profit and total comprehensive income"
+    filed into four equity rows, showed as identical repeated rows). A row joins the first shown row whose
+    amounts it agrees with: each of its amounts is blank, nil, or the same, and it fills a cell the shown
+    row leaves blank. It is then named in that row's `other_fields`, and the row's status covers it. A row
+    with a different non-nil amount stays a row of its own, so no amount is hidden; a nil field filed from
+    the line (other comprehensive income under "Profit and total comprehensive income") is named, not drawn."""
+    shown: list[dict] = []
+    every: dict[int, list[dict]] = {}
+    for row in rows:
+        target = next((s for s in shown if all(
+            not _shown(c) or s["cells"].get(k) is None or _shown(s["cells"][k]) is None
+            or abs(_shown(s["cells"][k]) - _shown(c)) < 0.005 for k, c in row["cells"].items())), None)
+        if target is None:
+            row["other_fields"] = []
+            every[id(row)] = list(row["cells"].values())
+            shown.append(row)
+            continue
+        for key, cell in row["cells"].items():
+            if _shown(cell) is not None and (target["cells"].get(key) is None or _shown(target["cells"][key]) is None):
+                # The cell belongs to the other field: it says so, so the panel names the field it changes.
+                target["cells"][key] = {**cell, "field_label": row["field_label"]}
+        # Each column's own field: an equity row has one per column, so a comment on any of them is found.
+        target["other_fields"].append({
+            "concept_uuid": row["concept_uuid"], "field_label": row["field_label"],
+            "places": {key: cell["concept_uuid"] for key, cell in row["cells"].items() if cell.get("figure_id")}})
+        every[id(target)].extend(row["cells"].values())
+        target["status"] = _status(every[id(target)], failing)
+    return shown
 
 
 def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list[dict]]:
@@ -260,7 +357,7 @@ def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list
                                           concept_uuid=first.concept_uuid, sheet=first.sheet, row=row_number,
                                           page=None, entity_scope=scope, period=period, printed_label=None))
                     continue
-                cells, printed, page, print_order = {}, None, None, None
+                cells, saved, page, print_order = {}, [], None, None
                 for col in columns:
                     concept = members.get(col["matrix_col"])
                     if concept is None:
@@ -268,22 +365,31 @@ def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list
                     figure = figures.get((concept.concept_uuid, scope, period))
                     line = figure["lines"][0] if figure and figure["lines"] else None
                     cells[col["key"]] = _cell(figure, concept, line["amount"] if line else None)
-                    if line and printed is None:
-                        printed, page, print_order = line["printed_label"], line["page"], line["print_order"]
-                if order == "report" and printed is None:
+                    if line:
+                        saved.append((line["printed_label"], col["label"]))
+                        if page is None:
+                            page, print_order = line["page"], line["print_order"]
+                as_printed = _grid_row_label(saved, first.plain_label)
+                if order == "report" and as_printed is None:
                     continue
                 # A grid row is a total when its first component is added up (the Total
                 # column is a formula on every row).
                 leading = members[min(members, key=lambda col: (len(col), col))]
                 block.append(_row("total" if leading.is_total else "line",
-                                  printed if order == "report" else first.plain_label, first.plain_label, cells,
+                                  as_printed if order == "report" else first.plain_label, first.plain_label, cells,
                                   failing, concept_uuid=None, sheet=first.sheet, row=row_number, page=page,
                                   print_order=print_order, entity_scope=scope, period=period,
-                                  printed_label=printed))
+                                  printed_label=as_printed))
             if order == "report":
                 if not block:
                     continue
-                block.sort(key=lambda r: (r["page"] or 0, r["print_order"] or 0))
+                # The template's movement rows run in the order every equity statement prints them; a
+                # line read from another page (other comprehensive income, say) keeps its place among them.
+                lines: dict[tuple, list[dict]] = {}
+                for r in sorted(block, key=lambda r: r["row"]):
+                    lines.setdefault((r["page"], printed.normalise(r["printed_label"] or ""), r["row"]
+                                      if not r["printed_label"] else None), []).append(r)
+                block = [r for group in lines.values() for r in _one_row_per_line(group, failing)]
             rows.append(_row("heading", title, title, {}, failing, concept_uuid=None, sheet=None, row=None,
                              page=None, entity_scope=scope, period=period, printed_label=None))
             rows.extend(block)
