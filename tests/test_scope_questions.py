@@ -244,33 +244,21 @@ def test_a_question_already_answered_is_not_asked_again(signed_in):
     assert _ask(run_id).startswith("The person already answered a question about the standard")
 
 
-def test_the_setup_gives_a_question_card_for_each_unsure_suggestion(signed_in):
+def test_unsure_suggestions_are_marked_to_check_in_the_setup_not_asked(signed_in):
     run_id = read_run(signed_in)
     with db.connect(immediate=True) as conn:
         reading.save_map(conn, run_id, fakes.good_map(unit=fakes.finding("RM", (2,), "No unit is printed.", True)),
                          [])
-    questions = signed_in.get(f"/api/runs/{run_id}/setup").json()["setup"]["questions"]
-    unit = next(q for q in questions if q["field"] == "unit")
-    assert unit["question"] == "Are the amounts in RM, RM thousands or RM millions?" and unit["pages"] == [2]
-    assert [(c["value"], c["label"], c["suggested"]) for c in unit["choices"]] == [
-        ("RM", "RM", True), ("RM'000", "RM thousands", False), ("RM'000,000", "RM millions", False)]
-    assert unit["reason"] == "No unit is printed." and all(c["effect"] for c in unit["choices"])
-    layout = next(q for q in questions if q["field"] == "layout")
-    assert layout["statement"] == "SOPL"   # the fake map is unsure of profit or loss's layout
-    # Only what POST /setup accepts: profit or loss has no not-printed layout, so "Not printed" switches it off.
-    assert [(c["value"], c["layout"], c["included"], c["suggested"]) for c in layout["choices"]] == [
-        ("Function", "Function", True, True), ("Nature", "Nature", True, False), (None, "Function", False, False)]
-    assert layout["choices"][-1]["label"] == "Not printed"
-    assert not any(q["field"] == "standard" for q in questions)
+    setup = signed_in.get(f"/api/runs/{run_id}/setup").json()["setup"]
+    assert setup["questions"] == []
+    assert (setup["unit"]["value"], setup["unit"]["unsure"], setup["unit"]["reason"]) == ("RM", True,
+                                                                                         "No unit is printed.")
+    sopl = next(s for s in setup["statements"] if s["statement"] == "SOPL")
+    assert (sopl["layout"], sopl["unsure"]) == ("Function", True)   # the fake map is unsure of this layout
 
 
-def test_a_comprehensive_income_card_uses_the_not_prepared_layout(signed_in):
-    from app.scope.fields import layout_card_choices
-
-    choices = layout_card_choices("SOCI", "MFRS", {"found": False, "layout": None})
-    assert [(c["value"], c["included"], c["suggested"]) for c in choices] == [
-        ("BeforeTax", True, False), ("NetOfTax", True, False), ("NotPrepared", False, True)]
-    run_id = _confirmed(signed_in)   # a run-time question uses the same name for a statement not printed
+def test_a_run_time_question_names_a_statement_not_printed_as_setup_does(signed_in):
+    run_id = _confirmed(signed_in)
     assert _ask(run_id, field="layout", statement="SOCI", question="Is comprehensive income printed?",
                 choices=[{"label": "Before tax", "value": "BeforeTax", "effect": "x", "suggested": True},
                          {"label": "Not printed, as set up", "value": "NotPrepared", "effect": "y"}]) == ask.ASKED

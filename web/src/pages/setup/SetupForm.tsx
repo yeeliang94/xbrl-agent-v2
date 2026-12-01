@@ -255,11 +255,10 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
             <div className="frm">
               <span className="lbl">
                 Reporting period
-                {locked("period") && <Unsure reason={setup.first_statements?.reason} />}
+                {setup.first_statements?.value === "yes" && <Unsure reason={setup.first_statements.reason} />}
               </span>
               <div>
-                {/* Until the card is answered, neither choice is on. */}
-                <Segmented label="Reporting period" disabled={locked("period")} options={PERIODS} value={locked("period") ? "" : form.period} onChange={(v) => setForm({ ...form, period: v as Period })} />
+                <Segmented label="Reporting period" disabled={locked("period")} options={PERIODS} value={form.period} onChange={(v) => setForm({ ...form, period: v as Period })} />
               </div>
             </div>
           </Panel>

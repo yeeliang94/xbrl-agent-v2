@@ -450,15 +450,8 @@ describe("Setup page", () => {
   });
 
   describe("reporting period and amounts in millions", () => {
-    const firstCard: NonNullable<SuggestedSetup["questions"]>[number] = {
-      field: "period", statement: null, question: "No figures for last year were found. Are these the company's first financial statements?",
-      reason: "Every statement has one column of amounts, and note 1 says the company was incorporated on 3 March 2026.", pages: [9],
-      choices: [
-        { value: "only", label: "Yes, this year only", effect: "Files this year's figures only", suggested: true },
-        { value: "both", label: "No, this year and last year", effect: "Files this year's and last year's figures", suggested: false },
-      ],
-    };
-    const first = { value: "yes", pages: [9], reason: firstCard.reason!, unsure: false };
+    const reason = "Every statement has one column of amounts, and note 1 says the company was incorporated on 3 March 2026.";
+    const first = { value: "yes", pages: [9], reason, unsure: false };
     const open = async (over: Partial<SuggestedSetup> = {}) => {
       const sent: { body: Record<string, unknown> | null } = { body: null };
       mockFetch(routes(progress({ status: "done", map_saved: true }), {
@@ -489,29 +482,20 @@ describe("Setup page", () => {
       expect(sent.body).toMatchObject({ first_statements: true });
     });
 
-    it("asks before taking the Reader's suggestion of this year only, and keeps the choice locked until then", async () => {
-      const sent = await open({ first_statements: first, questions: [firstCard] });
-      expect(screen.getByRole("heading", { name: firstCard.question })).toBeInTheDocument();
-      expect(screen.getByText(firstCard.reason!)).toBeInTheDocument();
-      // Neither choice is on, both are locked, and the run cannot start.
-      expect(period("This year and last year")).toBeDisabled();
-      expect(period("This year and last year")).toHaveAttribute("aria-checked", "false");
-      expect(period("This year only")).toHaveAttribute("aria-checked", "false");
-      expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
-      expect(screen.getByRole("button", { name: "Page 9" })).toBeInTheDocument();
-
-      fireEvent.click(screen.getByRole("button", { name: /Yes, this year only/ }));
-      expect(screen.queryByRole("heading", { name: firstCard.question })).toBeNull();
+    it("fills in the Reader's suggestion of this year only and marks it to check, without stopping the setup", async () => {
+      const sent = await open({ first_statements: first });
+      expect(screen.queryByRole("heading", { name: /first financial statements/ })).toBeNull();
       expect(period("This year only")).toHaveAttribute("aria-checked", "true");
       expect(period("This year only")).toBeEnabled();
+      expect(screen.getByTitle(reason)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
       await start();
       expect(sent.body).toMatchObject({ first_statements: true });
     });
 
-    it("keeps both years when the person says these are not first statements", async () => {
-      const sent = await open({ first_statements: first, questions: [firstCard] });
-      fireEvent.keyDown(window.document.body, { key: "2" });
-      expect(period("This year and last year")).toHaveAttribute("aria-checked", "true");
+    it("lets the person change the suggestion back to both years", async () => {
+      const sent = await open({ first_statements: first });
+      fireEvent.click(period("This year and last year"));
       await start();
       expect(sent.body).toMatchObject({ first_statements: false });
     });
