@@ -9,7 +9,9 @@ come from the first message and the field tools, never from this text. The
 product decisions named here are the owner's: share capital placed twice
 (agent-lessons section 8, `_notes_base.md:44-50`), and a split note's short,
 general opening paragraph repeated in each part, a long one placed once
-(24 November 2026).
+(24 November 2026). The accounting policies note follows the person's choice at setup (whole, by topic
+or as last year; owner, 1 December 2026), and last year's placements are given when last year's workbook is
+attached (`app/notes/last_year.py`).
 """
 from __future__ import annotations
 
@@ -52,7 +54,8 @@ and analysis. Policy text moves out of a disclosure note only when the report it
 
 2. One note, one field. A note's paragraphs, tables and sub-sections stay together. Place a note whole in the \
 field whose meaning covers the whole note, even when some of its parts have fields of their own: a field for the \
-whole outranks fields for its parts. Split only when no single field covers the whole note, and then only at a \
+whole outranks fields for its parts. For the accounting policies note the person's choice at setup, given \
+in your first message, decides whether it is placed whole or by topic. Split only when no single field covers the whole note, and then only at a \
 first-level sub-section, only for materially different topics with fields of their own, and the parts must \
 hold the whole note. A split note's opening paragraph, before its first sub-section, is shared by its parts: \
 when it is general and only a few sentences long, start every part with it, as a reader of any one field needs \

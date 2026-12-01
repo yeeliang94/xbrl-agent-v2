@@ -4,7 +4,8 @@ v1 kept these as tool feedback (docs/agent-lessons.md section 7): a sign
 that looks wrong, a likely double booking, a catch-all filled beside empty
 dedicated fields. v1 judged signs from phrase lists; here a sign is judged
 from the template alone, through the outline's coefficients. Added in v2: a
-face row fed by the sub-sheet whose lines are all empty.
+face row fed by the sub-sheet whose lines are all empty, and one whose lines
+add up to less or more than the report prints.
 """
 from __future__ import annotations
 
@@ -136,6 +137,41 @@ def face_row_point(outline: Outline, saved: Saved, fid: str, period: str) -> Opt
             f"{PERIOD_WORDS[period]}, so the face row stays blank.{kept} Save the lines nested under it.")
 
 
+def _face_row_of(outline: Outline, fid: str) -> Optional[str]:
+    """The face row a field is nested under, or the field itself when it is one."""
+    seen: set[str] = set()
+    while fid and fid not in seen:
+        seen.add(fid)
+        f = outline.fields[fid]
+        if f.kind == TOTAL and f.face_label:
+            return fid
+        fid = f.parent or ""
+    return None
+
+
+def short_face_row_point(outline: Outline, saved: Saved, fid: str, period: str) -> Optional[str]:
+    """A face row whose saved lines add up to another amount than the report prints. Why (owner, 1 December
+    2026): on Berkat Pasifik the agent filled RM 3 of small lines under property, plant and equipment and
+    left RM 4,700,000 of combined land and buildings on no line, because no single line matched. In mTool
+    only lines can be typed, so an amount on no line never reaches the filing."""
+    f = outline.fields[fid]
+    row = saved.get((f.concept_uuid, period)) or {}
+    stated, value = row.get("stated_value"), row.get("value")
+    if stated is None or value is None or row.get("children_status") == "aggregate_only":
+        return None
+    gap = stated - value
+    if abs(gap) < 0.005:
+        return None
+    when = PERIOD_WORDS[period]
+    where = (f"{fmt_amount(abs(gap))} of what the report prints is on none of them" if gap > 0
+             else f"they hold {fmt_amount(abs(gap))} more than the report prints")
+    return (f"{fid} {f.name} prints {fmt_amount(stated)} for {when}, but its sub-sheet lines add up to "
+            f"{fmt_amount(value)}, so {where}. In mTool only lines can be typed, not totals, so every part of "
+            "the printed amount needs a line under this face row. Find the printed item the difference belongs "
+            "to; where the report gives one amount that the template splits, put it on the line that covers it "
+            "best and say why in the reason.")
+
+
 def advice(outline: Outline, saved: Saved, written: list[tuple[str, str]],
            periods: tuple[str, ...]) -> list[tuple[str, str]]:
     """Points to check after a save, each with the field it is about. `written`
@@ -149,6 +185,9 @@ def advice(outline: Outline, saved: Saved, written: list[tuple[str, str]],
                 out += [(fid, p) for p in [sign_point(outline, fid, period, typed)] if p]
             out += [(fid, p) for p in double_points(outline, saved, fid, period, typed)]
         out += [(fid, p) for p in [face_row_point(outline, saved, fid, period)] if p]
+        face = _face_row_of(outline, fid)
+        if face:
+            out += [(face, p) for p in [short_face_row_point(outline, saved, face, period)] if p]
     for fid in dict.fromkeys(fid for fid, _ in written):
         point = catch_all_point(outline, saved, fid, periods)
         if point:

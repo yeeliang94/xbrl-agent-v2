@@ -14,13 +14,18 @@ export function workbookSays(book: StartingWorkbook): string {
  * A part-filled mTool workbook to start from, attached at setup (step 10d). Its figures are imported
  * when the run starts; a workbook that does not fit the setup is refused then, with the reason.
  */
-export function StartingWorkbookPanel({ runId, onBusy }: { runId: number; onBusy: (busy: boolean) => void }) {
+/** `onAttached` hears whether a workbook is attached, once known and after each change. */
+export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: number; onBusy: (busy: boolean) => void; onAttached?: (attached: boolean) => void }) {
   const [book, setBook] = useState<StartingWorkbook | null | undefined>(undefined);
   const [busy, setBusy] = useState("");
   const [refusal, setRefusal] = useState("");
   const input = useRef<HTMLInputElement>(null);
-  // The run must not start while the workbook is still being attached or removed.
-  useEffect(() => onBusy(busy !== ""), [busy, onBusy]);
+  // The run must not start while the workbook is still being looked up, attached or removed: until the
+  // first look answers, the setup cannot know whether to place the accounting policies as last year.
+  useEffect(() => onBusy(busy !== "" || book === undefined), [busy, book, onBusy]);
+  useEffect(() => {
+    if (book !== undefined) onAttached?.(book !== null);
+  }, [book, onAttached]);
 
   useEffect(() => {
     let gone = false;

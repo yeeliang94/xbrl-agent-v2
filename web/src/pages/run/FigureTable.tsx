@@ -8,6 +8,8 @@ export interface FigureTableProps {
   rows: StatementRow[];
   /** The first column's heading, such as "Line in report". */
   first: string;
+  /** The table's name for screen readers, such as the statement's name. Not drawn. */
+  caption?: string;
   labels: (row: StatementRow) => string;
   /** A total drawn with a rule above its figures. */
   ruled?: (row: StatementRow) => boolean;
@@ -31,7 +33,7 @@ export interface FigureTableProps {
 
 /** The arrow keys move from a focused figure or line to its neighbour and open it, skipping headings. */
 function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => void) {
-  const cell = (event.target as HTMLElement).closest("td");
+  const cell = (event.target as HTMLElement).closest("td, th");
   const row = cell?.parentElement as HTMLTableRowElement | null;
   if (!cell || !row) return;
   // Escape clears the selection but keeps the keyboard where it is, so the arrows carry on from there.
@@ -40,13 +42,13 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
     onClear();
     return;
   }
-  let target: HTMLTableCellElement | null | undefined = null;
-  if (event.key === "ArrowLeft") target = cell.previousElementSibling as HTMLTableCellElement | null;
-  else if (event.key === "ArrowRight") target = cell.nextElementSibling as HTMLTableCellElement | null;
+  let target: Element | null | undefined = null;
+  if (event.key === "ArrowLeft") target = cell.previousElementSibling;
+  else if (event.key === "ArrowRight") target = cell.nextElementSibling;
   else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     let next = (event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling) as HTMLTableRowElement | null;
     while (next?.classList.contains("hd")) next = (event.key === "ArrowUp" ? next.previousElementSibling : next.nextElementSibling) as HTMLTableRowElement | null;
-    target = next?.cells[cell.cellIndex];
+    target = next?.cells[(cell as HTMLTableCellElement).cellIndex];
   } else return;
   const button = target?.querySelector<HTMLButtonElement>("button");
   if (!button) return;
@@ -82,12 +84,14 @@ export function entityHeads(columns: StatementColumn[]): { entity: string; span:
 /** The figures grid (prototypes/run-screen-prototype.html): a line across the table above each section,
  * thin lines between rows and between figure columns, a darker one where the Group's columns meet the
  * Company's, and totals in medium weight. The figure columns share the panel's width, so they reach its
- * right edge. */
-export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMarked, cellUnsure, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
+ * right edge. Each line's name is its row's header, so a screen reader says it with every figure. */
+export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn, cellMarked, cellUnsure, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear }: FigureTableProps) {
   const wide = columns.length > WIDE;
   const span = columns.length + 1;
-  // Few columns: each takes a share of the panel, so the figures widen with it and end at its right edge;
-  // the table never gets narrower than the line names' minimum plus each figure's own minimum.
+  // Widths are set once, on the table's columns, so a Group and Company heading row above the period row
+  // cannot even them out. Few columns: each takes a share of the panel but never less than a figure's
+  // minimum (RunPage.css), and the line names take the rest. Many columns: a fixed width each, scrolling
+  // sideways. The table never gets narrower than the line names' minimum plus each figure's own minimum.
   const number = wide ? "var(--grid-num-narrow-w)" : `${Math.round(36 / columns.length)}%`;
   const each = wide ? "var(--grid-num-narrow-w)" : "var(--grid-num-w)";
   const floor = `calc(var(--grid-label-min-w) + ${columns.length} * ${each})`;
@@ -96,6 +100,13 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
   const starts = new Set(heads ? columns.filter((c, i) => i === 0 || columns[i - 1].entity_scope !== c.entity_scope).map((c) => c.key) : columns.slice(0, 1).map((c) => c.key));
   return (
     <table className={["grid", wide ? "wide" : "", arrived ? "arrived" : ""].filter(Boolean).join(" ")} style={{ minWidth: floor }}>
+      {caption && <caption className="visually-hidden">{caption}</caption>}
+      <colgroup>
+        <col className="lab-col" />
+        {columns.map((c) => (
+          <col key={c.key} style={{ width: number }} />
+        ))}
+      </colgroup>
       <thead>
         {heads && (
           <tr className="eh">
@@ -110,7 +121,7 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
         <tr className={heads ? "ph" : undefined}>
           <th scope="col" className="lab">{first}</th>
           {columns.map((c) => (
-            <th key={c.key} scope="col" className={starts.has(c.key) ? "n split" : "n"} style={{ width: number }} aria-label={c.label}>
+            <th key={c.key} scope="col" className={starts.has(c.key) ? "n split" : "n"} aria-label={c.label}>
               {heads ? PERIODS[c.period!] : c.label}
             </th>
           ))}
@@ -142,7 +153,7 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
           );
           return (
             <tr key={key} className={classes.filter(Boolean).join(" ") || undefined}>
-              <td className={lineMarked?.(row) ? "lab mk" : "lab"}>
+              <th scope="row" className={lineMarked?.(row) ? "lab mk" : "lab"}>
                 {onLine ? (
                   <button type="button" className="lab-btn" onClick={() => onLine(row)}>
                     {text}
@@ -150,7 +161,7 @@ export function FigureTable({ columns, rows, first, labels, ruled, isOn, cellMar
                 ) : (
                   <div className="lab-btn lab-text">{text}</div>
                 )}
-              </td>
+              </th>
               {columns.map((column) => {
                 const on = isOn(row, column);
                 const unsure = !cellMarked(row, column) && cellUnsure?.(row, column) && row.cells[column.key]?.value != null;

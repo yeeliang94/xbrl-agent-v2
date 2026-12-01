@@ -22,9 +22,11 @@ SOCIE = "mfrs-company-socie-v1"
 
 
 def save(run_id, concept, value, period="CY", scope="Company", *, section="", dims=None, **kw):
+    # Only a person keeps a total with no breakdown; an agent saves lines (owner, 1 December 2026).
+    actor = PERSON if kw.get("total") == "no_breakdown" else AGENT
     with db.connect() as conn:
         return store.save_figure(conn, run_id, FigureWrite(
-            concept, period, scope, value, [Line("Printed", 5, value, section=section)], dims, **kw), AGENT)
+            concept, period, scope, value, [Line("Printed", 5, value, section=section)], dims, **kw), actor)
 
 
 def check(run_id, name, scope="Company") -> dict:
@@ -194,7 +196,8 @@ def test_a_total_with_no_breakdown_that_its_later_lines_disagree_with_is_flagged
     run_id = make_run()
     save(run_id, other_ppe, 150)
     save(run_id, total, 150, total="no_breakdown")
-    assert check(run_id, "printed_totals")["status"] == "passed" and _ppe_status(run_id)["status"] is None
+    # A person kept the total, so the row says it was edited, and nothing differs yet.
+    assert check(run_id, "printed_totals")["status"] == "passed" and _ppe_status(run_id)["status"] == "edited"
     save(run_id, other_ppe, 100)
     result = check(run_id, "printed_totals")
     assert (result["status"], result["message"]) == ("warning", sentence)

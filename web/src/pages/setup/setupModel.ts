@@ -6,6 +6,7 @@ import type {
   LayoutChoice,
   Level,
   MapNote,
+  Policies,
   Standard,
   StatementCode,
   SuggestedSetup,
@@ -70,6 +71,8 @@ export interface SetupForm {
   statements: StatementRow[];
   notesIncluded: boolean;
   notes: MapNote[];
+  /** How the notes agent places the accounting policies note (owner, 1 December 2026). */
+  policies: Policies;
 }
 
 function statementRow(found: SuggestedStatement, standard: Standard): StatementRow {
@@ -99,6 +102,7 @@ export function initialForm(setup: SuggestedSetup, map: DocumentMap): SetupForm 
     period: "both",
     statements: DISPLAY_ORDER.filter((code) => byCode.has(code)).map((code) => statementRow(byCode.get(code)!, standard)),
     notesIncluded: true,
+    policies: "whole",
     notes: map.notes.map(({ number, title, first_page, last_page }) => ({ number, title, first_page, last_page })),
   };
 }
@@ -136,6 +140,7 @@ export function toPayload(form: SetupForm): ConfirmedSetup {
     notes_included: form.notesIncluded,
     notes: form.notes,
     first_statements: form.period === "only",
+    policies: form.policies,
   };
 }
 

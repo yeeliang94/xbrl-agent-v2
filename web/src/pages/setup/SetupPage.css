@@ -25,6 +25,8 @@
 .pg { color: var(--muted); width: var(--page-col-w); flex: none; font-size: var(--text); }
 /* A statement's name keeps to one line; its layout dropdown gives up width first. */
 .line.pick > :first-child { flex: 1 0 auto; white-space: nowrap; }
+/* The notes' accounting policies choice: its label on the left, the choice at the right, as the lines above. */
+.line.policies > .lbl { flex: 1; }
 .line.pick .ctl { flex: 0 1 var(--control-ctl-w); width: auto; min-width: var(--field-select-min-w); }
 
 /* A label with its "Check" beside it, centred on one line. */

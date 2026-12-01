@@ -1,5 +1,5 @@
-import { useRef, useState, type MouseEvent } from "react";
-import { api, errorMessage, type DocumentMap, type Finding, type ScopeChoice, type SetupQuestion, type Level, type RunDocument, type Standard, type SuggestedSetup, type Unit } from "../../api";
+import { useCallback, useRef, useState, type MouseEvent } from "react";
+import { api, errorMessage, type DocumentMap, type Finding, type ScopeChoice, type SetupQuestion, type Level, type Policies, type RunDocument, type Standard, type SuggestedSetup, type Unit } from "../../api";
 import { Panel } from "../../components/Panel";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
@@ -49,6 +49,12 @@ const PERIODS = [
   { value: "both", label: "This year and last year" },
   { value: "only", label: "This year only" },
 ];
+/** How the notes agent places the accounting policies note (owner, 1 December 2026). */
+const POLICIES = [
+  { value: "whole" as Policies, label: "Whole" },
+  { value: "by_topic" as Policies, label: "By topic" },
+];
+const AS_LAST_YEAR = { value: "as_last_year" as Policies, label: "As last year" };
 
 type Selected = number | "notes" | null;
 
@@ -99,6 +105,16 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
   const [page, setPage] = useState<number | null>(null);
   const formTop = useRef<HTMLDivElement>(null);
   const [workbookBusy, setWorkbookBusy] = useState(false);
+  // "As last year" is offered while last year's workbook is attached, and chosen for the person when it is
+  // attached, unless they picked a placement themselves; removing the workbook takes it away again.
+  const [lastYear, setLastYear] = useState(false);
+  const policiesPicked = useRef(false);
+  const onAttached = useCallback((attached: boolean) => {
+    setLastYear(attached);
+    setForm((old) =>
+      attached && !policiesPicked.current ? { ...old, policies: "as_last_year" } : !attached && old.policies === "as_last_year" ? { ...old, policies: "whole" } : old,
+    );
+  }, []);
   const cards = setup.questions ?? [];
   const waiting = cards.map((card, index) => ({ card, index })).filter(({ index }) => !done.has(index));
   const open = waiting[0];
@@ -247,7 +263,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
               </div>
             </div>
           </Panel>
-          <StartingWorkbookPanel runId={runId} onBusy={setWorkbookBusy} />
+          <StartingWorkbookPanel runId={runId} onBusy={setWorkbookBusy} onAttached={onAttached} />
           <Panel title="Statements">
             {form.statements.map((row, index) => {
               const name = statementName(row.statement, row.layout);
@@ -293,6 +309,20 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
               <span className="meta">{notesCount(form.notes.length)}</span>
               <Switch label="Notes" checked={form.notesIncluded} onChange={(on) => setForm({ ...form, notesIncluded: on })} />
             </div>
+            {form.notesIncluded && (
+              <div className="line policies">
+                <span className="lbl">Accounting policies</span>
+                <Segmented
+                  label="Accounting policies"
+                  options={lastYear ? [...POLICIES, AS_LAST_YEAR] : POLICIES}
+                  value={form.policies}
+                  onChange={(v) => {
+                    policiesPicked.current = true;
+                    setForm({ ...form, policies: v as Policies });
+                  }}
+                />
+              </div>
+            )}
           </Panel>
           {excel && (
             <SheetsNotUsedPanel runId={runId} document={document} statements={form.statements} notes={form.notes} onAssign={assignSheet} onRead={(next) => onRead?.(next)} />

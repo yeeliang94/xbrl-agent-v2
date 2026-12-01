@@ -128,7 +128,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   return (
     <>
       {head}
-      <div className="wb" ref={body}>
+      <div className="wb" ref={body} role="region" aria-label={name} tabIndex={0}>
         {rows.length > 0 && note}
         {rows.length === 0 ? (
           <div className="empty">{empty}</div>
@@ -139,6 +139,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             columns={statement.columns}
             rows={rows}
             first={order === "report" ? "Line in report" : "Template field"}
+            caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
             isOn={(row, column) => sameCell(selection, cellPlace(statement, row, column))}

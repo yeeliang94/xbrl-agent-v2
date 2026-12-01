@@ -74,6 +74,7 @@ _ADDED_COLUMNS = (
     ("pages", "read_error", "TEXT"),
     ("run_setup", "year_end", "TEXT"),
     ("run_setup", "notes_included", "INTEGER NOT NULL DEFAULT 1"),
+    ("run_setup", "policies", "TEXT NOT NULL DEFAULT 'whole'"),
     ("run_statements", "included", "INTEGER NOT NULL DEFAULT 1"),
     ("run_statements", "pages_json", "TEXT NOT NULL DEFAULT '[]'"),
     ("figure_history", "comment_ids_json", "TEXT"),

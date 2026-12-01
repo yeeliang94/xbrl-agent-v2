@@ -61,7 +61,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
       <>
         {why && <p className="why">{why}</p>}
         <FigureDetail key={`${found.row.concept_uuid}|${found.column.key}`} row={found.row} column={found.column} {...props} />
-        <SourceView runId={runId} kind={kind} row={found.row.page !== null ? found.row : fallback} page={found.row.page ?? firstPage} cell={found.row.cells[found.column.key]?.source_cell ?? null} />
+        <SourceView runId={runId} kind={kind} row={found.row.page !== null ? found.row : fallback} page={found.row.page ?? firstPage} cell={found.row.cells[found.column.key]?.source_cell ?? null} opened={`${found.row.concept_uuid}|${found.column.key}`} />
       </>
     );
   }
@@ -107,7 +107,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
           <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
           {!busy && <CommentBox chips scoped={line.kind === "line"} onAdd={comment} />}
         </div>
-        <SourceView runId={runId} kind={kind} row={line.page !== null ? line : fallback} page={line.page ?? firstPage} />
+        <SourceView runId={runId} kind={kind} row={line.page !== null ? line : fallback} page={line.page ?? firstPage} opened={`${line.concept_uuid}|line`} />
       </>
     );
   }

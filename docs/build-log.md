@@ -994,3 +994,58 @@ Five lanes were built side by side in worktrees and merged by hand.
   statement is answered "not printed" and stays ended once finished, while keeping a person's figures
   through other setup changes. The fixes had their own big-tier review (three specialists and Codex);
   its findings are in the list above, and the fixes to them were not reviewed again.
+
+## Run screen fixes and the "every amount ends on a line" principle (1 December 2026)
+
+From the owner's screenshot of run 4 (Berkat Pasifik Sdn. Bhd., Group).
+
+- **Grid widths.** With Group and Company columns, the grid drew every column the same width: the table
+  used fixed layout, which takes widths from its first header row, and that row is the Group / Company
+  row, which sets none. The widths now sit on the table's columns: each figure column takes its share
+  but never less than `--grid-num-w`, and the line names take the rest (about 545 px against 153 px per
+  figure in a 1,600 px window, checked in Chromium). Many columns (changes in equity) keep fixed widths
+  that scroll. Following Google's Modern Web Guidance (responsive tables): each line's name is its row's
+  header, the table is named for screen readers, and the grid can be scrolled from the keyboard.
+- **Source panel pages.** The page under a figure now has previous and next buttons, a page number
+  box and "Back to page N". Picking another figure opens that figure's page.
+- **Source tab.** Clicking a figure, note, report field or placement opens the Source tab even while
+  an agent works. Activity still comes forward on its own when a stage or round starts.
+- **Figures agent.** The agent saved RM 3 of small lines under property, plant and equipment and left
+  RM 4,700,000 of combined freehold land and buildings on no line, because no single line matched. In
+  mTool only lines are typed (the fill never writes a total), so a total kept with no breakdown would
+  not have reached the filing either. The shared instructions now say every printed amount ends on a
+  line, and a combined amount the template splits goes whole on the line that covers it best, with the
+  reason. Save advice now names a face row whose lines add up to another amount than the report prints.
+- **Checks:** server tests 1,131 passed; web build passed; web tests 356 passed. **Not run:** a live
+  figures run on Berkat Pasifik (not a test document), anything on Windows.
+- **Waiting on the owner:** which line a combined land and buildings amount should go on.
+
+## Last year's workbook guides the notes, and the accounting policies choice at setup (1 December 2026)
+
+Owner's answers to the agent review (`docs/reviews/agent-instructions-review.md`):
+
+- **Accounting policies, whole or by topic (review decision 2).** Setup asks it under Notes: "Whole", "By
+  topic", and "As last year" while last year's workbook is attached (chosen for the person then, unless
+  they pick). Saved as `run_setup.policies`; "as_last_year" without a starting workbook is refused. The
+  placing session is told the choice; principle 2 defers to it for this note.
+- **Last year's workbook guides the notes agent.** The placing session is given each note field last
+  year's workbook filled, with its first short lines (read by SSM name with the scoring reader), and told
+  to put each note where last year put the same note unless it changed in nature. Last year's wording is
+  never copied. The figures agent already followed last year's fields (`STARTING`).
+- **Land and buildings with no split:** "Building on freehold land" (owner). A firm convention, so it
+  goes in firm guidance on the Settings page, as the cash convention did.
+- **Checks:** server tests 1,135 passed; web build passed; web tests 358 passed. **Not run:** a live
+  notes run with a starting workbook; the setup screen in a browser.
+- **Not done yet:** the reports agent is not given last year's report fields.
+
+## Agents save only on template lines (1 December 2026)
+
+Owner's decision 1 from the agent review: an agent fills only the cells the template lets a person type
+into, never a total or formula. The store refuses an agent's typed total or total with no breakdown with
+one sentence ("… is worked out by the template's formula, so save its amount on the lines under it; you
+may also record the amount the report prints as printed …"). The save tool offers only `total: "printed"`,
+a record for the checks. A person may still keep a total with no breakdown, and an import keeps one a
+person typed over the formula. The demo run now saves its three whole amounts on "Other …" lines.
+
+- **Checks:** server tests 1,136 passed (one demo score updated for the three extra scored lines); web
+  build and tests unchanged (358 passed). **Not run:** a live figures run.
