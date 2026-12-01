@@ -239,6 +239,10 @@ figure a person typed is found the same way.
 - `part` (report order only) is, for a figure saved from several printed
   lines, the amount this row's line adds to it, with the field's sign; the
   grid shows it in place of `value`. Null otherwise.
+- `field_label` (report order only) is set on a cell that belongs to a
+  field merged into the row (it fills a column the row leaves blank): the
+  panel names that field, which an edit changes. A column a printed line
+  holds no amount for is blank, not the figure printed on other lines.
 - `origin` is `"agent"`, `"person"`, `"calculated"`, `"prior_workbook"`,
   `"typed_in_workbook"`, or null when there is no figure.
 - `writable` is false for headings, totals and figures kept from last

@@ -199,8 +199,8 @@ def test_rows_saved_from_one_line_show_once_unless_that_hides_an_amount():
     # A field holding only last year's amount fills the shown row's blank column, not dropped.
     out = views._one_row_per_line([_grid_row(1, "Cash", "A", {"CY": 100.0, "PY": None}),
                                    _grid_row(1, "Cash", "B", {"PY": 90.0})], set())
-    assert [(r["cells"]["CY"]["value"], r["cells"]["PY"]["value"], r["cells"]["PY"]["concept_uuid"]) for r in out] == [
-        (100.0, 90.0, "B")]
+    assert [(r["cells"]["CY"]["value"], r["cells"]["PY"]["value"], r["cells"]["PY"]["concept_uuid"],
+             r["cells"]["PY"]["field_label"]) for r in out] == [(100.0, 90.0, "B", "B")]
 
 
 def test_a_combined_line_shows_the_field_once_a_person_corrects_it():
@@ -215,3 +215,20 @@ def test_a_combined_line_shows_the_field_once_a_person_corrects_it():
     rows = views._report_rows(family, concepts, {("dep", "Company", "CY"): figure}, set(),
                               {11: printed.printed_rows(page)})
     assert {r["cells"]["Company:CY"]["part"] for r in rows} == {None}
+
+
+def test_a_year_saved_on_one_of_two_printed_lines_is_not_repeated_on_the_other():
+    """PR review: last year saved on the first depreciation line only showed its figure on the second too."""
+    page = {"kind": "statement", "blocks": [{"type": "table", "html": (
+        "<table><tr><td>Depreciation of plant and equipment</td><td>2,300</td><td>2,000</td></tr>"
+        "<tr><td>Depreciation of right-of-use assets</td><td>1,526</td><td>-</td></tr></table>")}]}
+    family = SimpleNamespace(level="company", entity_scopes=["Company"], periods=["CY", "PY"])
+    concepts = {"dep": _concept("dep", "Depreciation and amortisation")}
+    cy = {**_figure(1, 3826.0, ""), "lines": [_line("Depreciation of plant and equipment", 2300.0, 11),
+                                              _line("Depreciation of right-of-use assets", 1526.0, 11)]}
+    py = {**_figure(2, 2000.0, ""), "lines": [_line("Depreciation of plant and equipment", 2000.0, 11)]}
+    rows = views._report_rows(family, concepts, {("dep", "Company", "CY"): cy, ("dep", "Company", "PY"): py},
+                              set(), {11: printed.printed_rows(page)})
+    assert [(r["label"], views._shown(r["cells"]["Company:CY"]), r["cells"]["Company:PY"]["value"]) for r in rows] == [
+        ("Depreciation of plant and equipment", 2300.0, 2000.0),
+        ("Depreciation of right-of-use assets", 1526.0, None)]
