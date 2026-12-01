@@ -322,7 +322,10 @@ def _one_row_per_line(rows: list[dict], failing: set[str]) -> list[dict]:
             if _shown(cell) is not None and (target["cells"].get(key) is None or _shown(target["cells"][key]) is None):
                 # The cell belongs to the other field: it says so, so the panel names the field it changes.
                 target["cells"][key] = {**cell, "field_label": row["field_label"]}
-        target["other_fields"].append({"concept_uuid": row["concept_uuid"], "field_label": row["field_label"]})
+        # Each column's own field: an equity row has one per column, so a comment on any of them is found.
+        target["other_fields"].append({
+            "concept_uuid": row["concept_uuid"], "field_label": row["field_label"],
+            "places": {key: cell["concept_uuid"] for key, cell in row["cells"].items() if cell.get("figure_id")}})
         every[id(target)].extend(row["cells"].values())
         target["status"] = _status(every[id(target)], failing)
     return shown

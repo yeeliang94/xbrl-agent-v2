@@ -109,18 +109,14 @@ export function findCell(statement: Statement, selection: Selection): { row: Sta
   return first;
 }
 
-/** Whether this row's cell is the selected one: the figure, and the printed line when one was clicked. */
-export function isSelectedCell(statement: Statement, selection: Selection, row: StatementRow, column: StatementColumn): boolean {
-  if (!sameCell(selection, cellPlace(statement, row, column))) return false;
-  return selection?.kind !== "cell" || !selection.line || selection.line === row.label;
-}
-
 /** The places of a row's cell: its own figure, and on As printed the same column of every field merged into
  * the row, so a comment on any of them marks the cell. */
 export function cellPlaces(statement: Statement, row: StatementRow, column: StatementColumn): CellPlace[] {
   const own = cellPlace(statement, row, column);
-  const merged = (row.other_fields ?? []).filter((f) => f.concept_uuid && f.concept_uuid !== own.concept_uuid)
-    .map((f) => ({ ...own, concept_uuid: f.concept_uuid!, figure_id: null }));
+  // A merged equity row names its fields per column (`places`); another statement's, one field per row.
+  const merged = (row.other_fields ?? []).map((f) => f.places?.[column.key] ?? f.concept_uuid)
+    .filter((uuid): uuid is string => !!uuid && uuid !== own.concept_uuid)
+    .map((uuid) => ({ ...own, concept_uuid: uuid, figure_id: null }));
   return [own, ...merged];
 }
 
