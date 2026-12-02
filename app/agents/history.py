@@ -13,7 +13,7 @@ stays the same from one request to the next and the provider's prompt cache
 keeps serving it:
 
 - Text results (transcriptions, search hits): when those not yet trimmed
-  pass the budget, the oldest are trimmed in one go until they fill half of
+  pass the agent's text budget, the oldest are trimmed in one go until they fill half of
   it. The newest few are always kept. A trimmed result stays trimmed.
 - Pictures, the Reader's way (no picture budget): at the first request after
   the first save, every picture before the newest is dropped, once. Pictures
@@ -67,6 +67,7 @@ class Trimmer:
     picture_tools: frozenset = PICTURE_TOOLS
     picture_budget: Optional[int] = None
     dropped_note: str = DROPPED_PICTURE
+    text_budget: int = TEXT_BUDGET_CHARS
     trimmed: set[str] = field(default_factory=set)      # tool call ids of text results
     dropped: set[str] = field(default_factory=set)      # tool call ids of picture results
     pictures_done: bool = False
@@ -82,10 +83,10 @@ class Trimmer:
                 and isinstance(p.content, str)
                 and p.tool_call_id not in self.trimmed]
         total = sum(len(p.content) for p in text)
-        if total <= TEXT_BUDGET_CHARS:
+        if total <= self.text_budget:
             return
         for part in text[:-KEEP_NEWEST_TEXT]:
-            if total <= TEXT_BUDGET_CHARS // 2:
+            if total <= self.text_budget // 2:
                 break
             total -= len(part.content)
             self.trimmed.add(part.tool_call_id)

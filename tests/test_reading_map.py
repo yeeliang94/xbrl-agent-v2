@@ -134,6 +134,44 @@ def test_note_numbers_are_read_as_printed():
         [4, 4, 12, 3, 2, None, None]
 
 
+def _index() -> list[str]:
+    from app.reading.instructions import page_index
+    pages_contents = contents()
+    pages = [{"page": p, "folio": None, "rotation": 0, "kind": c["kind"], "title": c["title"], "status": "read",
+              "reason": None} for p, c in pages_contents.items()]
+    return page_index(pages, pages_contents).splitlines()
+
+
+def test_the_page_index_lists_note_headings_and_uncertain_words():
+    lines = _index()
+    assert lines[3].endswith("; headings: 1. PLANT AND EQUIPMENT | 2. TRADE PAYABLES; "
+                             "uncertain words: 'Cos?' read as 'Cost'")
+    assert "headings" not in lines[1] + lines[2]      # only notes pages carry them
+
+
+def test_the_page_index_shows_sub_notes_and_keeps_continued_on_a_long_heading():
+    long = "3. " + "PROPERTY, PLANT AND EQUIPMENT HELD UNDER LEASE " * 3 + "(CONTINUED)"
+    page = {**fakes.good_page(3), "uncertain": [], "blocks": [
+        {"type": "heading", "level": 2, "text": long},
+        {"type": "heading", "level": 3, "text": "3.1 Right-of-use assets"},
+        {"type": "heading", "level": 2, "text": "4. TRADE PAYABLES"}]}
+    line = _index_with(4, page)
+    assert "| sub 3.1 Right-of-use assets | 4. TRADE PAYABLES" in line
+    assert "... (continued) |" in line
+
+
+def _index_with(number: int, page: dict) -> str:
+    from app.reading.instructions import page_index
+    pages = [{"page": number, "folio": None, "rotation": 0, "kind": "notes", "title": "", "status": "read",
+              "reason": None}]
+    return page_index(pages, {number: page}).splitlines()[1]
+
+
+def test_the_reader_keeps_more_page_text_than_the_shared_budget_before_it_saves():
+    messages = [_request("read_pages", "x" * 10_000, f"r{i}") for i in range(10)]   # 100,000 characters
+    assert _contents(reader.trimmer()(messages)) == _contents(messages)
+
+
 # History -------------------------------------------------------------------
 
 def _request(tool: str, content, call_id: str) -> ModelRequest:
@@ -149,7 +187,7 @@ def _contents(messages) -> list:
 
 
 def test_pictures_are_kept_until_the_map_is_saved_and_old_text_is_cut_to_half_the_budget_at_once():
-    big = "x" * 10_000                           # seven of them pass the 60,000 budget
+    big = "x" * (reader.TEXT_BUDGET_CHARS // 6)  # seven of them pass the Reader's budget
     messages = [_request("view_pages", ["p1", _picture()], "a"),
                 *[_request("read_pages", big, f"r{i}") for i in range(7)],
                 _request("view_pages", ["p2", _picture()], "b")]
@@ -162,13 +200,13 @@ def test_pictures_are_kept_until_the_map_is_saved_and_old_text_is_cut_to_half_th
     parts = [m.parts[0] for m in sent]
     assert all(any(isinstance(i, BinaryContent) for i in p.content) for p in parts if p.tool_name == "view_pages")
     texts = [p.content for p in parts if p.tool_name == "read_pages"]
-    # One cut, down to half the budget (30,000): the four oldest go, the newest three stay.
+    # One cut, down to half the budget: the four oldest go, the newest three stay.
     assert texts == [history.TRIMMED_TEXT] * 4 + [big] * 3
 
 
 def test_after_a_cut_the_start_of_the_conversation_stays_the_same_for_the_next_requests():
     trimmer = reader.trimmer()
-    messages = [_request("read_pages", "x" * 15_000, f"r{i}") for i in range(5)]
+    messages = [_request("read_pages", "x" * (reader.TEXT_BUDGET_CHARS // 4), f"r{i}") for i in range(5)]
     first = trimmer(messages)
     for i in range(5, 8):                         # three more results, still under the budget
         messages.append(_request("search_pages", "y" * 2_000, f"s{i}"))
@@ -194,7 +232,7 @@ def test_after_the_first_save_older_pictures_are_dropped_once_and_later_ones_kep
 
 
 async def test_the_transcript_keeps_the_whole_conversation_while_requests_are_trimmed(tmp_path):
-    big = "z" * 40_000
+    big = "z" * (reader.TEXT_BUDGET_CHARS // 3)   # five of them pass the budget
     seen: list = []
 
     def read(page: int) -> str:

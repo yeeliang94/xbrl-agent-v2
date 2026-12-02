@@ -30,6 +30,10 @@ NAME = "reader"
 MAX_STEPS = 40
 MAX_SECONDS = 20 * 60
 THINKING = "medium"
+# The Reader builds its map from what it has read, and answers the save's points from it too, so
+# text cut at any stage is read again (a run that reread its notes pages). Four times the shared
+# budget holds a long notes section, about 60,000 tokens, for the whole run and still bounds a request.
+TEXT_BUDGET_CHARS = 4 * history.TEXT_BUDGET_CHARS
 
 
 @dataclass
@@ -85,7 +89,8 @@ def map_saved(messages: list) -> bool:
 
 
 def trimmer() -> history.Trimmer:
-    return history.Trimmer(text_tools=history.PAGE_TEXT_TOOLS, saved=map_saved, dropped_note=DROPPED_PICTURE)
+    return history.Trimmer(text_tools=history.PAGE_TEXT_TOOLS, saved=map_saved, dropped_note=DROPPED_PICTURE,
+                           text_budget=TEXT_BUDGET_CHARS)
 
 
 def spec(model_id: str) -> loop.AgentSpec:
@@ -98,6 +103,6 @@ def spec(model_id: str) -> loop.AgentSpec:
 
 async def run_reader(deps: ReaderDeps, model_id: str, *, job_id: Optional[int] = None,
                      model: Any = None, should_stop: Callable[[], bool] = lambda: False) -> loop.AgentOutcome:
-    prompt = page_index(deps.pages) + sheets.index_note(deps.run_id)
+    prompt = page_index(deps.pages, deps.contents) + sheets.index_note(deps.run_id)
     return await loop.run_agent(spec(model_id), prompt, deps=deps, run_id=deps.run_id, job_id=job_id, model=model,
                                 should_stop=should_stop)
