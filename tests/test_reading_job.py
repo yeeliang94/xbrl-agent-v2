@@ -74,7 +74,10 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
         sources = {r[0] for r in conn.execute("SELECT DISTINCT source FROM model_calls WHERE run_id = ?", (run_id,))}
     assert sources == {"transcription", "reader"}
 
-    # What the Reader saw: transcriptions, a page picture, search hits, refusals and points.
+    # What the Reader saw: the page index with each notes page's headings, then transcriptions, a page
+    # picture, search hits, refusals and points.
+    opening = " ".join(str(p.content) for p in seen[0][0].parts if p.part_kind == "user-prompt")
+    assert "headings: 1. PLANT AND EQUIPMENT | 2. TRADE PAYABLES" in opening
     last = seen[-1]
     outside, read = (p.content for p in tool_results(last, "read_pages"))
     assert outside == "Page 9 is outside the document, which has 4 pages."

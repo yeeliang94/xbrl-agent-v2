@@ -159,6 +159,17 @@ def _cited_on_faces(doc_map: DocumentMap, contents: dict[int, dict]) -> dict[int
     return cited
 
 
+def note_headings(content: Optional[dict]) -> list[tuple[int, str]]:
+    """(note number, heading as printed) for each note-like heading on one transcribed page."""
+    out = []
+    for block in (content or {}).get("blocks", []):
+        if block.get("type") == "heading" and (block.get("level") or 2) <= 2:
+            found = _NOTE_HEADING.match(block.get("text", ""))
+            if found:
+                out.append((int(found.group(1)), block["text"].strip()))
+    return out
+
+
 def _headings_seen(doc_map: DocumentMap, contents: dict[int, dict]) -> dict[int, int]:
     """{note number: first page} from note-like headings on the notes pages."""
     starts = [n.first_page for n in doc_map.notes]
@@ -166,11 +177,8 @@ def _headings_seen(doc_map: DocumentMap, contents: dict[int, dict]) -> dict[int,
         return {}
     seen: dict[int, int] = {}
     for page in sorted(p for p in contents if p >= min(starts)):
-        for block in (contents.get(page) or {}).get("blocks", []):
-            if block.get("type") == "heading" and (block.get("level") or 2) <= 2:
-                found = _NOTE_HEADING.match(block.get("text", ""))
-                if found:
-                    seen.setdefault(int(found.group(1)), page)
+        for number, _text in note_headings(contents.get(page)):
+            seen.setdefault(number, page)
     return seen
 
 
