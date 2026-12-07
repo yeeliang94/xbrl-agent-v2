@@ -4,9 +4,14 @@ import { openOptions, reason, type OpenOptions } from "./NeedsYouTab";
 import type { NoteView } from "./NoteWork";
 import type { Selection } from "./runModel";
 
-/** The items a person walks one by one: everything in For review but an alike group, which is accepted
- * or opened line by line from the list itself. */
-export const queueOf = (items: NeedsYouItem[] | undefined) => (items ?? []).filter((i) => i.kind !== "alike");
+/** The items a person walks one by one: everything in For review, with an alike group walked line by line,
+ * as the list opens it. Its length is the count on the For review tab, so the tab and "3 of 24" agree. */
+export const queueOf = (items: NeedsYouItem[] | undefined): NeedsYouItem[] =>
+  (items ?? []).flatMap((i) =>
+    i.kind === "alike"
+      ? (i.lines ?? []).map((line) => ({ ...line, kind: "alike" as const, title: line.printed_label, message: i.message, count: i.count ?? i.lines?.length }))
+      : [i],
+  );
 
 /** The fields that tell one item from another across reloads of the list. */
 const itemKey = (i: FigurePlace & { kind?: string; title?: string }) =>

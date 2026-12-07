@@ -1,13 +1,15 @@
 /* Design tokens. Every colour, space, radius, size and font in the app comes
-   from here. Values are those of docs/design.md and
-   prototypes/new-look-prototype.html (owner approved, 30 November 2026).
-   Four text sizes (12, 14, 16, 20), two weights (400, 600), two radii (6, 10). */
+   from here. Values are those of docs/design.md (owner approved, 5 Dec 2026)
+   and its board, "XBRL Agent design system v2".
+   Three text sizes (12, 14, 20), two weights (400, 600), two radii (6, 10),
+   four gaps (8, 16, 24, 48). */
 :root {
   /* Neutrals. No black surfaces: the darkest thing on a screen is the text. */
-  --bg: #F4F5F7;
+  --bg: #F4F5F7;          /* the page, the sidebar, a hovered row */
   --panel: #FFFFFF;
   --tint: #F4F5F7;
-  --line: #E4E7EA;
+  --chosen: #E8EBEE;      /* a chosen row, segment, sidebar item or figure */
+  --line: #E4E7EA;        /* the edge of a floating thing and a spreadsheet's grid; never between rows */
   --edge: #D0D5DA;
   --ink: #1F2328;
   --on-ink: #FFFFFF;      /* text on a filled surface: the primary button, the toast */
@@ -15,10 +17,12 @@
   --faint: #8D969F;       /* a line with no figure, a sheet's row and column names */
   --skeleton: #E4E7EA;
   --scrim: rgba(31, 35, 40, .32);
-  --scroll: #8D969F;      /* the scroll bar's thumb: --faint, about 3 to 1 on white, as WCAG asks of controls */
+  --scroll: #D0D5DA;      /* a scroll bar's thumb at rest: light, so it stays out of the way */
+  --scroll-active: #8D969F; /* the thumb while the pointer is over its area: --faint, about 3 to 1 on white */
   --float: 0 4px 16px rgba(31, 35, 40, .08);
 
-  /* Accent: the one primary button, the current tab, a switch that is on, "Review required". */
+  /* Accent means "act here": the one primary button, "Review required", a comment mark, the count of
+     what needs you. Where you are (the open tab, a switch that is on, a chosen row) is ink and grey. */
   --accent: #D04A02;
   --accent-hover: #B84102;
   --accent-text: #A83B00;
@@ -28,13 +32,12 @@
   --err: #B42318;
   --err-soft: #FDECEA;
 
-  /* Spacing scale */
-  --space-1: 4px;
+  /* Spacing: four gaps, each with one job (docs/design.md, Spacing).
+     8 inside one item, 16 between items of a group, 24 between groups and as panel padding, 48 between
+     major sections. */
   --space-2: 8px;
-  --space-3: 12px;
   --space-4: 16px;
   --space-5: 24px;
-  --space-6: 32px;
   --space-7: 48px;
 
   /* Radii: controls, containers, and the switch's round shape */
@@ -52,7 +55,6 @@
   --run-side-min-w: 320px;
   --setup-side-min-w: 360px;
   --page-min-w: 1280px;
-  --narrow-w: 880px;
   --dialog-w: 520px;
   --dialog-wide-w: 600px;
   --run-side-w: 420px;
@@ -68,6 +70,7 @@
   --own-pad: 6px;
   --own-text-pad: 2px;
   --mark: 7px;            /* the corner mark of a figure with a comment */
+  --mark-half: 4px;       /* half the height of a block's mark in the paper's margin */
   --underline-offset: 3px;
   --login-w: 400px;
   --control-h: 36px;
@@ -76,8 +79,8 @@
   --status-h: 24px;
   --count-h: 24px;
   --steps-time-w: 44px;   /* the time column of an agent's steps in Activity */
-  --ring: 1.5px;          /* the ring round a chosen figure or a drop target */
-  --avatar: 24px;
+  --fill-inset: 2px;      /* a chosen or hovered figure's fill stops this short of the row's top and bottom */
+  --ring: 1.5px;          /* the ring round a drop target, a spinner and an edit field */
   --spinner: 12px;
   --spinner-sm: 10px;
   --icon: 16px;
@@ -99,7 +102,8 @@
   --hairline: 1px;
   --drop-h: 240px;
   --setup-side-w: 460px;
-  --setup-label-w: 176px;  /* the Filing form's label column: "Reporting period" and its Check label */
+  --setup-label-w: 176px;   /* the Filing form's label column: "Reporting period" and its Check label */
+  --form-label-w: 280px;    /* a Settings form's label column: its longest label on one line */
   --page-col-w: 48px;
   --progress-h: 4px;
   --note-no-w: 64px;
@@ -137,7 +141,6 @@
   --field-select-min-w: 112px;
   /* A report field's value column (prototypes/step-10-prototype.html .ftbl) */
   --report-value-w: 320px;
-  --opt-name-w: 80px;
   /* Run list (prototypes/runs-and-setup-prototype.html) */
   --runs-tools-h: 68px;
   --runs-foot-h: 60px;
@@ -150,7 +153,6 @@
   --runs-owner-w: 136px;
   --runs-delete-w: 44px;
   --dialog-select-w: 160px;
-  --toast-rise: 8px;
 
   /* Type. The computer's own font: Segoe UI on Windows, Helvetica Neue on a
      Mac, Arial as the fallback. Nothing is downloaded. Figures use the same
@@ -158,25 +160,21 @@
   --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --weight-regular: 400;
   --weight-semibold: 600; /* titles only */
-  --text-sm: 12px;        /* status labels and table footnotes */
-  --text: 14px;
-  --text-lg: 16px;        /* section and dialog titles */
+  --text-sm: 12px;        /* status labels and counts only */
+  --text: 14px;           /* everything else; section and dialog titles are 14 semibold */
   --text-xl: 20px;        /* the page title */
   --leading-sm: 16px;
   --leading: 22px;
-  --leading-lg: 24px;
   --leading-xl: 28px;
 
-  /* Motion: one entry speed, one faster exit, one small rise. Only opacity and a small rise move. */
+  /* Motion (docs/design.md, Interaction and motion): five timings, one distance, one curve.
+     Only opacity, colour and the small rise move. */
   --ease: cubic-bezier(.16, 1, .3, 1);
-  --fast: .15s;
-  --knob: .18s;
-  --enter: .15s;
-  --exit: .1s;
+  --exit: .1s;           /* anything leaving */
+  --enter: .15s;         /* anything arriving, and every hover shade */
+  --slide: .2s;          /* something travelling: the tab underline, the switch knob */
+  --pause: .4s;          /* before a hint opens on hover, and before a working sign shows */
+  --changed: 1s;         /* the fade of the fill on a figure that changed under the person */
   --rise: 4px;
-  --slide: .2s;          /* the tab underline moving to the open tab */
-  /* Hints: a pause before one opens on hover, a shorter one before it closes. */
-  --hint-delay: .4s;
-  --hint-leave: .15s;
   --hint-card-w: 300px;
 }

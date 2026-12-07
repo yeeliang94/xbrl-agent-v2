@@ -33,7 +33,7 @@ const looking = (fill: Fill | null) => fill?.job_status === "ready" && (fill.inv
 const LOOKING_POLL_MS = 3000;
 
 /**
- * "Prepare mTool file": choose the run's mTool template and fill a copy of it. While it fills the
+ * "Fill mTool workbook": choose the run's mTool template and fill a copy of it. While it fills the
  * dialog waits; once ready it becomes the receipt, with the counts, every line not written and
  * Download. Opened again, it picks up a fill still running, or shows the latest ready fill's receipt,
  * from which another template can be chosen. A run with a starting workbook fills that workbook, so
@@ -229,11 +229,11 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
         <div className="line">
           <span>{fill.template_filename}</span>
           {starting ? (
-            <Button size="small" disabled={sending} onClick={start}>
+            <Button disabled={sending} onClick={start}>
               Fill again
             </Button>
           ) : (
-            <Button size="small" onClick={() => input.current?.click()}>
+            <Button onClick={() => input.current?.click()}>
               Replace
             </Button>
           )}
@@ -249,7 +249,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
     return (
       <Dialog
         open={open}
-        title="Prepare mTool file"
+        title="Fill mTool workbook"
         onClose={onClose}
         actions={
           <Button variant="quiet" onClick={onClose}>
@@ -265,7 +265,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
     return (
       <Dialog
         open={open}
-        title="Prepare mTool file"
+        title="Fill mTool workbook"
         onClose={onClose}
         actions={
           <>
@@ -296,7 +296,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
   return (
     <Dialog
       open={open}
-      title="Prepare mTool file"
+      title="Fill mTool workbook"
       onClose={onClose}
       actions={
         <>
@@ -304,18 +304,18 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
             Cancel
           </Button>
           <Button variant="primary" disabled={!file || filling} onClick={start}>
-            Fill template
+            Fill workbook
           </Button>
         </>
       }
     >
       <div className="line">
-        <span className={name ? undefined : "meta"}>{name ?? "No template chosen"}</span>
+        <span className={name ? undefined : "meta"}>{name ?? "No workbook chosen"}</span>
         {filling ? (
           <Status kind="working">Filling</Status>
         ) : (
-          <Button size="small" onClick={() => input.current?.click()}>
-            {name ? "Replace" : "Choose template"}
+          <Button onClick={() => input.current?.click()}>
+            {name ? "Replace" : "Choose workbook"}
           </Button>
         )}
       </div>

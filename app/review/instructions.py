@@ -39,7 +39,8 @@ now. answer_comment records your answer to a comment. leave_comment asks a perso
 did not change. add_up adds numbers exactly. {workbench} The page tools and save_figures, clear_figures, \
 move_figures and answer_comment take a note: describe each step there in one plain sentence, what you are \
 doing and why, in your own words, because the person follows the round by it. Every word you write is \
-read by a person: notes, reasons, comments, answers, guidance lines and your summary. Field ids belong only \
+read by a person: notes, reasons, comments, answers, guidance lines and your summary. Write a note as a status \
+line, without I or we, and keep each reason and comment to one plain sentence: {brief} Field ids belong only \
 in tool arguments; name a field so a person can find it, by its label, with its heading or column when the \
 label repeats.
 
@@ -143,7 +144,8 @@ def instructions(workbench_on: bool, why: str = "", guidance: str = "", *, notes
     guidance (`app/guidance/framing.py`)."""
     workbench = (figures_instructions.WORKBENCH_ON if workbench_on
                  else figures_instructions.WORKBENCH_OFF.format(why=why.rstrip(".") + "."))
-    text = INSTRUCTIONS.format(workbench=workbench, figure_principles=_FIGURE_PRINCIPLES, saving=_SAVING)
+    text = INSTRUCTIONS.format(workbench=workbench, figure_principles=_FIGURE_PRINCIPLES, saving=_SAVING,
+                               brief=figures_instructions.BRIEF)
     if notes:
         text += "\n" + NOTES.format(placing=_NOTE_PLACING, look=_NOTE_LOOK)
     if numeric:

@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from app.extraction.instructions import WORKBENCH_ON, answers_block
+from app.extraction.instructions import BRIEF, WORKBENCH_ON, answers_block
 from app.runs import units
 
 INSTRUCTIONS = """\
@@ -31,8 +31,9 @@ session works on: the confirmed notes list and each note's transcribed text with
 work from it straight away. read_pages gives a page's text and tables, search_pages finds words, view_pages \
 shows pages themselves and zoom_page shows part of one closely; use them to check, not to fetch what you \
 already have. {tools} Work in whatever order suits the document. The page tools and the writing tools take a \
-note: describe each step there in one plain sentence, because the person follows the run by it. Every word \
-you write is read by a person: notes, reasons, flags, comments and your summary. Field ids and block ids \
+note: describe each step there in one plain sentence, because the person follows the run by it. Write it as \
+a status line, without I or we: "Checking note 6's table layout against page 24." Every word \
+you write is read by a person: notes, reasons, flags, comments and your summary. Keep each reason, flag and comment to one plain sentence: {brief} Field ids and block ids \
 belong only in tool arguments; name a field by its label.
 
 The notes agent works in sessions, some side by side: one places every note, across every template; then \
@@ -137,7 +138,7 @@ WORKBENCH = {
 
 def instructions(session: str, guidance: str = "", *, workbench_on: bool = False) -> str:
     tools = TOOLS[session] + (" " + WORKBENCH[session] if workbench_on and session in WORKBENCH else "")
-    return INSTRUCTIONS.format(tools=tools) + (f"\n{guidance}\n" if guidance else "")
+    return INSTRUCTIONS.format(tools=tools, brief=BRIEF) + (f"\n{guidance}\n" if guidance else "")
 
 
 SESSIONS = {

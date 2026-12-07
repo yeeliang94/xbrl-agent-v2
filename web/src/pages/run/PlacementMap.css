@@ -8,56 +8,66 @@
   min-height: var(--grid-row-h);
   padding: 0 var(--space-2);
   border-radius: var(--radius-sm);
-  transition: background var(--fast);
+  transition: background var(--enter);
 }
-.pmap.report .prow { grid-template-columns: var(--icon) var(--note-no-w) minmax(0, 1fr) minmax(0, 1fr) var(--grid-status-w); }
+.pmap.report .prow { grid-template-columns: var(--note-no-w) minmax(0, 1fr) minmax(0, 1fr) var(--grid-status-w); }
+/* The note numbers start on the content edge, under the title. A split note's opener follows its number,
+   so it moves no words off that edge. */
+.pmap.report .pth-note { grid-column: 1 / 3; }
+.pmap .pno-split { display: inline-flex; align-items: center; gap: var(--space-2); }
 .pmap.mtool .prow { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); }
 .pmap .prow.pth { position: sticky; top: 0; z-index: 1; background: var(--panel); color: var(--muted); min-height: var(--grid-head-h); border-bottom: 0; }
-.pmap .prow.phd { grid-template-columns: minmax(0, 1fr) auto; font-weight: var(--weight-semibold); min-height: var(--grid-head-h); margin-top: var(--space-5); }
+.pmap .prow.phd { grid-template-columns: minmax(0, 1fr) auto; min-height: var(--grid-head-h); margin-top: var(--space-5); font-weight: var(--weight-semibold); }
+/* "Mandatory fields with no note" starts a section of its own, so it sits 48 below the notes (owner, 7 December 2026). */
+.pmap .prow.phd.pmand { margin-top: var(--space-7); }
 /* A mandatory field with no note: its name across the note columns, its status on the right. */
-.pmap.report .prow.pmiss > .pf { grid-column: 1 / 5; }
+.pmap.report .prow.pmiss > .pf { grid-column: 1 / 4; }
 .pmap .prow.phd .meta { font-weight: var(--weight-regular); }
 .pmap .pnote, .pmap .pchip { cursor: pointer; user-select: none; }
 .pmap .pnote[draggable="true"], .pmap .pchip[draggable="true"] { cursor: grab; }
 .pmap .pnote:hover, .pmap .psplit:hover, .pmap .pfield:hover { background: var(--tint); }
-.pmap .prow.sel, .pmap .prow.sel:hover { background: var(--accent-soft); }
+.pmap .prow.sel, .pmap .prow.sel:hover { background: var(--chosen); }
 .pmap .pnote:focus-visible, .pmap .pchip:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
 .pmap .pno { font: var(--weight-regular) var(--text) / var(--leading) var(--font-sans); color: var(--muted); white-space: nowrap; }
 .pmap .pt, .pmap .pf { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* In report order the note and its field wrap onto more lines rather than being cut, so both can be read in
    a narrow panel. Words are not broken. */
 .pmap.report .pt, .pmap.report .pf { white-space: normal; text-overflow: clip; }
-.pmap.report .pnote, .pmap.report .psplit, .pmap.report .pmiss { padding-top: var(--space-1); padding-bottom: var(--space-1); }
+.pmap.report .pnote, .pmap.report .psplit, .pmap.report .pmiss { padding-block: calc((var(--grid-row-h) - var(--status-h)) / 2); }
 .pmap .pf.none { color: var(--faint); }
+/* The template a field sits in, after its name: muted words an 8 gap away, no separator mark. */
+.pmap .pin { margin-left: var(--space-2); }
+/* The first group needs no gap above it: the panel header already gives one. */
+.pmap .prow.phd:first-child { margin-top: 0; }
 .pmap .pst { justify-self: end; }
 .pmap .pchev { width: var(--icon); height: var(--icon); border: 0; background: none; padding: 0; cursor: pointer; color: var(--muted); display: grid; place-items: center; }
-.pmap .pchev svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; transition: transform var(--knob) var(--ease); }
+.pmap .pchev svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; transition: transform var(--slide) var(--ease); }
 .pmap .pchev.open svg { transform: rotate(90deg); }
 .pmap .pchev:focus-visible { outline: var(--focus-ring) solid var(--ink); border-radius: var(--radius-sm); }
 
 .pmap .pfield { align-items: start; padding-top: var(--space-2); padding-bottom: var(--space-2); }
 .pmap .pfield .pl { min-width: 0; line-height: var(--status-h); }
 .pmap .pfield .pl .meta { margin-left: var(--space-2); }
-.pmap .pfield.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); border-radius: var(--radius-sm); }
-.pmap .pchips { display: flex; flex-direction: column; gap: var(--space-1); min-width: 0; }
+.pmap .pfield.over { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); border-radius: var(--radius-sm); }
+.pmap .pchips { display: flex; flex-direction: column; gap: var(--space-2); min-width: 0; }
 .pmap .pchip { display: flex; align-items: center; gap: var(--space-2); min-height: var(--status-h); padding: 0 var(--space-2); border-radius: var(--radius-sm); background: var(--tint); min-width: 0; }
-.pmap .pchip.sel { background: var(--accent-soft); }
+.pmap .pchip.sel { background: var(--chosen); }
 .pmap .pchip .pt { flex: 1; }
-.pmap .ploose { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-2); }
+.pmap .ploose { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); padding: var(--space-2); }
 .pmap .ploose .pchips { width: 100%; }
 
-.pdone { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) var(--space-3); }
+.pdone { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) var(--space-4); }
 .pdone > span { flex: 0 1 auto; min-width: 0; }
-.pbar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-3); padding: 0 var(--space-5) var(--space-3); color: var(--muted); }
+.pbar { flex: none; display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); padding: 0 var(--space-5) var(--space-4); color: var(--muted); }
 
 .pside .pacts { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 .pside .plist { display: flex; flex-direction: column; }
-.pside .plist h4 { font-weight: var(--weight-regular); color: var(--muted); margin: 0 0 var(--space-1); }
+.pside .plist h4 { font-weight: var(--weight-regular); color: var(--muted); margin: 0 0 var(--space-2); }
 .pside .plist .fold { min-height: var(--control-sm-h); }
 .ptarget {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   min-height: var(--control-h);
   padding: 0 var(--space-2);
   border: 0;
@@ -67,13 +77,13 @@
   text-align: left;
   font: inherit;
   color: inherit;
-  transition: background var(--fast);
+  transition: background var(--enter);
 }
 .ptarget .pt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ptarget .meta { flex: none; }
 .ptarget:hover:not(:disabled) { background: var(--tint); }
 .ptarget:disabled { cursor: default; }
-.ptarget.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }
+.ptarget.over { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); }
 .ptarget:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
-.pmap .ploose.over { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); border-radius: var(--radius-sm); }
+.pmap .ploose.over { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); border-radius: var(--radius-sm); }
 .pside .ptarget { width: 100%; }

@@ -8,7 +8,7 @@ import { Status } from "../../components/Status";
 import { ActivityTab } from "./ActivityTab";
 import { CostFold } from "./CostFold";
 import { RedoDialog } from "./RedoDialog";
-import { navigate } from "../../router";
+import { navigate, usePageTitle } from "../../router";
 import { statementName } from "../setup/setupModel";
 import { ChecksView } from "./ChecksView";
 import { CompareNoteSide } from "./CompareNoteSide";
@@ -30,27 +30,29 @@ import { ReportSide } from "./ReportSide";
 import { ReportWork } from "./ReportView";
 import { useReports } from "./useReports";
 import type { Layouts } from "../setup/setupModel";
-import { changedCells, extractionFailed, formatAmount, isBusy, isExtracting } from "./runModel";
+import { changedCells, extractionFailed, isBusy, isExtracting } from "./runModel";
 import { SidePanel } from "./SidePanel";
 import { SourceTab } from "./SourceTab";
 import { useSidePanel } from "../../components/Splitter";
 import { StatementGrid } from "./StatementGrid";
 import { TracesDialog } from "./TracesDialog";
 import { FillDialog } from "./FillDialog";
-import { saveFigure } from "./figureEdit";
+import { saveFigure, updatedToast } from "./figureEdit";
+import { useToast } from "../../components/Toast";
 import { queueIndex, queueOf, ReviewQueue } from "./ReviewQueue";
-import { titleOf } from "./runView";
 import { RunAction } from "./RunAction";
 import { isStatement, useRunScreen, useRunScreenSync } from "./useRunScreen";
 import { useNoteData } from "./useNoteData";
 import { useRunData } from "./useRunData";
+import { sheetsNavOf } from "./sheets";
 import "./RunPage.css";
 
 /** The run screen: the whole life of a run after setup, from extraction to review and correction. */
 export function RunPage({ runId, view = null }: { runId: number; user: User; view?: string | null }) {
   const split = useSidePanel("run-side", "--run-side-w", "--run-side-min-w");
+  const toast = useToast();
   const screen = useRunScreen();
-  const { why, arrival, section, order, setOrder, filter, setFilter, selection, tab, setTab, firstComment, noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote } = screen;
+  const { why, arrival, section, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, firstComment, noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote } = screen;
   const { openSection, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck } = screen;
   const [traces, setTraces] = useState(false);
   const [filling, setFilling] = useState(false);
@@ -60,7 +62,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const [actionError, setActionError] = useState("");
   const [askError, setAskError] = useState("");
   const code = isStatement(section) ? section : null;
-  const data = useRunData(runId, code, order);
+  const data = useRunData(runId, code, shownOrder);
   const { run, statements, statement, checks, needs, comments, rounds, report, events, question, questions } = data;
   const layouts = useMemo(
     () => Object.fromEntries((run?.statements ?? []).map((s) => [s.statement, s.layout])) as Layouts,
@@ -84,9 +86,17 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const roundWorking = run?.status === "correcting" && lastRound !== undefined && (lastRound.status === "sent" || lastRound.status === "working");
   const changed = changedCells(report);
 
+  // An address naming a sheet the statement does not have opens its main sheet.
+  const sheetCount = statement?.statement === code ? statement?.sheets?.length ?? 0 : 0;
+  useEffect(() => {
+    if (sheet > 0 && sheetCount > 0 && sheet >= sheetCount) openSheet(0);
+  }, [sheet, sheetCount]);
+
   // The browser tab names the screen and the run.
   const screenName = section === null ? "" : isStatement(section) ? statementName(section, layouts[section]) : section === "notes" ? notes.notes.find((n) => noteView?.kind === "note" && n.id === noteView.id)?.title ?? "Notes" : isReport(section) ? reports.data?.reports.find((r) => r.report === section)?.name ?? "" : ({ checks: "Checks", guidance: "Guidance", compare: "Compare", placement: "Placement map" } as Record<string, string>)[section] ?? "";
-  useRunScreenSync(screen, { runId, run, statements, statement, view, title: titleOf(screenName, run?.company ?? run?.filename ?? "") });
+  useRunScreenSync(screen, { runId, run, statements, statement, view });
+  // The browser tab names the screen and the run.
+  usePageTitle(screenName, run?.company ?? run?.filename);
 
   // A run whose reading a person stopped has no run screen yet: reading is tried again from the setup page.
   const readStopped = run?.status === "stopped" && (run.stages ?? []).some((s) => s.name === "read" && s.status === "stopped");
@@ -159,13 +169,14 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
 
   const counts: Partial<Record<Section, number>> = {};
   if (!extracting) {
-    for (const item of needs?.items ?? []) {
-      if (item.kind !== "alike" && item.statement && item.statement !== "NOTES") counts[item.statement] = (counts[item.statement] ?? 0) + 1;
+    for (const item of queueOf(needs?.items)) {
+      if (item.statement && item.statement !== "NOTES") counts[item.statement] = (counts[item.statement] ?? 0) + 1;
     }
     for (const c of live) if (c.target.statement && c.target.statement !== "NOTES") counts[c.target.statement] = (counts[c.target.statement] ?? 0) + 1;
     counts.checks = checks.filter((c) => c.status === "failed").length;
     for (const r of reports.data?.reports ?? []) counts[r.report] = reportCount(r);
   }
+  const sheetsNav = code && statement?.statement === code ? sheetsNavOf(statement, extracting ? [] : needs?.items ?? [], extracting ? [] : live, sheet, openSheet) : null;
   // The notes list, by template; the open note's template is the one its field belongs to.
   const groups = noteGroups(notes.fields, notes.notes, notes.reports, comments);
   screen.loaded.current = { statements, statement, busy, groups };
@@ -221,7 +232,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
     body = (
       <>
         <ActivityTab events={events} busy={busy} stages={run.stages} waiting={asking} questions={questions} onPage={setPage} />
-        {!busy && <CostFold runId={runId} />}
+        {!busy && events.length > 0 && <CostFold runId={runId} />}
       </>
     );
   } else if (isReport(section)) {
@@ -233,7 +244,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   } else if (section === "notes" && noteView) {
     body = <NoteSide runId={runId} data={notes} view={noteView} sel={noteSel} onSelect={selectNote} busy={busy} working={notesWorking} onChanged={data.refresh} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (statement && code) {
-    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} />;
+    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} sheet={sheet} onSheet={(i) => openSheet(i, true)} />;
   }
   if (shownTab !== "needs" && shownTab !== "comments" && shownTab !== "activity" && at >= 0 && body) {
     body = (
@@ -246,7 +257,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
 
   return (
     <>
-      <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={openSection} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} />
+      <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={openSection} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} sheets={sheetsNav} />
       <div className="page-header">
         <h1>{run.company ?? run.filename ?? ""}</h1>
         <RunState run={run} events={events} asking={asking} />
@@ -362,7 +373,8 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
           ) : (
             <StatementGrid
               statement={statement}
-              order={order}
+              order={shownOrder}
+              sheet={sheet}
               filter={filter}
               onOrder={setOrder}
               onFilter={setFilter}
@@ -379,9 +391,10 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
               kept={keptFigures}
               onEdit={async (row, column, value) => {
                 try {
-                  if (await saveFigure(runId, statement!, row, column, value)) {
+                  const saved = await saveFigure(runId, statement!, row, column, value);
+                  if (saved) {
                     await data.refresh();
-                    document.ariaNotify?.(`Saved. ${row.label}, ${column.label}, ${formatAmount(value) || "-"}`);
+                    toast(updatedToast(runId, saved, data.refresh, toast));
                   }
                   return null;
                 } catch (failure) {
@@ -391,7 +404,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
             />
           )}
         </section>
-        <SidePanel tab={shownTab} counts={{ needs: extracting ? 0 : sideNeeds?.items.length ?? 0, comments: live.length + fromAgents.length }} onTab={setTab}>
+        <SidePanel tab={shownTab} counts={{ needs: queue.length, comments: live.length + fromAgents.length }} onTab={setTab}>
           {body}
         </SidePanel>
       </div>

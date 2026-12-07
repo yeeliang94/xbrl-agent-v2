@@ -5,7 +5,7 @@ import { Failure } from "../components/Failure";
 import { Icon, IconButton } from "../components/IconButton";
 import { Panel } from "../components/Panel";
 import { Status } from "../components/Status";
-import { navigate } from "../router";
+import { navigate, usePageTitle } from "../router";
 import "./NewRunPage.css";
 
 /** The files a run can start from. The server decides from the file's content; this only filters the chooser. */
@@ -40,6 +40,7 @@ function ItemStatus({ item }: { item: Item }) {
 /** Choose one file, or several, to start runs from. One file goes on to its setup page; several each
  * become their own run waiting at setup. */
 export function NewRunPage() {
+  usePageTitle("New run");
   const input = useRef<HTMLInputElement>(null);
   const [chosen, setChosen] = useState<File[]>([]);
   const [single, setSingle] = useState(false);
@@ -129,7 +130,7 @@ export function NewRunPage() {
             <div className="line">
               <h2>{done ? (good === 0 ? "No runs started" : `${good} ${good === 1 ? "run" : "runs"} waiting at setup`) : `Uploading ${at} of ${items.length}`}</h2>
               {done && (
-                <Button size="small" onClick={() => input.current?.click()}>
+                <Button onClick={() => input.current?.click()}>
                   Add more files
                 </Button>
               )}
@@ -206,7 +207,7 @@ export function NewRunPage() {
               onDrop={onDrop}
             >
               <div>
-                <span>Drop a PDF, Word or Excel file</span>
+                <span>Drop a PDF, Word or Excel file.</span>
                 <Button onClick={() => input.current?.click()}>Choose file</Button>
               </div>
             </div>

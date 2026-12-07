@@ -8,4 +8,4 @@
 .sheet td.rn { font: var(--weight-regular) var(--text-sm)/var(--leading-sm) var(--font-sans); color: var(--faint); text-align: right; padding: 0 var(--own-pad) 0 0; }
 .sheet td.n { text-align: right; font-variant-numeric: tabular-nums; }
 .sheet tr.hl td { background: var(--tint); }
-.sheet td.mk { background: var(--accent-soft); box-shadow: inset 0 0 0 var(--ring) var(--accent); }
+.sheet td.mk { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); }

@@ -7,6 +7,7 @@ from pathlib import Path
 import pytest
 
 from app import db
+from app.figures import store
 from app.runs.events import add_event
 from conftest import OWNER, field, login, make_run, make_user
 
@@ -65,6 +66,21 @@ def test_the_demo_run_reads_back_in_template_order_with_every_field(client, demo
     assert profit["cells"]["Company:CY"]["value"] == 915650
 
 
+def test_a_statement_names_its_sheets_face_sheet_first(client, demo):
+    for order in ("report", "template"):
+        sheets = _rows(client, demo, order=order)["sheets"]
+        assert [s["name"] for s in sheets] == ["SOFP-CuNonCu", "SOFP-Sub-CuNonCu"]
+        assert sheets[1]["title"] == "Sub-classification of assets, liabilities and equity"
+    face, sub = (set(s["concepts"]) for s in sheets)
+    rows = _rows(client, demo, order="template")["rows"]
+    ppe_face = next(r for r in rows if r["sheet"] == "SOFP-CuNonCu" and r["row"] == 8)
+    # A face line that shows a sub-sheet total is on both sheets; a line typed on the face is on the face only.
+    assert ppe_face["concept_uuid"] in face and ppe_face["concept_uuid"] in sub
+    retained = next(r for r in rows if r["label"] == "Retained earnings")
+    assert retained["concept_uuid"] in face and retained["concept_uuid"] not in sub
+    assert len(_rows(client, demo, "SOCF", "template")["sheets"]) == 1
+
+
 def test_the_demo_checks_show_one_failure(client, demo):
     checks = client.get(f"/api/runs/{demo}/checks").json()["checks"]
     failed = [c for c in checks if c["status"] == "failed"]
@@ -87,6 +103,50 @@ def test_a_person_corrects_the_misread_figure_and_the_check_passes(client, demo)
     assert restored.json()["figure"]["value"] == 389200
     assert [c["name"] for c in client.get(f"/api/runs/{demo}/checks").json()["checks"]
             if c["status"] == "failed"] == ["sofp_balance"]
+
+
+def test_undo_puts_a_figure_back_exactly_and_refuses_once_it_changed_again(client, demo):
+    concept = field(SOFP, "SOFP-Sub-CuNonCu", 434)
+    body = {"concept_uuid": concept, "period": "PY", "entity_scope": "Company", "value": 398200}
+    edited = client.post(f"/api/runs/{demo}/figures", json=body).json()
+    figure, change = edited["figure"], edited["history_id"]
+    assert change is not None
+    again = client.post(f"/api/runs/{demo}/figures", json={**body, "value": 1}).json()
+    stale = client.post(f"/api/runs/{demo}/figures/{figure['id']}/undo", json={"history_id": change})
+    assert stale.status_code == 422 and "changed again" in stale.json()["detail"]
+    undone = client.post(f"/api/runs/{demo}/figures/{figure['id']}/undo", json={"history_id": again["history_id"]})
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["figure"]["value"] == 398200
+    wrong = client.post(f"/api/runs/{demo}/figures/{figure['id'] + 999}/undo", json={"history_id": change})
+    assert wrong.status_code in (404, 422)
+
+
+def test_undo_still_works_after_the_figure_is_confirmed(client, demo):
+    body = {"concept_uuid": field(SOFP, "SOFP-Sub-CuNonCu", 434), "period": "PY", "entity_scope": "Company",
+            "value": 398200}
+    first = client.post(f"/api/runs/{demo}/figures", json=body).json()
+    edited = client.post(f"/api/runs/{demo}/figures", json={**body, "value": 5}).json()
+    figure_id = edited["figure"]["id"]
+    assert client.post(f"/api/runs/{demo}/figures/{figure_id}/confirm").status_code == 200
+    undone = client.post(f"/api/runs/{demo}/figures/{figure_id}/undo", json={"history_id": edited["history_id"]})
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["figure"]["value"] == first["figure"]["value"]
+
+
+def test_undo_puts_back_a_figure_from_the_starting_workbook(client, demo):
+    rows = client.get(f"/api/runs/{demo}/statements/SOFP?order=template").json()["rows"]
+    concept = next(r for r in rows if r["label"] == "Biological assets")["concept_uuid"]
+    with db.connect() as conn:
+        store.import_figures(conn, demo, [(store.FigureWrite(concept, "CY", "Company", 100), "wb!A1",
+                                           "typed_in_workbook")])
+    body = {"concept_uuid": concept, "period": "CY", "entity_scope": "Company", "value": 200, "page": 5}
+    edited = client.post(f"/api/runs/{demo}/figures", json=body)
+    assert edited.status_code == 200, edited.text
+    answer = edited.json()
+    undone = client.post(f"/api/runs/{demo}/figures/{answer['figure']['id']}/undo",
+                         json={"history_id": answer["history_id"]})
+    assert undone.status_code == 200, undone.text
+    assert undone.json()["figure"]["value"] == 100
 
 
 def test_a_refused_edit_returns_one_sentence(client, demo):

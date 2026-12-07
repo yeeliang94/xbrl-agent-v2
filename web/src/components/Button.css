@@ -11,16 +11,18 @@
   justify-content: center;
   gap: var(--space-2);
   white-space: nowrap;
-  transition: background var(--fast), border-color var(--fast), color var(--fast);
+  transition: background var(--enter), border-color var(--enter), color var(--enter);
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
 .btn.outline { border-color: var(--edge); background: var(--panel); }
 .btn.outline:hover { background: var(--tint); }
-.btn.quiet { padding: 0 var(--space-3); color: var(--muted); }
+/* A quiet button is a highlight: no border, so its word sits exactly its padding in from its box. */
+.btn.quiet { padding: 0 var(--space-2); border: 0; color: var(--muted); }
 .btn.quiet:hover { color: var(--ink); background: var(--tint); }
-.btn:disabled, .btn:disabled:hover { background: var(--tint); border-color: var(--line); color: var(--muted); cursor: default; }
-.btn.quiet:disabled, .btn.quiet:disabled:hover { background: none; border-color: transparent; }
-.btn.sm { height: var(--control-sm-h); padding: 0 var(--space-3); }
+/* Unavailable: muted words in a plain outline, never a filled box, with no hover shade. */
+.btn:disabled, .btn:disabled:hover, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: var(--panel); border-color: var(--line); color: var(--muted); cursor: default; }
+.btn.quiet:disabled, .btn.quiet:disabled:hover, .btn.quiet[aria-disabled="true"], .btn.quiet[aria-disabled="true"]:hover { background: none; border-color: transparent; }
+.btn.sm { height: var(--control-sm-h); padding: 0 var(--space-2); }
 .btn svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }

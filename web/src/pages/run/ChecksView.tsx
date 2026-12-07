@@ -5,8 +5,8 @@ import { Table, type Column } from "../../components/Table";
 
 const LOOK: Record<CheckStatus, { kind: StatusKind; word: string }> = {
   passed: { kind: "finished", word: "Passed" },
-  failed: { kind: "failure", word: "Failed" },
-  warning: { kind: "neutral", word: "Warning" },
+  failed: { kind: "failure", word: "Check failed" },
+  warning: { kind: "attention", word: "Review required" },
   not_applicable: { kind: "neutral", word: "Not applicable" },
   not_assessed: { kind: "neutral", word: "Not assessed" },
 };
@@ -62,7 +62,7 @@ export function ChecksView({ checks, group, busy, onOpen }: { checks: Check[]; g
           rowKey={key}
           onRowClick={act}
           rowClickable={(c) => opens(c) || explains(c)}
-          empty={<div className="empty">No checks yet</div>}
+          empty={<div className="empty">No checks yet.</div>}
         />
       </div>
     </>

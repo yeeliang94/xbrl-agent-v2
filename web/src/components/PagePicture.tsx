@@ -109,7 +109,7 @@ export function PagePicture({ runId, page, titled = true, kind, opened }: { runI
       )}
       {copyLine(kind) && <p className="copy">{copyLine(kind)}</p>}
       {state === "missing" ? (
-        <p className="meta">{away || seen ? "No picture of this page" : "No page picture for this run"}</p>
+        <p className="meta">{away || seen ? "No picture of this page." : "No page picture for this run."}</p>
       ) : (
         <img className="page-picture" src={api.pageImage(runId, shown)} alt={`Page ${shown}`} onLoad={() => {
             setState("shown");

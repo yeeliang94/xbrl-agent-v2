@@ -46,7 +46,7 @@ export function AccountTab({ user }: { user: User }) {
 
   return (
     <>
-      <Panel title={user.name || user.email}>
+      <Panel title="Profile">
         <div className="line">
           <span>Email</span>
           <span className="ctl">{user.email}</span>

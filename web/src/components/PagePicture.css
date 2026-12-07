@@ -1,5 +1,5 @@
 .pgwrap { background: var(--bg); border-radius: var(--radius); padding: var(--space-4); }
-.pgh { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding-bottom: var(--space-3); }
+.pgh { display: flex; align-items: center; gap: var(--space-2); color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding-bottom: var(--space-2); }
 .pgh .spacer { flex: 1; }
 .pg-at { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
 .in.pg-box { width: var(--page-box-w); height: var(--control-sm-h); text-align: center; font-size: var(--text-sm); }
@@ -8,4 +8,4 @@
 /* Space for an A4 page is kept before the picture arrives, so nothing below it jumps; once loaded, the
    picture's own shape is used (a landscape page included). */
 .page-picture { display: block; width: 100%; height: auto; aspect-ratio: auto 210 / 297; background: var(--panel); border-radius: var(--radius-sm); }
-.copy { color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding-bottom: var(--space-3); }
+.copy { color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding-bottom: var(--space-2); }

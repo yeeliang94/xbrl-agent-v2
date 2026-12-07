@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Chosen figure and hover: four ways</title>
+<style>
+  :root {
+    --bg: #F4F5F7; --panel: #FFFFFF; --tint: #F4F5F7; --chosen: #E8EBEE; --line: #E4E7EA; --edge: #D0D5DA;
+    --ink: #1F2328; --muted: #5F6B76; --faint: #8D969F; --accent: #D04A02;
+    --space-2: 8px; --space-4: 16px; --space-5: 24px; --space-6: 48px;
+    --radius-sm: 6px; --radius: 10px; --ring: 1.5px; --hairline: 1px;
+    --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+    --text: 14px; --text-xl: 20px; --leading: 22px; --row-h: 36px;
+    --enter: .15s; --ease: cubic-bezier(.2, 0, 0, 1);
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); font: var(--text)/var(--leading) var(--font-sans); color: var(--ink); padding: var(--space-6) var(--space-5); }
+  h1 { font-size: var(--text-xl); font-weight: 600; margin: 0 0 var(--space-2); }
+  p.lede { margin: 0 0 var(--space-5); color: var(--muted); max-width: 80ch; }
+  .boards { display: grid; grid-template-columns: repeat(auto-fit, minmax(560px, 1fr)); gap: var(--space-5); }
+  .panel { background: var(--panel); border-radius: var(--radius); padding: var(--space-5); }
+  .panel h2 { font-size: var(--text); font-weight: 600; margin: 0 0 var(--space-2); }
+  .panel p { margin: 0 0 var(--space-4); color: var(--muted); }
+
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { font-weight: 400; color: var(--muted); text-align: right; height: var(--row-h); padding: 0 var(--space-2); }
+  th:first-child { text-align: left; }
+  td.lab { white-space: nowrap; }
+  td { height: var(--row-h); padding: 0; transition: background-color var(--enter); }
+  td.lab { padding: 0 var(--space-2); }
+  td.v { text-align: right; width: 120px; padding: 0 var(--space-2); }
+  tr.hd td { color: var(--muted); }
+  tr.tot td.v .n { position: relative; }
+  tbody tr:not(.hd):hover > td { background-color: var(--tint); }
+  /* The figure's own target: the digits plus 8 each side. */
+  .f { display: inline-flex; align-items: center; justify-content: flex-end; height: 28px; padding: 0 var(--space-2); margin-right: calc(-1 * var(--space-2)); border-radius: var(--radius-sm); cursor: pointer; transition: background var(--enter), box-shadow var(--enter), color var(--enter); position: relative; }
+  .f:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+
+  /* Now: hover is a white box with an edge; chosen is grey with an ink ring, the full cell. */
+  .now td.v { padding: 0; }
+  .now .f { display: flex; width: 100%; height: var(--row-h); margin: 0; padding: 0 var(--space-4); }
+  .now tr:hover .f:hover { background: var(--panel); box-shadow: inset 0 0 0 var(--hairline) var(--edge); }
+  .now .f.on { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); }
+
+  /* A: fill only. Hover shades the digits; chosen is the chosen grey, no line at all. */
+  .a tr:hover .f:hover { background: var(--chosen); }
+  .a .f.on, .a tr:hover .f.on { background: var(--edge); }
+
+  /* B: underline. Like the open tab: a 2px ink line under the digits. Hover is a light line. */
+  .b .f::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: 2px; height: 2px; border-radius: 1px; background: transparent; transition: background var(--enter); }
+  .b tr:hover .f:hover::after { background: var(--edge); }
+  .b .f.on::after { background: var(--ink); }
+
+  /* C: row and figure. The chosen figure's row takes the hover grey, the figure the chosen grey. */
+  .c tr.has-on > td { background-color: var(--tint); }
+  .c tr:hover .f:hover { background: var(--chosen); }
+  .c .f.on, .c tr:hover .f.on { background: var(--chosen); }
+  .c tr.has-on:hover > td { background-color: var(--tint); }
+
+  /* A1: softer fill. The figure's pill turns white on the grey hovered row (no edge); chosen is the chosen grey. */
+  .a1 tr:hover .f:hover { background: var(--panel); }
+  .a1 .f.on, .a1 tr:hover .f.on { background: var(--chosen); }
+
+  /* A2: cell fill. The fill is the cell's own shape: from where the total rules start to the column end, the
+     row's height less 2 above and below. Hover white on the grey row; chosen the chosen grey. */
+  .a2 td.v, .a3 td.v { padding: 0; }
+  .a2 .f, .a3 .f { display: flex; width: calc(100% - var(--space-2)); margin: 2px 0 2px auto; height: calc(var(--row-h) - 4px); padding: 0 var(--space-2); }
+  .a2 tr:hover .f:hover, .a3 tr:hover .f:hover { background: var(--panel); }
+  .a2 .f.on, .a2 tr:hover .f.on { background: var(--chosen); }
+
+  /* A3: cell fill with a crosshair. As A2, and the chosen figure's row stays lightly shaded and its column
+     name turns ink, so the eye finds the line and the year without a box. */
+  .a3 .f.on, .a3 tr:hover .f.on { background: var(--chosen); }
+  .a3 tr.has-on > td { background-color: var(--tint); }
+  .a3 th.col-on { color: var(--ink); }
+
+  .tot td { }
+  .tot .f::before { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); top: 0; border-top: var(--hairline) solid var(--ink); }
+  .b .tot .f::before { top: 0; }
+</style>
+</head>
+<body>
+<h1>Chosen figure and hover</h1>
+<p class="lede">Hover over figures and click one to choose it. Each board is the same piece of a statement. The first is what the app does now. A is the fill you liked; A1 to A3 are calmer versions of it. B and C are the other ideas.</p>
+<div class="boards">
+  <section class="panel now"><h2>Now</h2><p>Hover: a white box with an edge. Chosen: grey with an ink ring across the whole cell.</p></section>
+  <section class="panel a"><h2>A. Fill only</h2><p>Hover: the chosen grey behind the digits. Chosen: one step darker grey. No line anywhere.</p></section>
+  <section class="panel b"><h2>B. Underline</h2><p>Hover: a light line under the digits. Chosen: a 2px ink line under the digits, the same mark as the open tab.</p></section>
+  <section class="panel a1"><h2>A1. Softer fill</h2><p>Hover: a white pill on the grey row, no edge. Chosen: the light chosen grey, not the dark one.</p></section>
+  <section class="panel a2"><h2>A2. Cell fill</h2><p>As A1, but the fill is the cell's own shape: the row's height, from where the total rules start to the column end. Reads as a spreadsheet cell, not a tag.</p></section>
+  <section class="panel a3"><h2>A3. Cell fill and crosshair</h2><p>As A2, and the chosen figure's row stays lightly shaded and its year turns ink, so you see the line and the column at a glance.</p></section>
+  <section class="panel c"><h2>C. Row and figure</h2><p>Hover: the chosen grey behind the digits. Chosen: its row stays in the hover grey and the figure in the chosen grey, so the row says where you are too.</p></section>
+</div>
+<template id="rows">
+  <table>
+    <thead><tr><th>Statement of financial position</th><th>This year</th><th>Last year</th></tr></thead>
+    <tbody>
+      <tr class="hd"><td class="lab" colspan="3">Non-current assets</td></tr>
+      <tr><td class="lab">Property, plant and equipment</td><td class="v"><span class="f" tabindex="0">1,284,330</span></td><td class="v"><span class="f" tabindex="0">1,102,918</span></td></tr>
+      <tr><td class="lab">Right-of-use assets</td><td class="v"><span class="f" tabindex="0">212,004</span></td><td class="v"><span class="f" tabindex="0">240,500</span></td></tr>
+      <tr><td class="lab">Investment in subsidiaries</td><td class="v"><span class="f" tabindex="0">50,000</span></td><td class="v"><span class="f" tabindex="0">50,000</span></td></tr>
+      <tr class="tot"><td class="lab">Total non-current assets</td><td class="v"><span class="f" tabindex="0">1,546,334</span></td><td class="v"><span class="f" tabindex="0">1,393,418</span></td></tr>
+      <tr class="hd"><td class="lab" colspan="3">Current assets</td></tr>
+      <tr><td class="lab">Trade receivables</td><td class="v"><span class="f" tabindex="0">(8,120)</span></td><td class="v"><span class="f" tabindex="0">402,771</span></td></tr>
+      <tr><td class="lab">Cash and bank balances</td><td class="v"><span class="f" tabindex="0">96,440</span></td><td class="v"><span class="f" tabindex="0">71,205</span></td></tr>
+    </tbody>
+  </table>
+</template>
+<script>
+  const tpl = document.getElementById("rows");
+  for (const board of document.querySelectorAll(".panel")) {
+    board.append(tpl.content.cloneNode(true));
+    const figs = [...board.querySelectorAll(".f")];
+    const choose = (f) => {
+      figs.forEach((g) => g.classList.toggle("on", g === f));
+      board.querySelectorAll("tr").forEach((tr) => tr.classList.toggle("has-on", tr.contains(f)));
+      const col = f.closest("td").cellIndex;
+      board.querySelectorAll("thead th").forEach((th, i) => th.classList.toggle("col-on", i === col));
+    };
+    figs.forEach((f) => {
+      f.addEventListener("click", () => choose(f));
+      f.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(f); } });
+    });
+    choose(figs[2]);
+  }
+</script>
+</body>
+</html>

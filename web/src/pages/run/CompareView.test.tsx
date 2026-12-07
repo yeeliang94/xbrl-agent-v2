@@ -167,14 +167,14 @@ describe("Compare", () => {
     serve({ ...comparison, notes: { ...notes, score: 1, same_field: 38, different_field: 0, missing: 0, differences: [] } });
     const first = render(<Screen />);
     fireEvent.click(await screen.findByRole("radio", { name: /Notes/ }));
-    expect(screen.getByText("Every note is in the same field")).toBeInTheDocument();
+    expect(screen.getByText("Every note is in the same field.")).toBeInTheDocument();
     expect(within(document.querySelector(".stats") as HTMLElement).getByText("100%").nextSibling).toHaveTextContent("Notes in the same field");
     first.unmount();
 
     serve({ ...comparison, notes: null });
     render(<Screen />);
     fireEvent.click(await screen.findByRole("radio", { name: /Notes/ }));
-    expect(screen.getByText("The workbook has no notes")).toBeInTheDocument();
+    expect(screen.getByText("The workbook has no notes.")).toBeInTheDocument();
     expect(within(document.querySelector(".stats") as HTMLElement).queryByText("Notes in the same field")).toBeNull();
   });
 

@@ -101,7 +101,7 @@ describe("Placement map", () => {
       within(row("Revenue")).getByText("Revenue", { selector: ".pf" }),
     ).toBeInTheDocument();
     // The split related-party note is one row until opened.
-    expect(screen.getByText("2 parts · Related parties")).toBeInTheDocument();
+    expect(screen.getByText("2 parts, Related parties")).toBeInTheDocument();
     expect(
       screen.queryByText("Related parties, part 2"),
     ).not.toBeInTheDocument();

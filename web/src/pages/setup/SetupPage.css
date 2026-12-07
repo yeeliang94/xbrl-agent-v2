@@ -16,12 +16,12 @@
 .line.pick {
   cursor: pointer;
   border-radius: var(--radius-sm);
-  margin: 0 calc(-1 * var(--space-3));
-  padding: 0 var(--space-3);
-  transition: background var(--fast);
+  margin: 0 calc(-1 * var(--space-2));
+  padding: 0 var(--space-2);
+  transition: background var(--enter);
 }
 .line.pick:hover { background: var(--tint); }
-.line.pick.sel { background: var(--accent-soft); }
+.line.pick.sel { background: var(--chosen); }
 .pg { color: var(--muted); width: var(--page-col-w); flex: none; font-size: var(--text); }
 /* A statement's name keeps to one line; its layout dropdown gives up width first. */
 .line.pick > :first-child { flex: 1 0 auto; white-space: nowrap; }
@@ -31,13 +31,18 @@
 
 /* A label with its "Check" beside it, centred on one line. */
 .lbl { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
-.unsure { display: inline-flex; }
+/* A "Check" label that carries its reason in a hint: a bare button, so hover and keyboard both reach it. */
+.unsure { display: inline-flex; border: 0; padding: 0; background: none; font: inherit; border-radius: var(--radius-sm); cursor: default; }
+.unsure:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 
 .prog { height: var(--progress-h); border-radius: var(--radius-sm); background: var(--bg); overflow: hidden; }
-.prog i { display: block; height: 100%; background: var(--ink); transition: width .3s; }
+/* Muted, not ink: the bar is the quietest thing on the panel. It jumps to each new width (nothing animates width). */
+.prog i { display: block; height: 100%; background: var(--muted); }
 
-.feed { display: flex; flex-direction: column; gap: var(--space-3); }
-.fl { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: center; color: var(--muted); animation: pop .35s var(--ease); }
+.feed { display: flex; flex-direction: column; gap: var(--space-2); }
+/* A wrapped line keeps its time on its first line: the two share a baseline. */
+.fl { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2); align-items: baseline; color: var(--muted); transition: opacity var(--enter); }
+@starting-style { .fl { opacity: 0; } }
 .fl.act { color: var(--ink); }
 .fl.error { color: var(--err); }
 
