@@ -89,7 +89,7 @@ export function PlacementsCheck({
           <Status kind="working">Loading</Status>
         )
       ) : places.length === 0 ? (
-        <div className="empty">No places to check</div>
+        <div className="empty">No places to check.</div>
       ) : (
         <Table
           columns={[

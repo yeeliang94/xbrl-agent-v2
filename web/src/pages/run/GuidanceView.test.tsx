@@ -60,7 +60,7 @@ describe("Run guidance", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Add" })[0]);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("Someone else changed this guidance.");
-    expect(alert.closest(".line")).toHaveTextContent("Guidance for this company");
+    expect(alert.closest(".line")).toHaveTextContent("For this company");
     expect(await screen.findByText("Added by someone else.")).toBeInTheDocument();
   });
 

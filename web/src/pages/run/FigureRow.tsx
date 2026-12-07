@@ -116,6 +116,22 @@ export interface FigureRowProps {
 const signature = (p: FigureRowProps) =>
   JSON.stringify([p.index, p.label, p.status, p.rowClass, p.labClass, p.cells, p.editing, p.hintPrefix, p.hasLine]);
 
+/** A figure's digits end on the column's figure edge: a negative's closing bracket hangs in a fixed slot
+ * after it, and a positive keeps the slot empty, as in a printed report (docs/design.md, Figures). */
+function hang(text: string) {
+  return text.endsWith(")") ? (
+    <>
+      {text.slice(0, -1)}
+      <span className="hang">)</span>
+    </>
+  ) : (
+    <>
+      {text}
+      {text && <span className="hang" />}
+    </>
+  );
+}
+
 /** One line of the grid. It redraws only when its own figures, marks, status or selection change, so
  * choosing a figure or a poll from the server redraws two rows, not the whole statement. */
 export const FigureRow = memo(
@@ -158,7 +174,7 @@ export const FigureRow = memo(
                 />
               )}
               <button type="button" className="cell-btn" hidden={typing} aria-label={`${label}, ${cell.label}`} aria-pressed={cell.on} onClick={() => actions.current.onCell(row, cell.key)} {...(cell.hint ? hintFor(hintId) : {})}>
-                <span>{cell.text}</span>
+                <span>{hang(cell.text)}</span>
               </button>
               {cell.hint && (
                 <Hint id={hintId} kind="card">

@@ -2,7 +2,7 @@
    scrim. It fades and rises a little as it opens and fades a little faster as it closes. */
 dialog.dlg {
   width: var(--dialog-w);
-  max-width: calc(100vw - 2 * var(--space-6));
+  max-width: calc(100vw - 2 * var(--space-7));
   max-height: calc(100dvh - 2 * var(--space-7));
   overflow: auto;
   overscroll-behavior: contain;

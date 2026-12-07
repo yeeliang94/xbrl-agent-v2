@@ -89,7 +89,7 @@ function FiguresTab({ comparison, layouts, onOpen }: { comparison: Comparison; l
       <Table columns={scoreColumns(layouts)} rows={comparison.statements} rowKey={(s) => s.statement} />
       <section className="det">
         <h3>Differences</h3>
-        <Table columns={DIFF_COLUMNS} rows={comparison.differences} rowKey={diffKey} onRowClick={onOpen} empty={<p className="empty">No differences</p>} />
+        <Table columns={DIFF_COLUMNS} rows={comparison.differences} rowKey={diffKey} onRowClick={onOpen} empty={<p className="empty">No differences.</p>} />
       </section>
       {comparison.totals.differences.length > 0 && (
         <section className="det">
@@ -117,7 +117,7 @@ function FiguresTab({ comparison, layouts, onOpen }: { comparison: Comparison; l
 }
 
 function NotesTab({ notes, note, onNote }: { notes: NotesComparison | null; note: NoteDifference | null; onNote?: (note: NoteDifference | null) => void }) {
-  if (!notes) return <p className="empty">The workbook has no notes</p>;
+  if (!notes) return <p className="empty">The workbook has no notes.</p>;
   return (
     <>
       <Table columns={NOTE_COUNT_COLUMNS} rows={[notes]} rowKey={() => "notes"} />
@@ -129,7 +129,7 @@ function NotesTab({ notes, note, onNote }: { notes: NotesComparison | null; note
           rowKey={noteKey}
           onRowClick={onNote}
           selected={(d) => note !== null && noteKey(d) === noteKey(note)}
-          empty={<p className="empty">Every note is in the same field</p>}
+          empty={<p className="empty">Every note is in the same field.</p>}
         />
       </section>
     </>
@@ -201,12 +201,12 @@ export function CompareView({ runId, layouts = {}, onOpen, note = null, onNote }
         <span className="spacer" />
         {workbook && <span className="meta">{workbook.filename}</span>}
         {workbook && (
-          <Button variant="quiet" size="small" disabled={busy} onClick={() => setRemoving(true)}>
+          <Button variant="quiet" disabled={busy} onClick={() => setRemoving(true)}>
             Remove
           </Button>
         )}
         {workbook !== undefined && (
-          <Button size="small" disabled={busy} onClick={() => input.current?.click()}>
+          <Button disabled={busy} onClick={() => input.current?.click()}>
             {workbook ? "Replace" : "Attach workbook"}
           </Button>
         )}
@@ -214,7 +214,7 @@ export function CompareView({ runId, layouts = {}, onOpen, note = null, onNote }
       </div>
       <div className="wb compare">
         {workbook === undefined && <p className="empty">Loading the workbook</p>}
-        {workbook === null && !busy && <p className="empty">No filled workbook</p>}
+        {workbook === null && !busy && <p className="empty">No filled workbook.</p>}
         {busy && <p className="empty">Reading the workbook</p>}
         {workbook && !comparison && !busy && !error && <p className="empty">Loading the comparison</p>}
         {comparison && !busy && (

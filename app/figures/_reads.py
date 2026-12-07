@@ -17,6 +17,8 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row, *, lines: bool = True) ->
         "certainty": row["certainty"], "reason": row["reason"],
         "sign_question": bool(row["sign_question"]), "person_edited": bool(row["person_edited"]),
         "revision": row["revision"], "updated_by": row["updated_by"], "updated_at": row["updated_at"],
+        # Read from a cell of the run's starting workbook (and still tied to it after a person's edit).
+        "from_workbook": bool(row["source_ref"]),
     }
     if lines:
         out["lines"] = [vars(line) for line in _rows.lines_of(conn, row["id"])]

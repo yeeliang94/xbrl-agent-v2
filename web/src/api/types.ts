@@ -305,6 +305,8 @@ export interface Cell {
   writable: boolean;
   agent_writable: boolean;
   lines_sum: number | null;
+  /** A total saved with no breakdown and none of its lines filled: mTool adds it up from them, so it shows 0. */
+  no_lines?: boolean;
   /** A last-year figure kept from the starting workbook whose report comparative differs only in sign. */
   sign_question?: boolean;
   /** The report's comparative for a kept last-year figure, as the agent read it (step 10e). */
@@ -313,7 +315,7 @@ export interface Cell {
   source_cell?: string;
 }
 
-export type RowStatus = "does_not_tally" | "differs_from_report" | "unsure" | "edited";
+export type RowStatus = "does_not_tally" | "differs_from_report" | "no_lines" | "unsure" | "edited";
 
 export interface StatementRow {
   kind: "heading" | "line" | "total";
@@ -350,6 +352,16 @@ export interface Statement {
   pages?: number[];
   /** What the run started from. Absent on an older server: a PDF. */
   source_kind?: SourceKind;
+  /** The template's sheets, face sheet first, with the fields on each. A face line that shows a sub-sheet
+   * total is on both. Absent on an older server. */
+  sheets?: StatementSheet[];
+}
+
+export interface StatementSheet {
+  name: string;
+  /** The sheet's own title, from its first row. */
+  title: string;
+  concepts: string[];
 }
 
 export interface Figure {

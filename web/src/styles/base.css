@@ -20,19 +20,17 @@ body {
 
 h1, h2, h3, p { margin: 0; }
 
+/* Bold is for titles only (docs/design.md, Type): an emphasised word or figure stays regular. */
+b, strong { font-weight: var(--weight-regular); }
+
 h1 {
   font-weight: var(--weight-semibold);
   font-size: var(--text-xl);
   line-height: var(--leading-xl);
 }
 
-h2 {
-  font-weight: var(--weight-semibold);
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
-}
-
-h3 {
+/* Section and dialog titles: 14 semibold, the same as the text, so only the weight marks them. */
+h2, h3 {
   font-weight: var(--weight-semibold);
   font-size: var(--text);
   line-height: var(--leading);
@@ -47,20 +45,22 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 .error { color: var(--err); }
 
-/* Page header and the narrow column used by forms and settings */
+/* The page header. It is inset by a panel's padding, so the page title starts on the panels' content edge
+   and its buttons end on it (docs/design.md, Alignment). */
 .page-header {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   height: var(--header-h);
+  padding: 0 var(--space-5);
   flex: none;
 }
 
 .page-header .spacer { flex: 1; }
 
+/* A page's column of panels. Every page uses the full width, so the right edge never moves between pages. */
 .narrow {
   width: 100%;
-  max-width: var(--narrow-w);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -90,6 +90,8 @@ button, input, select, textarea { font: inherit; color: inherit; }
 }
 
 .field > span { color: var(--muted); }
+/* A choice row under its label keeps its own width, as it does everywhere else. */
+.field > .seg { align-self: flex-start; }
 
 .empty {
   color: var(--muted);
@@ -99,7 +101,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 
 @keyframes rot { to { transform: rotate(360deg); } }
 @keyframes fade { from { opacity: 0; } }
-@keyframes pop { from { opacity: 0; transform: translateY(var(--space-1)); } to { opacity: 1; transform: none; } }
+@keyframes pop { from { opacity: 0; transform: translateY(var(--rise)); } to { opacity: 1; transform: none; } }
 
 /* Less motion: nothing moves or slides. A spinner still turns, slowly, so work in progress never looks
    frozen (Modern Web Guidance, spinner). */
@@ -120,10 +122,14 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .switch[aria-checked="true"]::after { background: HighlightText; }
   .tbl tbody tr.sel td:first-child, .grid tr.rsel > :first-child { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
   .spin { forced-color-adjust: none; color: CanvasText; }
+  /* Where you are is a fill, which this mode drops, so it gets a line. */
+  .nav a.on, .nav button.nav-link.on, .seg button.on, .ro.on, .ftbl tr.sel > :first-child, .icon-btn[aria-pressed="true"] { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
 }
 
 /* A panel title with its action on the same line */
 .sec > .line > h2 { flex: 1; }
+/* A panel's title sits in a 36 row whether or not a button shares it, so every title is at one height. */
+.panel.sec > h2 { min-height: var(--control-h); display: flex; align-items: center; }
 
 /* Label and value pairs, values on the right */
 .kv { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4); }
@@ -133,5 +139,11 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .pick-name { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; border-radius: var(--radius-sm); }
 .pick-name:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 
-/* Thin, quiet scrollbars everywhere: no arrows, a soft thumb on no track. */
+/* Thin, quiet scroll bars everywhere: no arrows, a light thumb on no track. The thumb darkens only while the
+   pointer is over the area that scrolls (docs/design.md, Behaviour). Never transitioned: a changing
+   scrollbar-color flickers. */
 * { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+:hover { scrollbar-color: var(--scroll-active) transparent; }
+@media (prefers-contrast: more) {
+  *, :hover { scrollbar-color: var(--muted) transparent; }
+}

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { api, errorMessage, type Run, type RunList, type RunQuery, type Standard, type User } from "../api";
 import { Button } from "../components/Button";
 import { Icon, IconButton } from "../components/IconButton";
@@ -8,8 +8,8 @@ import { Select } from "../components/Select";
 import { Status } from "../components/Status";
 import { Table, type Column } from "../components/Table";
 import { TextInput } from "../components/TextInput";
-import { Toast } from "../components/Toast";
-import { navigate } from "../router";
+import { useToast } from "../components/Toast";
+import { navigate, usePageTitle } from "../router";
 import { ClearDraftsDialog, DeleteRunDialog, type DeleteAsk } from "./RunDialogs";
 import { formatUpdated, RUN_STATUS } from "./runStatus";
 import "./RunsPage.css";
@@ -74,6 +74,9 @@ function openRun(run: Run): void {
   navigate(opensSetup(run) ? { name: "setup", runId: run.id } : { name: "run", runId: run.id });
 }
 
+/** A value the run does not have yet: a dash, not a blank cell (docs/design.md, Figures). */
+const DASH = <span className="meta">-</span>;
+
 function columns(onDelete: (run: Run) => void): Column<Run>[] {
   return [
     {
@@ -91,16 +94,16 @@ function columns(onDelete: (run: Run) => void): Column<Run>[] {
               openRun(run);
             }}
           >
-            {run.company ?? ""}
+            {run.company || DASH}
           </button>
         ) : (
-          run.company ?? ""
+          run.company || DASH
         ),
     },
     // Until setup names the company, a run is known by its file.
-    { key: "file", header: "File", muted: true, width: "var(--runs-file-w)", render: (run) => run.filename ?? "" },
-    { key: "year", header: "Year", width: "var(--runs-year-w)", render: (run) => (run.year === null ? "" : <span className="mono">{run.year}</span>) },
-    { key: "filing", header: "Filing", width: "var(--runs-filing-w)", render: (run) => [run.standard, run.level].filter(Boolean).join(", ") },
+    { key: "file", header: "File", muted: true, width: "var(--runs-file-w)", render: (run) => run.filename || DASH },
+    { key: "year", header: "Year", width: "var(--runs-year-w)", render: (run) => (run.year === null ? DASH : <span className="mono">{run.year}</span>) },
+    { key: "filing", header: "Filing", width: "var(--runs-filing-w)", render: (run) => [run.standard, run.level].filter(Boolean).join(", ") || DASH },
     {
       key: "status",
       header: "Status",
@@ -132,6 +135,7 @@ function columns(onDelete: (run: Run) => void): Column<Run>[] {
 }
 
 export function RunsPage({ user }: { user: User }) {
+  usePageTitle("Runs");
   const [list, setList] = useState<RunList | null>(null);
   const [error, setError] = useState("");
   const [view, setView] = useState<View>("all");
@@ -144,7 +148,7 @@ export function RunsPage({ user }: { user: User }) {
   const [reloads, setReloads] = useState(0);
   const [ask, setAsk] = useState<DeleteAsk | null>(null);
   const [drafts, setDrafts] = useState(false);
-  const [toast, setToast] = useState("");
+  const toast = useToast();
 
   // The search waits for a pause in typing, then starts again from the first page.
   useEffect(() => {
@@ -225,12 +229,11 @@ export function RunsPage({ user }: { user: User }) {
   const perPage = list?.per_page ?? 25;
   const from = page * perPage;
 
-  let empty = "No runs yet";
+  let empty = "No runs yet.";
   if (error) empty = error;
   else if (list === null) empty = "Loading runs";
-  else if (filtered) empty = "No runs match";
+  else if (filtered) empty = "No runs match.";
 
-  const clearToast = useCallback(() => setToast(""), []);
 
   return (
     <>
@@ -288,10 +291,10 @@ export function RunsPage({ user }: { user: User }) {
               <span className="meta mono runs-count">{`${from + 1}–${from + runs.length} of ${total}`}</span>
               {runs.length < total && (
                 <>
-                  <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                  <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
                     Previous
                   </Button>
-                  <Button size="small" disabled={from + runs.length >= total} onClick={() => setPage(page + 1)}>
+                  <Button disabled={from + runs.length >= total} onClick={() => setPage(page + 1)}>
                     Next
                   </Button>
                 </>
@@ -305,7 +308,7 @@ export function RunsPage({ user }: { user: User }) {
         onClose={() => setAsk(null)}
         onDeleted={() => {
           setAsk(null);
-          setToast("Run deleted");
+          toast({ text: "Run deleted." });
           reload();
         }}
       />
@@ -314,11 +317,10 @@ export function RunsPage({ user }: { user: User }) {
         onClose={() => setDrafts(false)}
         onCleared={(cleared) => {
           setDrafts(false);
-          setToast(`${cleared} ${cleared === 1 ? "draft" : "drafts"} cleared`);
+          toast({ text: `${cleared} ${cleared === 1 ? "draft" : "drafts"} cleared.` });
           reload();
         }}
       />
-      <Toast text={toast} onDone={clearToast} />
     </>
   );
 }

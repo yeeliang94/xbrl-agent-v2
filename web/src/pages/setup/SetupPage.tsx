@@ -7,6 +7,7 @@ import { Status } from "../../components/Status";
 import { activityLines } from "../run/ActivityTab";
 import { SetupForm } from "./SetupForm";
 import { DocumentPanel, SetupHeader } from "./SetupParts";
+import { usePageTitle } from "../../router";
 import "./SetupPage.css";
 
 /** How often the page asks for reading news (backend-plan.md section 2). */
@@ -90,6 +91,7 @@ export function SetupPage({ runId }: { runId: number }) {
   const [stopping, setStopping] = useState(false);
   const [round, setRound] = useState(0);
   const lastEvent = useRef(0);
+  usePageTitle("New run", document?.filename);
 
   useEffect(() => {
     api.document(runId).then(setDocument, (failure) => setError(errorMessage(failure)));

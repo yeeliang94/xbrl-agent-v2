@@ -15,8 +15,8 @@ export function GuidanceView({ runId }: { runId: number }) {
       </div>
       <div className="wb guidance-body">
         {companyId === null && <p className="meta">This run has no company yet.</p>}
-        {typeof companyId === "number" && <CompanyGuidance plain companyId={companyId} />}
-        <GuidanceEditor plain readOnly title="Firm guidance" load={loadFirm} save={saveFirm} />
+        {typeof companyId === "number" && <CompanyGuidance plain companyId={companyId} title="For this company" />}
+        <GuidanceEditor plain readOnly title="For the whole firm" name="Guidance for the whole firm" load={loadFirm} save={saveFirm} />
       </div>
     </>
   );

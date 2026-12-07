@@ -1,4 +1,4 @@
-/* Centred over the page, beside the sidebar. Dark grey, radius 6, in the top layer. It rises a little as
+/* Centred over the page, beside the sidebar. Ink fill, radius 6, in the top layer. It rises a little as
    it comes and fades as it goes. */
 .toast {
   inset: auto;
@@ -14,8 +14,21 @@
   padding: var(--space-2) var(--space-4);
   box-shadow: var(--float);
   opacity: 0;
-  translate: -50% var(--toast-rise);
+  translate: -50% var(--rise);
   transition: opacity var(--exit), translate var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
 }
 .toast:popover-open { opacity: 1; translate: -50% 0; transition-duration: var(--enter); transition-timing-function: var(--ease); }
-@starting-style { .toast:popover-open { opacity: 0; translate: -50% var(--toast-rise); } }
+@starting-style { .toast:popover-open { opacity: 0; translate: -50% var(--rise); } }
+/* The toast's one action, a word on the ink beside the message. */
+.toast:popover-open { display: flex; align-items: center; gap: var(--space-4); }
+.toast-undo {
+  border: 0;
+  background: none;
+  padding: 0;
+  font: inherit;
+  color: var(--on-ink);
+  cursor: pointer;
+}
+.toast-undo:hover:not([aria-disabled]) { text-decoration: underline; text-underline-offset: var(--underline-offset); }
+.toast-undo[aria-disabled] { cursor: default; color: var(--faint); }
+.toast-undo:focus-visible { outline: var(--focus-ring) solid var(--on-ink); outline-offset: var(--focus-ring); }

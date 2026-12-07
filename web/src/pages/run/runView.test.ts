@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { hrefFor, routeFromHash } from "../../router";
-import { readView, titleOf, viewOf } from "./runView";
+import { readView, viewOf } from "./runView";
 
 describe("The run screen's address", () => {
   it("carries what is on screen, so Back and a reload come back to it", () => {
@@ -19,11 +19,13 @@ describe("The run screen's address", () => {
     expect(viewOf("notes", { kind: "template", templateId: "t", name: "List of notes" })).toBeNull();
     expect(readView("notes/12")).toEqual({ note: { kind: "note", id: 12 } });
     expect(readView("missing/4")).toEqual({ note: { kind: "missing", id: 4 } });
-    expect(readView("SOPL")).toEqual({ section: "SOPL" });
+    expect(readView("SOPL")).toEqual({ section: "SOPL", sheet: 0 });
   });
 
-  it("names the browser tab by the screen, then the run, then the app", () => {
-    expect(titleOf("Note 14", "Halcyon Berhad")).toBe("Note 14 · Halcyon Berhad · XBRL Agent");
-    expect(titleOf("", "Halcyon Berhad")).toBe("Halcyon Berhad · XBRL Agent");
+  it("names a statement's sub-sheet by its number, the main sheet by the statement alone", () => {
+    expect(viewOf("SOFP", null, 0)).toBe("SOFP");
+    expect(viewOf("SOFP", null, 1)).toBe("SOFP/2");
+    expect(readView("SOFP/2")).toEqual({ section: "SOFP", sheet: 1 });
+    expect(routeFromHash("#/runs/214/SOFP/2")).toEqual({ name: "run", runId: 214, view: "SOFP/2" });
   });
 });

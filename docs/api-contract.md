@@ -203,10 +203,20 @@ sentence>"}` and saves nothing. The refusals are listed below.
 - `status` is null or one of, in this priority: `"does_not_tally"` (a
   failed check points at this line), `"differs_from_report"` (a total the
   report prints, or a total saved with no breakdown, differs by more than
-  RM 1 from the sum of the lines saved under it), `"unsure"`, `"edited"`
-  (a person changed it).
+  RM 1 from the sum of the lines saved under it), `"no_lines"` (a total
+  saved with no breakdown with none of its lines filled: mTool adds the
+  total up from its lines, so it would show 0; a face line that repeats a
+  sub-sheet total says so too; a total read from a typed cell of the
+  starting workbook is not flagged, as the fill keeps that typed number), `"unsure"`, `"edited"` (a person changed
+  it). Each cell carries `no_lines` the same way.
 - `certainty` is `"unsure"` when any figure on the row is unsure, and
   `reason` is that figure's one-line reason.
+
+`Statement` also carries `sheets`: the template's sheets, face sheet first,
+each as `{"name", "title", "concepts"}`. `title` is the label of the sheet's
+first row; `concepts` lists the fields on the sheet. A face line that shows a
+sub-sheet total is on both. The sidebar lists a statement's sheets when it has
+more than one; the sub-sheet shows its own rows in template order.
 
 `Statement` also carries `pages`: the pages setup recorded for the statement
 (`run_statements`), first page first, empty when none; the Source tab opens
@@ -268,11 +278,12 @@ figure a person typed is found the same way.
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes") |
+| `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). `history_id` is the change Undo takes |
 | `POST /api/runs/{run_id}/figures/{figure_id}/move` | `{"to_concept_uuid","whole_row"?}` | `{"figures": Figure[]}`, the figures now in the target field |
 | `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | | `{"figure": Figure}` |
 | `GET /api/runs/{run_id}/figures/{figure_id}/history` | | `{"history": HistoryEntry[]}`, oldest first |
 | `POST /api/runs/{run_id}/figures/{figure_id}/restore` | `{"history_id"}` | `{"figure": Figure}` |
+| `POST /api/runs/{run_id}/figures/{figure_id}/undo` | `{"history_id"}` | `{"figure": Figure}`. Undo: the figure goes back exactly as it was before that change. 422 when the figure has changed again since |
 
 - An edit finds the figure by its whole key, `dimensions` included. It
   keeps the figure's printed lines. On a one-line figure the printed amount

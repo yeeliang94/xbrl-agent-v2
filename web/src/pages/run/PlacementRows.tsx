@@ -114,7 +114,7 @@ export function FieldName({
   return (
     <span className="pf" title={f?.label ?? n.field.label}>
       {f?.short ?? n.field.label}
-      {extra && <span className="meta">{` · ${extra}`}</span>}
+      {extra && <span className="meta pin">{extra}</span>}
     </span>
   );
 }
@@ -139,7 +139,7 @@ function MissingRows({ missing }: { missing: PlaceField[] }) {
   if (!missing.length) return null;
   return (
     <>
-      <div className="prow phd">
+      <div className="prow phd pmand">
         <span>Mandatory fields with no note</span>
         <span />
       </div>
@@ -147,7 +147,7 @@ function MissingRows({ missing }: { missing: PlaceField[] }) {
         <div key={f.id} className="prow pmiss">
           <span className="pf" title={f.label}>
             {f.short}
-            <span className="meta">{` · ${f.templateName}`}</span>
+            {f.templateName !== f.short && <span className="meta pin">{f.templateName}</span>}
           </span>
           <span className="pst">
             <Status kind="check">Empty</Status>
@@ -186,7 +186,6 @@ export function ReportOrder({
       {...pickKeys(() => onSelect(n.id))}
       {...dragProps(n, can, onSelect)}
     >
-      <span />
       <span className="pno">{part ? "" : n.number}</span>
       <span className="pt" title={noteTitle(n)}>
         {noteTitle(n)}
@@ -228,31 +227,33 @@ export function ReportOrder({
           .filter(Boolean)
           .join(" ")}
       >
-        <button
-          type="button"
-          className={shown ? "pchev open" : "pchev"}
-          aria-expanded={shown}
-          aria-label={
-            shown
-              ? `Hide the parts of note ${row.number}`
-              : `Show the parts of note ${row.number}`
-          }
-          onClick={() =>
-            setOpen(
-              (s) =>
-                new Set(
-                  s.has(row.key)
-                    ? [...s].filter((k) => k !== row.key)
-                    : [...s, row.key],
-                ),
-            )
-          }
-        >
-          {CHEVRON}
-        </button>
-        <span className="pno">{row.number}</span>
+        <span className="pno pno-split">
+          {row.number}
+          <button
+            type="button"
+            className={shown ? "pchev open" : "pchev"}
+            aria-expanded={shown}
+            aria-label={
+              shown
+                ? `Hide the parts of note ${row.number}`
+                : `Show the parts of note ${row.number}`
+            }
+            onClick={() =>
+              setOpen(
+                (s) =>
+                  new Set(
+                    s.has(row.key)
+                      ? [...s].filter((k) => k !== row.key)
+                      : [...s, row.key],
+                  ),
+              )
+            }
+          >
+            {CHEVRON}
+          </button>
+        </span>
         <span className="pt">{row.title}</span>
-        <span className="pf meta">{`${row.parts.length} parts${templates.length === 1 && templates[0] ? ` · ${templates[0]}` : ""}`}</span>
+        <span className="pf meta">{`${row.parts.length} parts${templates.length === 1 && templates[0] ? `, ${templates[0]}` : ""}`}</span>
         <span className="pst">
           {loose ? (
             <Status kind="failure">Not placed</Status>

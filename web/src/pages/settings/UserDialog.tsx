@@ -3,7 +3,7 @@ import { api, errorMessage, type AdminUser } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Status } from "../../components/Status";
-import { RoleOptions } from "./RoleOptions";
+import { RoleChoice } from "./RoleOptions";
 import { firstName, roleOf, stamp, type Role } from "./words";
 
 export interface UserDialogProps {
@@ -95,8 +95,10 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
         <Status kind={user.disabled ? "neutral" : "finished"}>{user.disabled ? "Disabled" : "Active"}</Status>
         <span>Last sign-in</span>
         <span>{user.last_sign_in_at ? stamp(user.last_sign_in_at) : "Never"}</span>
+        {/* The role sits with the facts above it, its name on the left as theirs are. */}
+        <span>Role</span>
+        <RoleChoice value={role} onChange={setRole} />
       </div>
-      <RoleOptions value={role} onChange={setRole} />
       {error && (
         <p className="error" role="alert">
           {error}

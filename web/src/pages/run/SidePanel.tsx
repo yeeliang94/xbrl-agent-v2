@@ -36,7 +36,7 @@ export function SidePanel({ tab, counts, onTab, children }: { tab: Tab; counts: 
         className="side-tabs"
         label="Side panel"
         panelId="side-body"
-        options={TABS.map((t) => ({ value: t.tab, label: t.label, count: counts[t.tab] ?? 0 }))}
+        options={TABS.map((t) => ({ value: t.tab, label: t.label, count: counts[t.tab] ?? 0, attention: t.tab === "needs" }))}
         value={tab}
         onChange={(next) => swap(() => onTab(next))}
       />

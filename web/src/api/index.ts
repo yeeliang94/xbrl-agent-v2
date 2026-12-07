@@ -103,7 +103,11 @@ export const api = {
   statement: (id: number, statement: StatementCode, order: "report" | "template") =>
     request<Statement>("GET", `${runPath(id)}/statements/${statement}?order=${order}`),
   checks: (id: number) => request<{ checks: Check[] }>("GET", `${runPath(id)}/checks`).then((r) => r.checks),
-  editFigure: (id: number, edit: FigureEdit) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures`, edit),
+  /** `history_id` is the change Undo takes. */
+  editFigure: (id: number, edit: FigureEdit) => request<{ figure: Figure; history_id: number | null }>("POST", `${runPath(id)}/figures`, edit),
+  /** Puts a figure back exactly as it was before one change. */
+  undoFigure: (id: number, figureId: number, historyId: number) =>
+    request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/undo`, { history_id: historyId }).then((r) => r.figure),
   moveFigure: (id: number, figureId: number, to: string, wholeRow: boolean) =>
     request<{ figures: Figure[] }>("POST", `${runPath(id)}/figures/${figureId}/move`, { to_concept_uuid: to, whole_row: wholeRow }),
   confirmFigure: (id: number, figureId: number) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/confirm`),

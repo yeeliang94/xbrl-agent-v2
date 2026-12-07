@@ -95,7 +95,7 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
     assert saves[2].content.startswith("Saved. The code sees no gaps")
 
     messages = [e["message"] for e in list_events(run_id=run_id)]
-    for expected in ("Reading 4 pages.", "Read page 3 of 4.", "Page 4 is blank.", "Read 4 of 4 pages.",
+    for expected in ("Reading 4 pages.", "Read page 3 of 4.", "Page 4 is blank.", "Reading done.",
                      "Financial position on page 2.", "Profit or loss on page 2, unsure of the layout.",
                      "Comprehensive income is not printed.", "2 notes, pages 3 to 3.",
                      "The document map is saved. Setup is ready."):
