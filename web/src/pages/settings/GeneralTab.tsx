@@ -71,14 +71,14 @@ export function GeneralTab({ data, locked }: { data: SettingsData; locked: boole
         <div className="line">
           <span>Server logs, last 30 days</span>
           {failure("logs")}
-          <Button size="small" disabled={locked} aria-label="Download server logs" onClick={() => run("logs", api.downloadLogs)}>
+          <Button disabled={locked} aria-label="Download server logs" onClick={() => run("logs", api.downloadLogs)}>
             Download
           </Button>
         </div>
         <div className="line">
           <span>Usage and cost by run and day</span>
           {failure("usage")}
-          <Button size="small" disabled={locked} aria-label="Download usage" onClick={() => run("usage", api.downloadUsage)}>
+          <Button disabled={locked} aria-label="Download usage" onClick={() => run("usage", api.downloadUsage)}>
             Download
           </Button>
         </div>

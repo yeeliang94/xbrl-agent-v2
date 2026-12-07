@@ -15,9 +15,9 @@ export const firstName = (person: { name: string; email: string }) => person.nam
 
 export type Role = "admin" | "user";
 
-export const ROLES: { id: Role; name: string; may: string }[] = [
-  { id: "admin", name: "Admin", may: "Everything a user may do, plus users, settings and the audit log." },
-  { id: "user", name: "User", may: "Uploads reports, runs the agents and corrects figures and notes." },
+export const ROLES: { id: Role; name: string }[] = [
+  { id: "user", name: "User" },
+  { id: "admin", name: "Admin" },
 ];
 
 export const roleOf = (person: { is_admin: boolean }): Role => (person.is_admin ? "admin" : "user");

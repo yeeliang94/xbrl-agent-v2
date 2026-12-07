@@ -8,6 +8,8 @@ import "./GuidanceEditor.css";
 
 export interface GuidanceEditorProps {
   title: string;
+  /** What the list is, for the add box's name, when the title alone is too short to say it. */
+  name?: string;
   load: () => Promise<Guidance>;
   /** Saves the whole list as a new version, based on the version shown. */
   save: (basedOn: number, lines: string[]) => Promise<Guidance>;
@@ -17,7 +19,7 @@ export interface GuidanceEditorProps {
 }
 
 /** A guidance list: each line with Remove, and a box to add one. Every change saves a new version. */
-export function GuidanceEditor({ title, load, save, readOnly = false, plain = false }: GuidanceEditorProps) {
+export function GuidanceEditor({ title, name = title, load, save, readOnly = false, plain = false }: GuidanceEditorProps) {
   const [guidance, setGuidance] = useState<Guidance | null>(null);
   const [typed, setTyped] = useState("");
   const [error, setError] = useState("");
@@ -62,7 +64,7 @@ export function GuidanceEditor({ title, load, save, readOnly = false, plain = fa
           </span>
         )}
       </div>
-      {guidance && lines.length === 0 && readOnly && <p className="meta">No guidance</p>}
+      {guidance && lines.length === 0 && readOnly && <p className="meta">No guidance.</p>}
       {lines.map((text, index) => (
         <div className="gl" key={text}>
           <span>{text}</span>
@@ -77,7 +79,7 @@ export function GuidanceEditor({ title, load, save, readOnly = false, plain = fa
         <div className="bar">
           <TextInput
             className="gl-add"
-            aria-label={`Add to ${title.toLowerCase()}`}
+            aria-label={`Add to ${name.toLowerCase()}`}
             placeholder="Add guidance"
             value={typed}
             onChange={(e) => setTyped(e.target.value)}

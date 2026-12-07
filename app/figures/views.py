@@ -61,6 +61,7 @@ def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[flo
         "writable": writable,
         "agent_writable": writable and not (figure and figure["origin"] == "typed_in_workbook"),
         "lines_sum": figure.get("lines_sum") if figure else None,
+        "no_lines": bool(figure and figure.get("no_lines")),
         # A last-year figure kept from the starting workbook: the report's comparative as the agent read
         # it, and whether only its sign differs (step 10e). A person settles a sign question.
         "sign_question": bool(figure and figure["sign_question"]),
@@ -82,6 +83,8 @@ def _status(cells: list[dict], failing: set[str]) -> Optional[str]:
         return "does_not_tally"
     if any(_differs(c) for c in cells):
         return "differs_from_report"
+    if any(c.get("no_lines") for c in cells):
+        return "no_lines"
     if any(c["figure_id"] and c["certainty"] == "unsure" for c in cells):
         return "unsure"
     if any(c["edited"] for c in cells):
@@ -110,7 +113,9 @@ def _sheet_rank(sheet: str) -> tuple[bool, str]:
 def _figures_by_key(conn: sqlite3.Connection, run_id: int, template_id: str,
                     uuids: set[str]) -> dict[tuple, dict]:
     """The template's figures. A total with no breakdown also carries what
-    the lines saved under it add up to, as `lines_sum`."""
+    the lines saved under it add up to, as `lines_sum`, and `no_lines` when
+    none of them is filled: mTool works the total out from its lines, so it
+    would show 0 there (and on the face line that repeats it)."""
     figures = {(f["concept_uuid"], f["entity_scope"], f["period"]): f
                for f in store.run_figures(conn, run_id)
                if f["concept_uuid"] in uuids and f["dimension_key"] == ""}
@@ -121,6 +126,10 @@ def _figures_by_key(conn: sqlite3.Connection, run_id: int, template_id: str,
         if figure["children_status"] == "aggregate_only":
             figure["lines_sum"] = add_up(edges.get(uuid, []), lambda child, s=scope, p=period: (
                 figures.get((child, s, p)) or {}).get("value"))
+            # A total typed over the formula in the starting workbook keeps that typed number when the run is
+            # filled into the same file (and a person's edit of it is written into that cell), so it is not 0.
+            figure["no_lines"] = (bool(edges.get(uuid)) and figure["value"] is not None
+                                  and figure["lines_sum"] is None and not figure["from_workbook"])
     return figures
 
 
@@ -153,7 +162,24 @@ def statement_view(conn: sqlite3.Connection, run_id: int, statement: str, order:
                          (run_id, stmt.value)).fetchone()
     pages = json.loads(saved["pages_json"]) if saved and saved["pages_json"] else []
     return {"run_id": run_id, "statement": stmt.value, "variant": family.variants.get(stmt),
-            "template_id": template_id, "order": order, "columns": columns, "rows": rows, "pages": pages}
+            "template_id": template_id, "order": order, "columns": columns, "rows": rows, "pages": pages,
+            "sheets": _sheets(conn, template_id, concepts)}
+
+
+def _sheets(conn, template_id, concepts) -> list[dict]:
+    """The template's sheets, face sheet first: each one's name, its own title (the label of its first row)
+    and the fields on it. A face line that shows a sub-sheet total is on both sheets."""
+    slots = conn.execute(
+        "SELECT sheet, row, label, canonical_target_id FROM template_slots WHERE template_id = ?",
+        (template_id,)).fetchall()
+    sheets: dict[str, dict] = {}
+    for slot in sorted(slots, key=lambda s: (_sheet_rank(s["sheet"]), s["row"])):
+        sheet = sheets.setdefault(slot["sheet"], {"name": slot["sheet"], "title": slot["label"].lstrip("*").strip(),
+                                                  "concepts": []})
+        uuid = slot["canonical_target_id"]
+        if uuid in concepts and uuid not in sheet["concepts"]:
+            sheet["concepts"].append(uuid)
+    return list(sheets.values())
 
 
 def _template_rows(conn, family, template_id, concepts, figures, failing) -> list[dict]:

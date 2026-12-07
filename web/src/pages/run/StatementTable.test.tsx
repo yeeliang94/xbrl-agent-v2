@@ -100,4 +100,12 @@ describe("RunState", () => {
     grid(statement, { selection: { kind: "cell", statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company", figure_id: 7 } });
     expect(screen.getByRole("button", { name: "Cash and bank balances, This year" })).toHaveAttribute("aria-pressed", "true");
   });
+
+  it("draws the final total's double rule in As printed only, not in Template view (owner, 7 December 2026)", () => {
+    const { container, unmount } = grid(sofp);
+    expect(container.querySelectorAll("tr.final")).toHaveLength(1);
+    unmount();
+    const template = grid({ ...sofp, order: "template" }, { order: "template" });
+    expect(template.container.querySelectorAll("tr.final")).toHaveLength(0);
+  });
 });

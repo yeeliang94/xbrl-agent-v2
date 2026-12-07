@@ -71,7 +71,7 @@ export function ActivityTab({ events, busy, stages, waiting = false, questions =
   const [picked, setPicked] = useState<string | null>(null);
   const blocks = agentBlocks(events, busy, stages);
 
-  if (blocks.length === 0) return <div className="empty">No activity</div>;
+  if (blocks.length === 0) return <div className="empty">No activity.</div>;
 
   const shown = blocks.find((b) => b.key === picked) ?? [...blocks].reverse().find((b) => b.state === "working") ?? blocks[blocks.length - 1];
   const live = (b: AgentBlock) => b.state === "working";

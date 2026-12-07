@@ -12,4 +12,4 @@
   text-align: center;
   flex: none;
 }
-.nav .cnt { background: none; color: var(--ink); padding: 0; min-width: 0; }
+.cnt.attention { background: var(--accent-soft); color: var(--accent-text); }

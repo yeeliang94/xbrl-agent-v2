@@ -14,6 +14,8 @@ export interface FigureTableProps {
   labels: (row: StatementRow) => string;
   /** A total drawn with a rule above its figures. */
   ruled?: (row: StatementRow) => boolean;
+  /** The statement's final total, drawn with a double rule under its figures even when lines follow it. */
+  final?: (row: StatementRow) => boolean;
   isOn: (row: StatementRow, column: StatementColumn) => boolean;
   cellMarked: (row: StatementRow, column: StatementColumn) => boolean;
   /** A figure the agent was unsure of: a grey mark in its corner, no word. */
@@ -96,7 +98,7 @@ export function entityHeads(columns: StatementColumn[]): { entity: string; span:
  * thin lines between rows and between figure columns, a darker one where the Group's columns meet the
  * Company's, and totals in medium weight. The figure columns share the panel's width, so they reach its
  * right edge. Each line's name is its row's header, so a screen reader says it with every figure. */
-export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn, cellMarked, cellUnsure, cellHint, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear, editable, onEdit }: FigureTableProps) {
+export function FigureTable({ columns, rows, first, caption, labels, ruled, final, isOn, cellMarked, cellUnsure, cellHint, lineMarked, lineSelected, status, faint, onLine, onCell, arrived = false, onClear, editable, onEdit }: FigureTableProps) {
   const ids = useId();
   const body = useRef<HTMLTableSectionElement>(null);
   // The figure being typed over: its line (the row itself, never its place in the list, which changes when
@@ -254,7 +256,7 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, isOn
               index={index}
               label={label}
               status={status(row)}
-              rowClass={[row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""].filter(Boolean).join(" ")}
+              rowClass={[row.kind === "total" ? "tot" : "", ruled?.(row) ? "rule" : "", final?.(row) ? "final" : "", lineSelected?.(row) ? "rsel" : "", faint?.(row) ? "emp" : ""].filter(Boolean).join(" ")}
               labClass={lineMarked?.(row) ? "lab mk" : "lab"}
               cells={cells}
               editing={editing && lineOf(editing.row) === lineOf(row) ? { id: editing.id, key: editing.key, start: editing.start, typed: editing.typed } : null}

@@ -54,7 +54,7 @@ export function DocumentPanel({ document, runId }: { document: RunDocument | nul
             (replacing ? (
               <Status kind="working">{`Uploading ${replacing}`}</Status>
             ) : (
-              <Button size="small" onClick={() => input.current?.click()}>
+              <Button onClick={() => input.current?.click()}>
                 Replace
               </Button>
             ))}

@@ -1,4 +1,4 @@
-/* The one round shape in the app: orange when on. */
+/* The one round shape in the app: ink when on. */
 .switch {
   width: var(--switch-w);
   height: var(--switch-h);
@@ -9,7 +9,7 @@
   cursor: pointer;
   flex: none;
   padding: 0;
-  transition: background var(--fast);
+  transition: background var(--enter);
 }
 .switch::after {
   content: "";
@@ -20,12 +20,12 @@
   height: var(--switch-knob);
   border-radius: var(--radius-round);
   background: var(--panel);
-  transition: transform var(--knob) var(--ease);
+  transition: transform var(--slide) var(--ease);
 }
-.switch.on { background: var(--accent); }
+.switch.on { background: var(--ink); }
 .switch.on::after { transform: translateX(var(--switch-travel)); }
-.switch:disabled { background: var(--line); cursor: default; }
-.switch.on:disabled { background: var(--accent-soft); }
+.switch:disabled { background: var(--chosen); cursor: default; }
+.switch.on:disabled { background: var(--faint); }
 .switch:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 
 /* A switch with its name shown beside it. */

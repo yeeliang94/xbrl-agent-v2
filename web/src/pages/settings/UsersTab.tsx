@@ -50,7 +50,7 @@ export function UsersTab({ me }: { me: User }) {
           <span className="error" role="alert">
             {error}
           </span>
-          <Button size="small" onClick={load}>
+          <Button onClick={load}>
             Try again
           </Button>
         </div>
@@ -181,7 +181,7 @@ function TemporaryPasswordDialog({ user, password, onClose }: { user: AdminUser;
     >
       <div className="secret">
         <span>{password}</span>
-        <Button size="small" onClick={copy}>
+        <Button onClick={copy}>
           {copied ? "Copied" : "Copy"}
         </Button>
       </div>

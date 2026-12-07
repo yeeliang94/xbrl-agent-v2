@@ -1,6 +1,7 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { User } from "../api";
 import { Tabs, tabId, type TabOption } from "../components/Tabs";
+import { navigate, usePageTitle } from "../router";
 import { AccountTab } from "./settings/AccountTab";
 import { AuditTab } from "./settings/AuditTab";
 import { GeneralTab } from "./settings/GeneralTab";
@@ -25,10 +26,20 @@ const FOR_ADMINS: TabOption<Tab>[] = [
 ];
 const WIDE: Tab[] = ["users", "audit", "issues"];
 
-export function SettingsPage({ user }: { user: User }) {
-  const [tab, setTab] = useState<Tab>("account");
-  const data = useSettingsData();
+/** Settings, one section at a time. The section is in the address ("#/settings/users"), so Back, a reload
+ * and a shared link return to it. */
+export function SettingsPage({ user, section }: { user: User; section?: string }) {
   const tabs = user.is_admin ? [...FOR_EVERYONE, ...FOR_ADMINS] : FOR_EVERYONE;
+  const known = (value: string | undefined): Tab => tabs.find((t) => t.value === value)?.value ?? "account";
+  const [tab, setTab] = useState<Tab>(() => known(section));
+  // Back and Forward change the address; the section follows it.
+  useEffect(() => setTab(known(section)), [section]);
+  const data = useSettingsData();
+  usePageTitle(tabs.find((t) => t.value === tab)?.label, "Settings");
+  const open = (next: Tab) => {
+    setTab(next);
+    navigate({ name: "settings", tab: next });
+  };
 
   return (
     <>
@@ -36,7 +47,7 @@ export function SettingsPage({ user }: { user: User }) {
         <h1>Settings</h1>
       </div>
       <div className="settings-tabs">
-        <Tabs label="Section" panelId="settings-body" options={tabs} value={tab} onChange={setTab} />
+        <Tabs label="Section" panelId="settings-body" options={tabs} value={tab} onChange={open} />
       </div>
       <div id="settings-body" role="tabpanel" aria-labelledby={tabId("settings-body", tab)} className={WIDE.includes(tab) ? "settings-col" : "narrow"}>
         {tab === "account" && <AccountTab user={user} />}

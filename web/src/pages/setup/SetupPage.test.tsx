@@ -487,7 +487,8 @@ describe("Setup page", () => {
       expect(screen.queryByRole("heading", { name: /first financial statements/ })).toBeNull();
       expect(period("This year only")).toHaveAttribute("aria-checked", "true");
       expect(period("This year only")).toBeEnabled();
-      expect(screen.getByTitle(reason)).toBeInTheDocument();
+      // The reason shows in the hint of the "Check" label.
+      expect(Array.from(window.document.querySelectorAll(".hint-card")).some((hint) => hint.textContent === reason)).toBe(true);
       expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
       await start();
       expect(sent.body).toMatchObject({ first_statements: true });

@@ -88,10 +88,12 @@ def edit_figure(run_id: int, body: EditBody, user: User = Depends(current_user))
         count = conn.execute("SELECT page_count FROM documents WHERE run_id = ?", (run_id,)).fetchone()
         if body.page is not None and count is not None and not 1 <= body.page <= count[0]:
             raise store.Refused(f"The page must be within the document's {count[0]} pages.")
-        return {"figure": store.edit_by_person(
+        figure = store.edit_by_person(
             conn, run_id, _person(user), concept_uuid=body.concept_uuid, period=body.period,
             entity_scope=body.entity_scope, value=body.value, dimensions=body.dimensions, page=body.page,
-            printed_label=body.printed_label, reason=body.reason)}
+            printed_label=body.printed_label, reason=body.reason)
+        # The change Undo puts back.
+        return {"figure": figure, "history_id": store.latest_change(conn, run_id, figure["id"])}
     return _change(run_id, user, work)
 
 
@@ -114,6 +116,14 @@ def restore_figure(run_id: int, figure_id: int, body: RestoreBody, user: User = 
         if entry is None or entry["figure_id"] != figure_id:
             raise store.Refused("There is no such change in this figure's history.")
         return {"figure": store.restore_figure(conn, run_id, body.history_id, _person(user))}
+    return _change(run_id, user, work)
+
+
+@router.post("/figures/{figure_id}/undo")
+def undo_figure(run_id: int, figure_id: int, body: RestoreBody, user: User = Depends(current_user)):
+    """Undo one change to a figure: it goes back exactly as it was before that change."""
+    def work(conn):
+        return {"figure": store.undo_change(conn, run_id, figure_id, body.history_id, _person(user))}
     return _change(run_id, user, work)
 
 

@@ -25,7 +25,7 @@ describe("Page picture", () => {
   it("says quietly that there is no picture when the page is opened on its own", () => {
     render(<PagePicture runId={1} page={7} titled={false} />);
     fireEvent.error(screen.getByRole("img", { name: "Page 7" }));
-    expect(screen.getByText("No page picture for this run")).toBeInTheDocument();
+    expect(screen.getByText("No page picture for this run.")).toBeInTheDocument();
   });
 
   it("turns to any page of the document and back to the source page", async () => {
@@ -70,7 +70,7 @@ describe("Page picture", () => {
     fireEvent.click(screen.getByRole("button", { name: "Next page" }));
     expect(screen.getByRole("button", { name: "Next page" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.error(screen.getByRole("img", { name: "Page 2" }));
-    expect(screen.getByText("No picture of this page")).toBeInTheDocument();
+    expect(screen.getByText("No picture of this page.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Back to page 1" })).toBeInTheDocument();
   });
 });

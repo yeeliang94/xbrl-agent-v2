@@ -93,11 +93,11 @@ function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boo
           </span>
         )}
         <span className="spacer" />
-        <Button variant="quiet" size="small" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? "Hide" : "Show each"}
         </Button>
         {!busy && (
-          <Button size="small" onClick={accept}>
+          <Button onClick={accept}>
             Accept all
           </Button>
         )}
@@ -121,7 +121,7 @@ function itemKeys(items: NeedsYouItem[]): string[] {
 /** Everything that waits for a person, in the server's order: one line each. */
 export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, onClear, others = false }: NeedsYouTabProps) {
   const hints = useId();
-  if (extracting) return <div className="empty">Shown when the agents finish</div>;
+  if (extracting) return <div className="empty">Shown when the agents finish.</div>;
   if (!needs) return <div className="empty">Loading items for review</div>;
   const keys = itemKeys(needs.items);
   // From an item, the arrow keys move to the next or previous one and open its figure, keeping this list
@@ -146,7 +146,7 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
   }
   return (
     <div className="nyl" onKeyDown={step}>
-      {needs.items.length === 0 && <div className="empty">{others ? "Nothing else to review" : "Nothing to review"}</div>}
+      {needs.items.length === 0 && <div className="empty">{others ? "Nothing else to review." : "Nothing to review."}</div>}
       {needs.items.map((item, index) =>
         item.kind === "alike" ? (
           <Alike key={`alike-${index}`} item={item} busy={busy} onOpen={onOpen} onAccept={onAcceptAlike} />
@@ -171,4 +171,3 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
   );
 }
 
-export const needsCount = (needs: NeedsYou | null) => needs?.items.length ?? 0;

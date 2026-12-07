@@ -1,10 +1,12 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api, errorMessage, type Cell, type Comment, type CommentScope, type Statement, type StatementColumn, type StatementRow } from "../../api";
 import { Button } from "../../components/Button";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
 import { TextInput } from "../../components/TextInput";
+import { useToast } from "../../components/Toast";
+import { savedOf, updatedToast } from "./figureEdit";
 import { CommentBox } from "./CommentBox";
 import { cellPlace, formatAmount, parseAmount, rowStatus, type Selection } from "./runModel";
 import { SourceLine, sourcePlace } from "./SourceView";
@@ -116,8 +118,9 @@ function FromWorkbook({ cell, busy, onKeep }: { cell: Cell; busy: boolean; onKee
 }
 
 /** One figure: its value (editable by a person), its field, the agent's doubts, and Right or Wrong. */
-export function FigureDetail({ row, column, ...props }: DetailProps & { row: StatementRow; column: StatementColumn }) {
+export function FigureDetail({ row, column, sheetLink = null, ...props }: DetailProps & { row: StatementRow; column: StatementColumn; sheetLink?: ReactNode }) {
   const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed } = props;
+  const toast = useToast();
   const cell = row.cells[column.key];
   const place = cellPlace(statement, row, column);
   const status = rowStatus(statement, row, changed);
@@ -176,7 +179,10 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
     } else if (!cell?.figure_id) {
       source = { page: row.page ?? undefined, printed_label: row.printed_label ?? row.label };
     }
-    void act(() => api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source }));
+    void act(async () => {
+      const saved = await api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source });
+      toast(updatedToast(runId, savedOf(saved), onChanged, toast));
+    });
   }
 
   function choose(next: "right" | "wrong") {
@@ -213,6 +219,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
         </div>
       )}
       <AlsoFills row={row} />
+      {sheetLink}
       {needsSource && (
         <>
           <div className="frow">
@@ -255,6 +262,7 @@ export function FigureDetail({ row, column, ...props }: DetailProps & { row: Sta
       {cell?.lines_sum !== null && cell?.lines_sum !== undefined && cell.lines_sum !== cell.value && (
         <p className="why">The lines saved under it add up to {formatAmount(cell.lines_sum)}.</p>
       )}
+      {cell?.no_lines && <p className="why">mTool adds this total up from its lines, and none of them is filled, so mTool will show 0. Fill the lines it is made of.</p>}
       <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
       {!busy && editable && cell?.figure_id && (
         <div className="frow">

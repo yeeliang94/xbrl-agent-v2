@@ -18,10 +18,11 @@ export function useRunCompany(runId: number, atSetup: boolean): number | null | 
   return companyId;
 }
 
-export function CompanyGuidance({ companyId, plain = false }: { companyId: number; plain?: boolean }) {
+/** `title` is the section's name: on the run's Guidance panel, which already says "Guidance", it is shorter. */
+export function CompanyGuidance({ companyId, plain = false, title = "Guidance for this company" }: { companyId: number; plain?: boolean; title?: string }) {
   const load = useCallback(() => api.companyGuidance(companyId).then((r) => r.guidance), [companyId]);
   const save = useCallback((basedOn: number, lines: string[]) => api.saveCompanyGuidance(companyId, basedOn, lines).then((r) => r.guidance), [companyId]);
-  return <GuidanceEditor plain={plain} title="Guidance for this company" load={load} save={save} />;
+  return <GuidanceEditor plain={plain} title={title} name="Guidance for this company" load={load} save={save} />;
 }
 
 /** The setup screen's panel: shown only when the suggested company already exists. */

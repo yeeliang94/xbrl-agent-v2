@@ -135,7 +135,7 @@ def test_a_round_is_refused_while_the_mtool_file_is_being_prepared(signed_in):
                                "'x', 'abc', 'filling')", (run_id,)).lastrowid
     response = signed_in.post(f"/api/runs/{run_id}/rounds")
     assert response.status_code == 409
-    assert response.json() == {"detail": "The mTool file is being prepared, so send the comments when it is ready."}
+    assert response.json() == {"detail": "The mTool workbook is being filled, so send the comments when it is ready."}
     with db.connect() as conn:
         conn.execute("UPDATE fills SET job_status = 'ready' WHERE id = ?", (fill_id,))
     assert _round(signed_in, run_id)["status"] == "sent"

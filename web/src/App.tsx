@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { api, setUnauthorizedHandler, type User } from "./api";
 import { AppShell } from "./components/AppShell";
+import { ToastProvider } from "./components/Toast";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewRunPage } from "./pages/NewRunPage";
@@ -48,21 +49,23 @@ export function App() {
   }
 
   return (
-    <AppShell
-      user={user}
-      onLogout={logout}
-      runId={route.name === "run" || route.name === "setup" ? route.runId : null}
-      version={version}
-      nav={[
-        { href: hrefFor({ name: "runs" }), label: "Runs", active: route.name !== "settings" && route.name !== "run" },
-        { href: hrefFor({ name: "settings" }), label: "Settings", active: route.name === "settings" },
-      ]}
-    >
-      {route.name === "settings" && <SettingsPage user={user} />}
-      {route.name === "runs" && <RunsPage user={user} />}
-      {route.name === "new-run" && <NewRunPage />}
-      {route.name === "setup" && <SetupPage key={route.runId} runId={route.runId} />}
-      {route.name === "run" && <RunPage key={route.runId} runId={route.runId} view={route.view ?? null} user={user} />}
-    </AppShell>
+    <ToastProvider>
+      <AppShell
+        user={user}
+        onLogout={logout}
+        runId={route.name === "run" || route.name === "setup" ? route.runId : null}
+        version={version}
+        nav={[
+          { href: hrefFor({ name: "runs" }), label: "Runs", active: route.name !== "settings" && route.name !== "run" },
+          { href: hrefFor({ name: "settings" }), label: "Settings", active: route.name === "settings" },
+        ]}
+      >
+        {route.name === "settings" && <SettingsPage user={user} section={route.tab} />}
+        {route.name === "runs" && <RunsPage user={user} />}
+        {route.name === "new-run" && <NewRunPage />}
+        {route.name === "setup" && <SetupPage key={route.runId} runId={route.runId} />}
+        {route.name === "run" && <RunPage key={route.runId} runId={route.runId} view={route.view ?? null} user={user} />}
+      </AppShell>
+    </ToastProvider>
   );
 }

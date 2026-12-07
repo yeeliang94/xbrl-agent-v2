@@ -1,16 +1,17 @@
+/* The drop area is a grey well, not a dashed line; a file held over it gets the chosen grey and an ink ring. */
 .drop {
-  border: var(--hairline) dashed var(--edge);
+  background: var(--bg);
   border-radius: var(--radius);
   height: var(--drop-h);
   display: grid;
   place-items: center;
   text-align: center;
-  transition: background var(--fast), border-color var(--fast);
+  transition: background var(--enter), box-shadow var(--enter);
 }
-.drop.over { background: var(--tint); border-color: var(--ink); }
+.drop.over { background: var(--chosen); box-shadow: inset 0 0 0 var(--ring) var(--ink); }
 .drop > div { display: flex; flex-direction: column; gap: var(--space-4); align-items: center; }
 /* Several files at once (runs-and-setup-prototype.html): one line per file. */
 .file { display: grid; grid-template-columns: minmax(0, 1fr) var(--note-page-w) var(--grid-status-w) var(--note-page-w); align-items: center; gap: var(--space-4); min-height: var(--row-h); }
-.files { display: flex; flex-direction: column; gap: var(--space-3); }
+.files { display: flex; flex-direction: column; gap: var(--space-2); }
 .file .r { text-align: right; }
 .file .end { display: flex; justify-content: flex-end; }

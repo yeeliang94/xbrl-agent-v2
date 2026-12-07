@@ -1,5 +1,5 @@
-/* Views of one thing: words on a line over a thin rule, the open one underlined in orange. The underline is
-   one border under the tab list, tied to the open tab with anchor positioning, so it slides between tabs. */
+/* Views of one thing: words on a line, with no rule across the bar. The open one has a 2px ink underline,
+   one border tied to the open tab with anchor positioning, so it slides between tabs. */
 .tabs {
   flex: none;
   height: var(--control-h);
@@ -7,7 +7,6 @@
   align-items: stretch;
   gap: var(--space-5);
   position: relative;
-  border-bottom: var(--hairline) solid var(--line);
   anchor-scope: --tab-on;
 }
 .tabs button {
@@ -20,7 +19,7 @@
   align-items: center;
   gap: var(--space-2);
   white-space: nowrap;
-  transition: color var(--fast);
+  transition: color var(--enter);
 }
 .tabs button:hover { color: var(--ink); }
 .tabs button[aria-selected="true"] { color: var(--ink); anchor-name: --tab-on; }
@@ -30,8 +29,8 @@
   position-anchor: --tab-on;
   left: anchor(left);
   right: anchor(right);
-  top: calc(anchor(bottom) - var(--focus-ring) + var(--hairline));
-  border-bottom: var(--focus-ring) solid var(--accent);
+  top: calc(anchor(bottom) - var(--focus-ring));
+  border-bottom: var(--focus-ring) solid var(--ink);
   pointer-events: none;
   transition: left var(--slide) var(--ease), right var(--slide) var(--ease);
 }

@@ -15,7 +15,7 @@ describe("New run page", () => {
   it("asks for a PDF, Word or Excel file, one or several", () => {
     mockFetch({});
     render(<NewRunPage />);
-    expect(screen.getByText("Drop a PDF, Word or Excel file")).toBeInTheDocument();
+    expect(screen.getByText("Drop a PDF, Word or Excel file.")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Choose file" })).toBeInTheDocument();
     const input = screen.getByLabelText("PDF, Word or Excel files");
     expect(input).toHaveAttribute("accept", ".pdf,.docx,.xlsx");
@@ -39,13 +39,13 @@ describe("New run page", () => {
     render(<NewRunPage />);
     choose([pdf()]);
     fireEvent.click(screen.getByRole("button", { name: "Remove Doc 3.pdf" }));
-    expect(screen.getByText("Drop a PDF, Word or Excel file")).toBeInTheDocument();
+    expect(screen.getByText("Drop a PDF, Word or Excel file.")).toBeInTheDocument();
   });
 
   it("takes a dropped file", async () => {
     mockFetch({ "POST /api/runs": { body: { run: run({ id: 4 }), document: {} } } });
     render(<NewRunPage />);
-    fireEvent.drop(screen.getByText("Drop a PDF, Word or Excel file").closest(".drop")!, { dataTransfer: { files: [pdf()] } });
+    fireEvent.drop(screen.getByText("Drop a PDF, Word or Excel file.").closest(".drop")!, { dataTransfer: { files: [pdf()] } });
     fireEvent.click(screen.getByRole("button", { name: "Upload" }));
     await waitFor(() => expect(window.location.hash).toBe("#/runs/4/setup"));
   });

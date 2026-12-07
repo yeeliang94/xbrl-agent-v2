@@ -7,13 +7,16 @@ export interface IconButtonProps extends ButtonHTMLAttributes<HTMLButtonElement>
   label: string;
   /** Only for a button that stays on or off (Bold, an alignment). An action button leaves it out. */
   pressed?: boolean;
+  /** Why it cannot act now, in one sentence, added to its hint while it is unavailable (docs/design.md,
+   * "Unavailable"). */
+  why?: string;
   children: ReactNode;
 }
 
 /** An icon-only button. When it cannot act now it is marked unavailable but stays focusable, so the
  * keyboard is never thrown off it (Modern Web Guidance, toolbar). Its name shows in the app's own hint,
  * never the browser's title box. */
-export function IconButton({ label, pressed, className, children, type = "button", disabled, onClick, ...rest }: IconButtonProps) {
+export function IconButton({ label, pressed, why, className, children, type = "button", disabled, onClick, ...rest }: IconButtonProps) {
   const hint = useId();
   function click(event: MouseEvent<HTMLButtonElement>) {
     if (disabled) {
@@ -36,7 +39,7 @@ export function IconButton({ label, pressed, className, children, type = "button
       >
         {children}
       </button>
-      <Hint id={hint}>{label}</Hint>
+      <Hint id={hint}>{disabled && why ? `${label}. ${why}` : label}</Hint>
     </>
   );
 }

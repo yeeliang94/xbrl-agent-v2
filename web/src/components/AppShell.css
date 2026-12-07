@@ -1,14 +1,13 @@
 .app { position: relative; height: 100vh; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
 
-/* The sidebar: white, with a line on its right edge. */
+/* The sidebar sits on the page grey, with no edge line: the white panels beside it are the edge. */
 .nav {
-  background: var(--panel);
-  border-right: var(--hairline) solid var(--line);
+  background: var(--bg);
   color: var(--ink);
   display: flex;
   flex-direction: column;
-  gap: var(--space-1);
-  padding: 0 var(--space-3) var(--space-3);
+  gap: 0;
+  padding: 0 var(--space-4) var(--space-5);
   overflow: auto;
 }
 /* As high as the page header, so the app's name and the page title sit on one line. */
@@ -16,10 +15,10 @@
   display: flex;
   align-items: center;
   height: var(--header-h);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   font-weight: var(--weight-semibold);
-  font-size: var(--text-lg);
-  line-height: var(--leading-lg);
+  font-size: var(--text);
+  line-height: var(--leading);
 }
 .nav a, .nav button.nav-link {
   display: flex;
@@ -27,7 +26,7 @@
   justify-content: space-between;
   gap: var(--space-2);
   height: var(--control-h);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   border: 0;
   border-radius: var(--radius-sm);
   background: none;
@@ -35,27 +34,16 @@
   color: var(--muted);
   text-align: left;
   text-decoration: none;
-  transition: background var(--fast), color var(--fast);
+  transition: background var(--enter), color var(--enter);
 }
-.nav a:hover, .nav button.nav-link:hover { color: var(--ink); }
-.nav a.on, .nav button.nav-link.on { background: var(--bg); color: var(--ink); font-weight: var(--weight-semibold); }
+/* The sidebar is page grey, so its hover shade is the panel white: one step, and still lighter than chosen. */
+.nav a:hover, .nav button.nav-link:hover { color: var(--ink); background: var(--panel); }
+.nav a.on, .nav button.nav-link.on { background: var(--chosen); color: var(--ink); }
 .nav a span:first-child, .nav button.nav-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav a:focus-visible, .nav button.nav-link:focus-visible, .who-out:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
 .nav-spacer { flex: 1; }
 
-.who { display: flex; align-items: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-3); color: var(--muted); }
-.avatar {
-  width: var(--avatar);
-  height: var(--avatar);
-  border-radius: var(--radius-round);
-  background: var(--bg);
-  color: var(--ink);
-  display: grid;
-  place-items: center;
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
-  flex: none;
-}
+.who { display: flex; align-items: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-2); color: var(--muted); }
 .who-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .who-out {
   border: 0;
@@ -64,7 +52,7 @@
   cursor: pointer;
   color: var(--muted);
   border-radius: var(--radius-sm);
-  transition: color var(--fast);
+  transition: color var(--enter);
 }
 .who-out:hover { color: var(--ink); }
 
@@ -72,22 +60,28 @@
 
 /* Only the screen's own links scroll; the brand, the main links and the person keep their height. */
 .nav > * { flex-shrink: 0; }
-.nav > .nav-slot { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-/* A line marks where the screen's own links start, so a list scrolled under it never looks cut into the links above. */
-.nav > .nav-slot:not(:empty) { border-top: var(--hairline) solid var(--line); }
-/* More links below the fold: a line under the list and a scroll bar that stays drawn (a Mac hides its own
-   until the list is scrolled), so the notes are never hidden without a cue. The standard scrollbar
-   properties are reset here, as a browser ignores the drawn scroll bar while they are set. */
-.nav > .nav-slot.more { border-bottom: var(--hairline) solid var(--line); }
-.nav > .nav-slot.scrolls { scrollbar-width: auto; scrollbar-color: auto; }
-.nav > .nav-slot.scrolls::-webkit-scrollbar { width: var(--space-2); }
-.nav > .nav-slot.scrolls::-webkit-scrollbar-thumb { background: var(--scroll); border-radius: var(--radius-sm); }
-.nav-slot, .nav-tree { display: flex; flex-direction: column; gap: var(--space-1); }
+/* `position: relative` keeps screen-reader-only words placed inside the list that scrolls: placed against the
+   page instead, a low one stretched the window and gave it a scroll bar that shifted every screen. */
+.nav > .nav-slot { flex: 0 1 auto; min-height: 0; overflow-y: auto; position: relative; }
+/* The screen's own links start after a group gap, with no line. Their scroll bar is the same thin, light
+   one as everywhere else (docs/design.md, Behaviour). */
+/* While links sit below the fold, the list's last 24 fades out, so a half-shown link reads as "more below"
+   rather than as a cut. The fade shrinks to nothing as the list reaches its end (a scroll-driven animation:
+   no script). */
+@property --more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes more-below { from { --more: var(--space-4); } to { --more: 0px; } }
+.nav > .nav-slot {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more)), transparent);
+  animation: more-below linear both;
+  animation-timeline: scroll(self);
+}
+.nav-slot, .nav-tree { display: flex; flex-direction: column; gap: 0; }
 .nav-slot > *, .nav-tree > * { flex-shrink: 0; }
-.nav-group { display: flex; align-items: center; justify-content: space-between; color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); padding: var(--space-5) var(--space-3) var(--space-1); }
+/* A group's name: muted words at the body size, a group gap above it. */
+.nav-group { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h); color: var(--muted); padding: var(--space-5) var(--space-2) 0; }
 .nav button.nav-link.sub { padding-left: var(--space-5); }
 /* A part of a split note: the title gives way, the part stays readable. */
 .nav button.nav-link span.nav-split { display: flex; min-width: 0; overflow: hidden; }
 .nav-split > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nav-split > span:last-child { flex: none; white-space: nowrap; }
-.version { padding: 0 var(--space-3); color: var(--muted); font-size: var(--text-sm); line-height: var(--leading-sm); }
+.version { padding: 0 var(--space-2); color: var(--muted); }

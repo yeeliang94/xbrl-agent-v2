@@ -118,9 +118,9 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
     if progress["read"] == 0 and summary.failed:   # nothing but blank pages and failures
         first = next(iter(summary.failed.values()), "No page could be read.")
         raise _fail(run_id, job_id, f"No page could be read. {first}")
-    failed = f"; {progress['failed']} could not be read" if progress["failed"] else ""
-    _event(run_id, job_id, "transcribed",
-           f"Read {progress['read'] + progress['blank']} of {progress['total']} pages{failed}.",
+    # Each page already has its own line, so the closing line only adds what those lines do not say.
+    unread = f": {pages(progress['failed'])} could not be read" if progress["failed"] else ""
+    _event(run_id, job_id, "transcribed", f"Reading done{unread}.",
            model_usage.run_totals(run_id, transcribe.SOURCE))
 
 

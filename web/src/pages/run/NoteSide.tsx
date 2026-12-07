@@ -162,7 +162,8 @@ export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onCh
     return report ? <MissingSide runId={runId} data={data} report={report} busy={busy || working} onChanged={onChanged} onOpenNote={onOpenNote} /> : null;
   }
   const note = view.kind === "note" && data.note?.id === view.id ? data.note : null;
-  if (!note) return null;
+  // A note still loading shows nothing yet; the work panel beside it says it is loading.
+  if (!note) return view.kind === "note" && !working ? null : <div className="empty">{working ? "Shown when the agents finish." : "Pick a note to see its source."}</div>;
   if (sel?.kind === "figure") {
     return (
       <>

@@ -2,12 +2,12 @@
 .in {
   width: 100%;
   height: var(--control-h);
-  padding: 0 var(--space-3);
+  padding: 0 var(--space-2);
   border: var(--hairline) solid var(--edge);
   border-radius: var(--radius-sm);
   background: var(--panel);
   outline: none;
-  transition: border-color var(--fast), box-shadow var(--fast);
+  transition: border-color var(--enter), box-shadow var(--enter);
 }
 /* A text box grows with its text, from three lines to ten, then scrolls (field-sizing). */
 textarea.in {
@@ -15,7 +15,7 @@ textarea.in {
   min-height: var(--textarea-h);
   max-height: var(--textarea-max-h);
   field-sizing: content;
-  padding: var(--space-2) var(--space-3);
+  padding: var(--space-2);
   resize: none;
   line-height: var(--leading);
   display: block;

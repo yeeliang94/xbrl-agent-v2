@@ -5,6 +5,7 @@ import { admin, mockFetch, run, type Reply } from "../../test-utils";
 import { checks, comment, event, guidance, needs, report, round, runDetail, scopeQuestion, sofp } from "./fixtures";
 import { NavSlot } from "../../components/AppShell";
 import { RunPage } from "./RunPage";
+import { ToastProvider } from "../../components/Toast";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -73,17 +74,21 @@ describe("Run screen", () => {
   it("walks For review from the figure itself, and Right moves on to the next item", async () => {
     const fetch = mockFetch(routes({}, { "POST /api/runs/1/figures/18/confirm": { body: { figure: {} } } }));
     render(<RunPage runId={1} user={admin} />);
+    // The tab and the pager count the same things: an alike group counts each of its lines.
+    await screen.findByText("Other receivables, this year");
+    expect(tab("For review")).toHaveTextContent("3");
     fireEvent.click(await screen.findByText("Other receivables, this year"));
-    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Next for review" })).toHaveAttribute("aria-disabled", "true");
-    // Right confirms the figure and opens the next item; at the end of the list, the one before.
+    expect(await screen.findByText("2 of 3")).toBeInTheDocument();
+    // Right confirms the figure and opens the next item: the alike line, the last in the list.
     fireEvent.click(screen.getByRole("radio", { name: "Right" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/18/confirm")).toHaveLength(1));
-    expect(await screen.findByText("1 of 2")).toBeInTheDocument();
+    expect(await screen.findByText("3 of 3")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Next for review" })).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Previous for review" }));
+    expect(await screen.findByText("2 of 3")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Previous for review" }));
+    expect(await screen.findByText("1 of 3")).toBeInTheDocument();
     expect(await screen.findByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getByRole("button", { name: "Next for review" }));
-    expect(await screen.findByText("2 of 2")).toBeInTheDocument();
-    expect(await screen.findByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("opens a failed check on its line in the template, with the check's explanation", async () => {
@@ -108,7 +113,7 @@ describe("Run screen", () => {
     fireEvent.click(await within(slot).findByRole("button", { name: /Checks/ }));
     fireEvent.click(tab("For review"));
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
-    expect(screen.queryByText("Check failed")).not.toBeInTheDocument();
+    expect(within(document.querySelector(".nyl") as HTMLElement).queryByText("Check failed")).not.toBeInTheDocument();
     expect(tab("For review")).toHaveTextContent("2");
     slot.remove();
   });
@@ -193,7 +198,7 @@ describe("Run screen", () => {
     const shown = screen.getAllByText(/Note 4 repeats note 3\.|Note 2 sits whole/).map((e) => e.textContent);
     expect(shown).toEqual(["Note 4 repeats note 3.", "Note 2 sits whole in one field."]);
     expect(screen.getAllByRole("button", { name: "Done" })).toHaveLength(2);
-    expect(screen.queryByText("No comments")).toBeNull();
+    expect(screen.queryByText("No comments.")).toBeNull();
   });
 
   it("opens an agent's comment on a line the report does not print in the template order, with the comment", async () => {
@@ -259,7 +264,7 @@ describe("Run screen", () => {
     render(<RunPage runId={1} user={admin} />);
     expect(await screen.findByText("Extraction is queued: the balance sheet.")).toBeInTheDocument();
     fireEvent.click(tab("For review"));
-    expect(screen.getByText("Shown when the agents finish")).toBeInTheDocument();
+    expect(screen.getByText("Shown when the agents finish.")).toBeInTheDocument();
   });
 
   it("confirms a figure when the person says it is right", async () => {
@@ -337,6 +342,8 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({ status: "correcting", rounds: [round({ status: "working" })], comments: [comment({ status: "sent" })] }, { "POST /api/runs/1/rounds/2/stop": { body: { round: round({ status: "stopped" }) } } }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    expect(posts(fetch, "/api/runs/1/rounds/2/stop")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop corrections" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/rounds/2/stop")).toHaveLength(1));
   });
 
@@ -421,6 +428,9 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({ status: "extracting" }, { "POST /api/runs/1/extract/stop": { status: 202, body: { run: run({ id: 1, status: "extracting" }) } } }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Stop" }));
+    // Stop asks first; nothing is sent until the person confirms.
+    expect(posts(fetch, "/api/runs/1/extract/stop")).toHaveLength(0);
+    fireEvent.click(await screen.findByRole("button", { name: "Stop run" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/extract/stop")).toHaveLength(1));
   });
 
@@ -440,7 +450,7 @@ describe("Run screen", () => {
     const fetch = mockFetch(routes({ detail: { stages: [done, notes] } }, { "POST /api/runs/1/extract/retry": { status: 202, body: { run: run({ id: 1, status: "ready" }) } } }));
     render(<RunPage runId={1} user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Try again" }));
-    expect(screen.getByRole("button", { name: "Prepare mTool file" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Fill mTool workbook" })).toBeInTheDocument();
     await waitFor(() => expect(posts(fetch, "/api/runs/1/extract/retry")).toHaveLength(1));
   });
 
@@ -603,6 +613,23 @@ describe("Run screen", () => {
       );
     });
 
+    it("says the figure was updated and puts it back on Undo", async () => {
+      const fetch = mockFetch(routes({}, {
+        "GET /api/runs/1/statements/SOFP": { body: template },
+        "POST /api/runs/1/figures": { body: { figure: { id: 31 }, history_id: 77 } },
+        "POST /api/runs/1/figures/31/undo": { body: { figure: { id: 31 } } },
+      }));
+      render(<ToastProvider><RunPage runId={1} user={admin} /></ToastProvider>);
+      fireEvent.click(await screen.findByRole("button", { name: "Investment property, This year" }));
+      fireEvent.change(screen.getByRole("textbox", { name: "Investment property, This year" }), { target: { value: "1,250,000" } });
+      fireEvent.change(screen.getByLabelText("Page"), { target: { value: "7" } });
+      fireEvent.click(screen.getByRole("button", { name: "Save" }));
+      expect(await screen.findByText("Figure updated.")).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+      await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/31/undo")).toEqual([{ history_id: 77 }]));
+      expect(await screen.findByText("Figure put back.")).toBeInTheDocument();
+    });
+
     it("shows the store's refusal beside the amount", async () => {
       mockFetch(routes({}, { "GET /api/runs/1/statements/SOFP": { body: template }, "POST /api/runs/1/figures": { status: 422, body: { detail: "Give the page and the line as printed for this figure, because every figure needs its source." } } }));
       render(<RunPage runId={1} user={admin} />);
@@ -619,13 +646,13 @@ describe("Run screen", () => {
   it("offers the mTool file once review has nothing waiting, and not while the agent works", async () => {
     mockFetch(routes({}, { "GET /api/runs/1/fills": { body: { fills: [] } } }));
     const { unmount } = render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Prepare mTool file" }));
-    expect(screen.getByRole("dialog", { name: "Prepare mTool file" })).toBeInTheDocument();
+    fireEvent.click(await screen.findByRole("button", { name: "Fill mTool workbook" }));
+    expect(screen.getByRole("dialog", { name: "Fill mTool workbook" })).toBeInTheDocument();
     unmount();
     mockFetch(routes({ status: "extracting" }));
     render(<RunPage runId={1} user={admin} />);
     await screen.findByRole("button", { name: "Stop" });
-    expect(screen.queryByRole("button", { name: "Prepare mTool file" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Fill mTool workbook" })).toBeNull();
   });
 
   it("downloads the traces with the PDF when the switch is on", async () => {

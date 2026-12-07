@@ -94,9 +94,10 @@ badly when they are boxed in by rules written for last month's document.
 
 ## Browser app
 
-- `docs/design.md` is the design system (owner approved its direction on
-  30 November 2026). It sets the colours, the four font sizes, the two
-  corner sizes, the alignment checks and the wording.
+- `docs/design.md` is the design system (owner approved this version on
+  5 December 2026). It sets the colours, the three font sizes, the four
+  gaps, the two corner sizes, the alignment checks, interaction and motion,
+  and the wording. Run `docs/alignment-check.js` on every screen you change.
 - Colours, spacing and type come from `web/src/styles/tokens.css` only.
   The tokens and the shared parts hold the new look. Never type a value
   into a component or screen.
