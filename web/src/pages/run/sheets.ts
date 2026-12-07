@@ -1,4 +1,5 @@
 import type { Comment, NeedsYouItem, Statement, StatementRow } from "../../api";
+import { queueOf } from "./ReviewQueue";
 import type { SheetsNav } from "./RunNav";
 
 /** A statement's sheets, as the sidebar names them: the face sheet, then its breakdown. */
@@ -40,12 +41,13 @@ export function sheetCounts(statement: Statement, concepts: (string | null | und
 }
 
 /** The sidebar's sheets for the open statement, each with what is for review on it: its items and open
- * comments, by the field each names. Null for a statement with one sheet. */
+ * comments, by the field each names. An alike group counts each of its lines, as the statement's own count
+ * does, so the sheets add up to it. Null for a statement with one sheet. */
 export function sheetsNavOf(statement: Statement, items: NeedsYouItem[], comments: Comment[], open: number, onSheet: (sheet: number) => void): SheetsNav | null {
   if (!hasSheets(statement)) return null;
   const code = statement.statement;
   const fields = [
-    ...items.filter((i) => i.kind !== "alike" && i.statement === code).map((i) => i.concept_uuid),
+    ...queueOf(items).filter((i) => i.statement === code).map((i) => i.concept_uuid),
     ...comments.filter((c) => c.target.statement === code).map((c) => ("concept_uuid" in c.target ? c.target.concept_uuid : null)),
   ];
   return { statement: code, open, onSheet, sheets: sheetCounts(statement, fields).map((count, i) => ({ label: sheetLabel(i), count })) };
