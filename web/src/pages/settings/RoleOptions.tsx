@@ -1,18 +1,20 @@
+import { Segmented } from "../../components/Segmented";
 import { ROLES, type Role } from "./words";
 
-/** The two roles, each with what it may do. Exactly one is on: it has the ink border, as a chosen answer does. */
+const OPTIONS = ROLES.map((role) => ({ value: role.id, label: role.name }));
+
+/** The two roles as the shared choice row, as every one-of-a-few choice in the app (docs/design.md: one
+ * component per job, no helper text under fields). */
+export function RoleChoice({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
+  return <Segmented label="Role" options={OPTIONS} value={value} onChange={onChange} />;
+}
+
+/** The role in a form: its label above the choice row, as the fields beside it. */
 export function RoleOptions({ value, onChange }: { value: Role; onChange: (role: Role) => void }) {
   return (
-    <div className="role-opts" role="radiogroup" aria-label="Role">
-      {ROLES.map((role) => {
-        const on = role.id === value;
-        return (
-          <button key={role.id} type="button" role="radio" aria-checked={on} aria-label={role.name} className={on ? "role-opt on" : "role-opt"} onClick={() => onChange(role.id)}>
-            <span>{role.name}</span>
-            <span>{role.may}</span>
-          </button>
-        );
-      })}
+    <div className="field">
+      <span>Role</span>
+      <RoleChoice value={value} onChange={onChange} />
     </div>
   );
 }

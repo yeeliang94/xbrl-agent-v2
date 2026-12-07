@@ -48,7 +48,7 @@ describe("Settings sections by role", () => {
   it("opens on Account, with the person's email and role", () => {
     mockFetch(base);
     render(<SettingsPage user={odell} />);
-    expect(screen.getByRole("heading", { name: "Odell Brambleworth" })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Profile" })).toBeInTheDocument();
     expect(screen.getByText("odell@samplefirm.example")).toBeInTheDocument();
     expect(screen.getByText("User")).toBeInTheDocument();
   });
@@ -257,7 +257,7 @@ describe("Audit log", () => {
     pickOption(screen.getByLabelText("Person"), odell.email);
     expect(await screen.findByText("1–1 of 5")).toBeInTheDocument(); // back on the first page
     pickOption(screen.getByLabelText("Action"), "issues");
-    expect(await screen.findByText("No entries match")).toBeInTheDocument();
+    expect(await screen.findByText("No entries match.")).toBeInTheDocument();
     expect(screen.getByLabelText("Action")).toBeInTheDocument(); // the filters stay, to be changed back
     expect(fetch.mock.calls.map(([url]) => String(url)).filter((u) => u.includes("/audit"))).toEqual([
       "/api/admin/audit?offset=0&limit=20",
@@ -269,7 +269,7 @@ describe("Audit log", () => {
 
   it("says when nothing is recorded yet, with no filters to use", async () => {
     show(mira, "Audit log", { "GET /api/admin/audit": { body: { events: [], total: 0, has_more: false, people: [] } } });
-    expect(await screen.findByText("Nothing recorded yet")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing recorded yet.")).toBeInTheDocument();
     expect(screen.queryByLabelText("Person")).toBeNull();
   });
 });
@@ -303,7 +303,7 @@ describe("Issues", () => {
 
   it("says when no issue has been reported", async () => {
     show(mira, "Issues", { "GET /api/issues": { body: { issues: [] } } });
-    expect(await screen.findByText("No issues reported")).toBeInTheDocument();
+    expect(await screen.findByText("No issues reported.")).toBeInTheDocument();
     expect(screen.queryByRole("radio", { name: "Open" })).toBeNull();
   });
 

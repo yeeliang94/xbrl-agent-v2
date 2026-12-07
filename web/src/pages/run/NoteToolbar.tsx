@@ -28,15 +28,25 @@ export interface NoteToolbarProps {
  * Chrome and Edge). Groups are named and divided, and only the buttons that stay on or off say "pressed". */
 export function NoteToolbar({ now, tools, scope, canUndo, disabled, onScope, onLook, onUndo }: NoteToolbarProps) {
   const off = (allowed: boolean) => disabled || !allowed;
+  // Why a tool cannot act now, said in its hint (docs/design.md, "Unavailable").
+  const waiting = "Wait until the agents finish.";
+  const why = (action: LookAction) => {
+    if (disabled) return waiting;
+    // Bold is off only on a heading, which is bold already.
+    if (action.k === "bold" && tools.text) return "A heading is bold already.";
+    if (action.k !== "border") return "Click a line or a cell in the note first.";
+    if (!tools.borders) return "Click a table cell first.";
+    return "The table's first row has no line above it.";
+  };
   const b = (label: string, action: LookAction, pressed: boolean | undefined, allowed: boolean, icon: ReactNode, keys?: string) => (
-    <IconButton label={label} pressed={pressed} disabled={off(allowed)} aria-keyshortcuts={keys} onClick={() => onLook(action)}>
+    <IconButton label={label} pressed={pressed} disabled={off(allowed)} why={why(action)} aria-keyshortcuts={keys} onClick={() => onLook(action)}>
       {icon}
     </IconButton>
   );
   const divider = <span className="tb-div" role="separator" aria-orientation="vertical" />;
   return (
     <div className="tb" role="toolbar" aria-label="Format" {...{ focusgroup: "toolbar wrap" }}>
-      <IconButton label="Undo" disabled={disabled || !canUndo} aria-keyshortcuts="Control+Z Meta+Z" onClick={onUndo}>
+      <IconButton label="Undo" disabled={disabled || !canUndo} why={disabled ? waiting : "Nothing to undo yet."} aria-keyshortcuts="Control+Z Meta+Z" onClick={onUndo}>
         <Icon name="undo" />
       </IconButton>
       {divider}

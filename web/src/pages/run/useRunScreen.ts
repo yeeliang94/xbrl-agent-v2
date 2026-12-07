@@ -10,6 +10,7 @@ import { isReport } from "./reportModel";
 import type { Section } from "./RunNav";
 import { findCell, isBusy, selectionFor, type Selection } from "./runModel";
 import { readView, viewOf } from "./runView";
+import { hasSheets, sheetOf, sheetRows } from "./sheets";
 import type { Tab } from "./SidePanel";
 import type { Filter, Order } from "./StatementGrid";
 
@@ -38,6 +39,10 @@ export function useRunScreen() {
   const arrivals = useRef(0);
   const [section, setSection] = useState<Section | null>(null);
   const [order, setOrder] = useState<Order>("report");
+  // The statement's sheet on screen, counted from the face sheet (0). A sub-sheet is shown in template
+  // order; the person's order on the main sheet is kept for when they come back to it.
+  const [sheet, setSheet] = useState(0);
+  const shownOrder: Order = sheet > 0 ? "template" : order;
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab | null>(null);
@@ -53,8 +58,9 @@ export function useRunScreen() {
   // The item last opened from a list, so the review queue knows which of two items on one note is meant.
   const [opened, setOpened] = useState<FigurePlace | null>(null);
 
-  function openSection(next: Section) {
+  function openSection(next: Section, nextSheet = 0) {
     setSection(next);
+    setSheet(nextSheet);
     setSelection(null);
     setWhy(null);
     setArrival(null);
@@ -62,6 +68,30 @@ export function useRunScreen() {
     setReportText(false);
     setCompareNote(null);
     if (!loaded.current.busy && next !== "guidance" && next !== "compare") setTab(next === "checks" ? "needs" : "source");
+  }
+
+  /** Another sheet of the open statement. `keep` carries the selected figure over (the same field shows on
+   * both sheets) and brings it into view. */
+  function openSheet(next: number, keep = false) {
+    setSheet(next);
+    setWhy(null);
+    if (!keep) {
+      setSelection(null);
+      setArrival(null);
+      return;
+    }
+    arrivals.current += 1;
+    setArrival({ id: arrivals.current, focus: false });
+    setTab("source");
+  }
+
+  /** The sheet a figure opened from a list is on, when the open sheet does not show it. The opening keeps
+   * its own way of taking the keyboard, and the side panel stays where the opening put it (For review, while
+   * the person steps through it). */
+  function placeOnSheet(next: number, focus: boolean) {
+    setSheet(next);
+    arrivals.current += 1;
+    setArrival({ id: arrivals.current, focus });
   }
 
   function showNote(view: NoteView) {
@@ -145,9 +175,12 @@ export function useRunScreen() {
     const into = statements.includes(where) ? where : fallback;
     // Moving through Needs you keeps the order on screen while the line is in it, so the grid does not
     // flip between orders and reload at every step.
-    const shown = stay && statement?.statement === into && statement.rows.some((r) => r.concept_uuid === place.concept_uuid);
+    const shown = stay && statement?.statement === into && sheetRows(statement, sheet).some((r) => r.concept_uuid === place.concept_uuid);
     setSection(into);
-    if (!shown) setOrder(failure !== undefined ? "template" : "report");
+    if (!shown) {
+      setOrder(failure !== undefined ? "template" : "report");
+      setSheet(0);
+    }
     setFilter("all");
     setSelection(target);
     arrivals.current += 1;
@@ -163,9 +196,9 @@ export function useRunScreen() {
   return {
     loaded,
     opened,
-    why, arrival, section, setSection, order, setOrder, filter, setFilter, selection, tab, setTab, firstComment,
+    why, arrival, section, setSection, order, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, firstComment,
     noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote,
-    openSection, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck, openTemplate,
+    openSection, placeOnSheet, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck, openTemplate,
   };
 }
 
@@ -173,19 +206,30 @@ export type RunScreen = ReturnType<typeof useRunScreen>;
 
 /** What follows the loaded run on its own: the first statement, the order a line opened from a list needs,
  * the side panel tab when a stage starts or ends, and the address and tab name, both ways. */
-export function useRunScreenSync(screen: RunScreen, { runId, run, statements, statement, view, title }: { runId: number; run: RunDetail | null; statements: StatementCode[]; statement: Statement | null; view: string | null; title: string }) {
-  const { arrival, selection, order, section, noteView, setOrder, setSection, setTab, showNote, openSection } = screen;
+export function useRunScreenSync(screen: RunScreen, { runId, run, statements, statement, view }: { runId: number; run: RunDetail | null; statements: StatementCode[]; statement: Statement | null; view: string | null }) {
+  const { arrival, selection, shownOrder: order, sheet, section, noteView, setOrder, setSection, setTab, showNote, openSection, placeOnSheet } = screen;
 
   // A line opened from a list that the report does not print (a template total, a split line) is not among
-  // the As printed rows: the template order shows it, so the person lands on it either way. A person's own
-  // switch back afterwards is left alone.
+  // the As printed rows: the template order shows it, so the person lands on it either way. A field kept on
+  // the sub-sheet only opens there. A person's own switch back afterwards is left alone.
   const placed = useRef(0);
   useEffect(() => {
     if (!arrival || placed.current === arrival.id || selection?.kind !== "cell") return;
     if (!statement || statement.statement !== selection.statement || statement.order !== order) return;
+    if (order === "report") {
+      // Not printed: the template order shows it, and this runs again once it loads to find its sheet.
+      if (findCell(statement, selection)) placed.current = arrival.id;
+      else setOrder("template");
+      return;
+    }
+    if (!hasSheets(statement) || findCell({ ...statement, rows: sheetRows(statement, sheet) }, selection)) {
+      placed.current = arrival.id;
+      return;
+    }
+    const where = sheetOf(statement, selection.concept_uuid);
     placed.current = arrival.id;
-    if (order === "report" && !findCell(statement, selection)) setOrder("template");
-  }, [arrival, selection, statement, order]);
+    if (where >= 0 && where !== sheet) placeOnSheet(where, arrival.focus);
+  }, [arrival, selection, statement, order, sheet]);
 
   // Open the first statement, unless the address names what to open.
   useEffect(() => {
@@ -195,16 +239,16 @@ export function useRunScreenSync(screen: RunScreen, { runId, run, statements, st
   // The address names what is on screen, so Back, Forward and a reload come back to it. An address the run
   // cannot show opens the first statement.
   useEffect(() => {
-    if (!view || !statements.length || view === viewOf(section, noteView)) return;
+    if (!view || !statements.length || view === viewOf(section, noteView, sheet)) return;
     const wanted = readView(view);
     if (wanted && "note" in wanted) return showNote(wanted.note);
     const known = wanted && (statements.includes(wanted.section as StatementCode) || OTHER_SECTIONS.has(wanted.section as Section) || isReport(wanted.section as Section));
-    if (known) openSection(wanted.section as Section);
+    if (known) openSection(wanted.section as Section, "sheet" in wanted ? wanted.sheet : 0);
     else if (section === null) setSection(statements[0]);
     // Only a new address is followed; the screen's own changes write the address below.
   }, [view, statements.length]);
   useEffect(() => {
-    const now = viewOf(section, noteView);
+    const now = viewOf(section, noteView, sheet);
     if (!now || now === view) return;
     const href = hrefFor({ name: "run", runId, view: now });
     // The first view of a run replaces the plain run address; every later one is a step Back returns to.
@@ -212,13 +256,8 @@ export function useRunScreenSync(screen: RunScreen, { runId, run, statements, st
     else window.history.replaceState(null, "", href);
     // pushState does not say the address changed: the router is told, so it keeps step.
     window.dispatchEvent(new HashChangeEvent("hashchange"));
-  }, [section, noteView, runId]);
+  }, [section, noteView, sheet, runId]);
 
-  // The browser tab names the screen and the run.
-  useEffect(() => {
-    document.title = title;
-  }, [title]);
-  useEffect(() => () => void (document.title = "XBRL Agent"), []);
 
   // A stage or round that starts shows Activity; one that ends shows what it left.
   const before = useRef<RunStatus | null>(null);

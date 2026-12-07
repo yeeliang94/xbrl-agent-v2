@@ -228,7 +228,7 @@ export function CommentsTab({ runId, comments, rounds, report, working, onOpen, 
         <ProposalCard key={`proposal-${c.id}`} runId={runId} comment={c} kept={kept[c.id]} onChanged={onChanged} />
       ))}
       <AgentComments runId={runId} comments={fromAgents} onChanged={onChanged} label="The notes" />
-      {list.length === 0 && fromAgents.length === 0 && !ended && <div className="empty">No comments</div>}
+      {list.length === 0 && fromAgents.length === 0 && !ended && <div className="empty">No comments.</div>}
       {list.map((c) => (
         <CommentCard key={c.id} comment={c} report={report} working={working} onKept={onKept} runId={runId} onOpen={onOpen} onChanged={onChanged} layouts={layouts} />
       ))}

@@ -25,6 +25,11 @@ WORKBENCH_ON = (
     "save_figures and nowhere else.")
 WORKBENCH_OFF = "The code workbench is off for this run ({why}) Use add_up for every sum."
 
+# What a reason or a comment says, in one sentence: every agent that writes them is given it (AGENTS.md: a lesson
+# is kept once). A person reviews hundreds of figures, so a paragraph per figure is skimmed past.
+BRIEF = ("what you found and what the person should look at; the page and the figure hold the detail, and a "
+         "paragraph is skimmed past on a screen of hundreds of figures.")
+
 INSTRUCTIONS = """\
 You are the figures agent. You fill the statements named in the first message, from a company's audited \
 financial statements into their SSM templates, field by field, so the filing says exactly what the audited \
@@ -43,7 +48,7 @@ leave_comment asks a person to look at something you did not change. ask_scope a
 run's scope. add_up adds numbers exactly. {workbench} Work in whatever order suits the document. The page \
 tools, save_figures and clear_figures take a note: describe each step there in one plain sentence, what you \
 are doing and why, because the person follows the run by it. Write it as a status line, without I or we: \
-"Reading note 8 to split other payables and accruals." Every word you write is read by a person: notes, reasons, comments, questions and your summary. Field ids belong only in tool \
+"Reading note 8 to split other payables and accruals." Every word you write is read by a person: notes, reasons, comments, questions and your summary. Keep each reason and comment to one plain sentence: {brief} Field ids belong only in tool \
 arguments; name a field so a person can find it, by its label, with its heading or column when the label \
 repeats.
 
@@ -189,7 +194,7 @@ to check and report.
 def instructions(workbench_on: bool, why: str = "", guidance: str = "") -> str:
     """The fixed instructions, then the firm's and the company's guidance (`app/guidance/framing.py`)."""
     workbench = WORKBENCH_ON if workbench_on else WORKBENCH_OFF.format(why=why.rstrip(".") + ".")
-    return INSTRUCTIONS.format(workbench=workbench) + (f"\n{guidance}\n" if guidance else "")
+    return INSTRUCTIONS.format(workbench=workbench, brief=BRIEF) + (f"\n{guidance}\n" if guidance else "")
 
 
 def _quote(text: str) -> str:

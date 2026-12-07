@@ -104,7 +104,7 @@ function NoteFiguresTable({ figures, sel, comments, onSelect }: { figures: NoteF
   );
 }
 
-function CopyButton({ runId, note, shown, onStale, disabled }: { runId: number; note: Note; shown: string | null; onStale: () => Promise<void>; disabled: boolean }) {
+function CopyButton({ runId, note, shown, onStale, disabled, why }: { runId: number; note: Note; shown: string | null; onStale: () => Promise<void>; disabled: boolean; why: string }) {
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState("");
   const timer = useRef<ReturnType<typeof setTimeout>>();
@@ -129,7 +129,7 @@ function CopyButton({ runId, note, shown, onStale, disabled }: { runId: number; 
           {error}
         </span>
       )}
-      <Button icon={<Icon name={copied ? "done" : "copy"} />} disabled={disabled} onClick={copy}>
+      <Button icon={<Icon name={copied ? "done" : "copy"} />} disabled={disabled} why={why} onClick={copy}>
         {copied ? "Copied" : "Copy for mTool"}
       </Button>
     </>
@@ -188,9 +188,18 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
           <h2>{report?.field_label ?? "Missing field"}</h2>
           {!working && report && (report.status === "settled" ? <Status kind="neutral">Left empty</Status> : <Status kind="neutral">Missing</Status>)}
         </div>
-        <div className="stage">
-          <div className="a4 short">{working ? <NoteSkeleton lines={[60]} /> : <div className="empty">No note in the report fills this field</div>}</div>
-        </div>
+        {/* Nothing to draw: one sentence in the panel, not an empty page. */}
+        {working ? (
+          <div className="stage">
+            <div className="a4 short">
+              <NoteSkeleton lines={[60]} />
+            </div>
+          </div>
+        ) : (
+          <div className="wb">
+            <div className="empty">No note in the report fills this field.</div>
+          </div>
+        )}
       </>
     );
   }
@@ -202,9 +211,15 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
         <div className="wh">
           <h2>{title}</h2>
         </div>
-        <div className="stage">
-          <div className="a4">{working ? <NoteSkeleton /> : view.kind === "note" ? <NoteSkeleton label="Loading the note" /> : <div className="empty">No notes in this template</div>}</div>
-        </div>
+        {working || view.kind === "note" ? (
+          <div className="stage">
+            <div className="a4">{working ? <NoteSkeleton /> : <NoteSkeleton label="Loading the note" />}</div>
+          </div>
+        ) : (
+          <div className="wb">
+            <div className="empty">The agents found no notes for this sheet.</div>
+          </div>
+        )}
       </>
     );
   }
@@ -258,7 +273,7 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
           )}
           <Select className="field-select" aria-label="Field" disabled={busy || working} options={fieldOptions(data.fields, shown.field)} value={shown.field?.node_uuid ?? NOT_PLACED} onChange={choose} />
           {(flags.check || flags.placement || flags.gaps.length > 0) && !busy && !working && <Button onClick={() => void data.confirm()}>Confirm</Button>}
-          <CopyButton runId={runId} note={shown} shown={data.review?.note_id === shown.id ? data.review.revision : null} onStale={data.refreshReview} disabled={working || flags.tooLong || flags.notPlaced} />
+          <CopyButton runId={runId} note={shown} shown={data.review?.note_id === shown.id ? data.review.revision : null} onStale={data.refreshReview} disabled={working || flags.tooLong || flags.notPlaced} why={working ? "Wait until the agents finish." : flags.notPlaced ? "Place the note in a field first." : "This note is too long for one mTool field."} />
         </div>
       </div>
       <NoteToolbar

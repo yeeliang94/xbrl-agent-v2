@@ -45,7 +45,7 @@ def test_a_fill_is_refused_while_the_run_is_busy(client, run_id):
     _status(run_id, "extracting")
     response = _upload(client, run_id, TEMPLATE.read_bytes())
     assert response.status_code == 409
-    assert response.json()["detail"] == "The run is still working, so prepare the mTool file when it finishes."
+    assert response.json()["detail"] == "The run is still working, so fill the mTool workbook when it finishes."
     assert client.get(f"/api/runs/{run_id}/fills").json() == {"fills": []}
 
 

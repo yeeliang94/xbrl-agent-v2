@@ -81,6 +81,7 @@ export function RedoDialog({ runId, statement, name, open, onClose, onStarted }:
         </>
       }
     >
+      <p>{keeping ? "The agent fills this statement again and replaces every other figure on it. The other statements stay as they are." : "The agent fills this statement again and replaces every figure on it. The other statements stay as they are."}</p>
       {kept.length > 0 && (
         <div className="line">
           <span>{label}</span>

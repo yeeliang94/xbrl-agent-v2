@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Comment, Statement, StatementColumn, StatementRow } from "../../api";
+import { focusQuietly } from "../../components/Hint";
 import { Icon, IconButton } from "../../components/IconButton";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
@@ -22,6 +23,7 @@ import {
 import { statementName } from "../setup/setupModel";
 import { FigureTable } from "./FigureTable";
 import { editableInPlace } from "./figureEdit";
+import { sheetRows } from "./sheets";
 
 export type Order = "report" | "template";
 export type Filter = "all" | "attention";
@@ -70,11 +72,15 @@ export interface StatementGridProps {
   kept?: Set<number>;
   /** Saves a figure typed over in the grid; resolves to the server's sentence when refused. */
   onEdit?: (row: StatementRow, column: StatementColumn, value: number | null) => Promise<string | null>;
+  /** The statement's sheet on screen, from the face sheet (0). A sub-sheet shows its own rows in template
+   * order, under its own title, with no As printed. */
+  sheet?: number;
 }
 
 /** The statement as a grid. Template order hides the empty fields unless asked. */
-export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, working = false, onRedo, redoing = false, kept, onEdit }: StatementGridProps) {
-  const name = statement ? statementName(statement.statement, statement.variant) : "";
+export function StatementGrid({ statement, order, filter, onOrder, onFilter, comments, changed, selection, arrival = null, onSelect, onClear, busy, working = false, onRedo, redoing = false, kept, onEdit, sheet = 0 }: StatementGridProps) {
+  const sub = sheet > 0;
+  const name = !statement ? "" : sub ? statement.sheets?.[sheet]?.title ?? statementName(statement.statement, statement.variant) : statementName(statement.statement, statement.variant);
   const body = useRef<HTMLDivElement>(null);
   const [empties, setEmpties] = useState(false);
   const show: Show = filter === "attention" ? "attention" : order === "template" && !empties ? "filled" : "all";
@@ -92,7 +98,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
     const button = target?.querySelector<HTMLButtonElement>("button");
     if (arrival?.focus && button && statement?.order === order && focused.current !== arrival.id) {
       focused.current = arrival.id;
-      button.focus({ preventScroll: true });
+      focusQuietly(button, { preventScroll: true });
     }
   }, [selection, statement, order, arrival]);
   const head = (
@@ -105,7 +111,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
           <Icon name="redo" />
         </IconButton>
       )}
-      <Segmented label="Order" options={ORDERS} value={order} onChange={onOrder} />
+      {!sub && <Segmented label="Order" options={ORDERS} value={order} onChange={onOrder} />}
       <Select aria-label="Show" options={order === "template" ? SHOW_TEMPLATE : SHOW_REPORT} value={show} onChange={(v) => pick(v as Show)} />
     </div>
   );
@@ -115,7 +121,8 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
       <span>The figures agent is working on this statement</span>
     </div>
   );
-  if (!statement) return head;
+  // A sub-sheet waits for the template order: the As printed rows still on screen are not its rows.
+  if (!statement || (sub && statement.order !== "template")) return head;
 
   const marks = commentMarks(comments, statement.statement);
   const attention = (row: StatementRow) =>
@@ -127,12 +134,15 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
   const selected = (row: StatementRow) =>
     (selection?.kind === "line" && selection.concept_uuid === row.concept_uuid) ||
     statement.columns.some((c) => sameCell(selection, cellPlace(statement, row, c)));
-  const drawn = gridRows(statement.rows, order, empties, (row) => attention(row) || selected(row));
+  const drawn = gridRows(sheetRows(statement, sheet), order, empties, (row) => attention(row) || selected(row));
+  // The statement's final total is its last ruled total among all its lines, whatever the filter hides. Only As
+  // printed draws it: Template view runs on into sub-sheets, so it keeps just the single rules (owner, 7 Dec 2026).
+  const last = order !== "report" ? null : gridRows(sheetRows(statement, sheet), order, true).reduce<StatementRow | null>((at, row) => (row.kind === "total" && ruled(row, order) ? row : at), null);
   const rows = filter === "all" ? drawn : drawn.filter((r) => r.kind !== "heading" && attention(r));
   // The one cell drawn as selected: the clicked printed line's, else the figure's first. Found among the rows
   // drawn, which can be copies (a template total printed as a plain line), so the highlight finds its row.
   const picked = findCell({ ...statement, rows }, selection);
-  const empty = filter === "attention" ? "Nothing to review" : working ? "Figures appear here as the agent saves them" : busy ? "Not started yet" : "No figures";
+  const empty = filter === "attention" ? "Nothing to review." : working ? "Figures appear here as the agent saves them." : busy ? "Not started yet." : "No figures.";
 
   return (
     <>
@@ -151,6 +161,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
+            final={(row) => last !== null && row.kind === "total" && row.concept_uuid === last.concept_uuid}
             isOn={(row, column) => picked?.row === row && picked.column.key === column.key}
             cellMarked={(row, column) => cellPlaces(statement, row, column).some(marks.cell)}
             cellUnsure={(row, column) => isUnsure(row, column.key)}

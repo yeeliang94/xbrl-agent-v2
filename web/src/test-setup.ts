@@ -46,3 +46,12 @@ if (typeof HTMLDialogElement !== "undefined" && !HTMLDialogElement.prototype.sho
     if (!cancel.defaultPrevented) top.close();
   });
 }
+
+// jsdom draws nothing, so nothing is ever resized: a watcher that never fires is what the browser would do.
+if (typeof globalThis.ResizeObserver === "undefined") {
+  globalThis.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as unknown as typeof ResizeObserver;
+}

@@ -1,10 +1,15 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, render as rtl, screen, waitFor, within } from "@testing-library/react";
+import type { ReactElement } from "react";
+import { ToastProvider } from "../components/Toast";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Run } from "../api";
 import { admin, member, mockFetch, run, pickOption, valueOf } from "../test-utils";
 import { REFRESH_MS, RunsPage, updatedSince } from "./RunsPage";
 import { formatUpdated } from "./runStatus";
 import type { RunStatus } from "../api/types";
+
+// The page shows its confirmations through the app's one toast.
+const render = (ui: ReactElement) => rtl(<ToastProvider>{ui}</ToastProvider>);
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -41,7 +46,7 @@ describe("Runs page", () => {
   it("says so when there are no runs", async () => {
     mockFetch({ "GET /api/runs": listOf([]) });
     render(<RunsPage user={admin} />);
-    expect(await screen.findByText("No runs yet")).toBeInTheDocument();
+    expect(await screen.findByText("No runs yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });
 
@@ -59,7 +64,7 @@ describe("Runs page", () => {
     render(<RunsPage user={admin} />);
     const row = (await screen.findByText("Doc 3.pdf")).closest("tr")!;
     const cells = within(row).getAllByRole("cell").map((cell) => cell.textContent);
-    expect(cells.slice(0, 5)).toEqual(["", "Doc 3.pdf", "", "", "Reading"]);
+    expect(cells.slice(0, 5)).toEqual(["-", "Doc 3.pdf", "-", "-", "Reading"]);
     expect(row.textContent).not.toContain("null");
     expect(within(row).getByText("Reading").closest("[data-kind]")).toHaveAttribute("data-kind", "working");
     fireEvent.click(row);
@@ -117,11 +122,11 @@ describe("Runs page", () => {
     expect(screen.getAllByRole("columnheader").map((th) => th.textContent)).toEqual(["Company", "File", "Year", "Filing", "Status", "Updated", "Owner", ""]);
   });
 
-  it("leaves the year cell empty when the year is not known", async () => {
+  it("shows a dash in the year cell when the year is not known", async () => {
     mockFetch({ "GET /api/runs": listOf([run({ year: null })]) });
     render(<RunsPage user={admin} />);
     const row = (await screen.findByText("Seri Maju Trading Sdn. Bhd.")).closest("tr")!;
-    expect(within(row).getAllByRole("cell")[2].textContent).toBe("");
+    expect(within(row).getAllByRole("cell")[2].textContent).toBe("-");
   });
 
   it("maps each status to the right look", async () => {
@@ -205,23 +210,23 @@ describe("Run list search, filters and paging", () => {
   it("clears the In review view with the other filters, so the whole list shows again", async () => {
     const spy = mockFetch({ "GET /api/runs": listOf([]), "GET /api/runs?status=in_review": listOf([]) });
     render(<RunsPage user={admin} />);
-    await screen.findByText("No runs yet");
+    await screen.findByText("No runs yet.");
     fireEvent.click(screen.getByRole("radio", { name: "In review" }));
-    expect(await screen.findByText("No runs match")).toBeInTheDocument();
+    expect(await screen.findByText("No runs match.")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Clear filters" }));
     await waitFor(() => expect(latest(spy)).toBe("/api/runs"));
     expect(screen.getByRole("radio", { name: "All" })).toBeChecked();
-    expect(await screen.findByText("No runs yet")).toBeInTheDocument();
+    expect(await screen.findByText("No runs yet.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Clear filters" })).toBeNull();
   });
 
   it("says no runs match when the filters leave nothing", async () => {
     mockFetch({ "GET /api/runs": listOf([]) });
     render(<RunsPage user={admin} />);
-    await screen.findByText("No runs yet");
+    await screen.findByText("No runs yet.");
     pickOption(screen.getByLabelText("Status"), "failed");
-    expect(await screen.findByText("No runs match")).toBeInTheDocument();
+    expect(await screen.findByText("No runs match.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull();
   });
 
@@ -290,7 +295,7 @@ describe("Deleting a run", () => {
     expect(dialog.getByText("This removes its 412 figures and 18 notes, the uploaded PDF and filled workbook, and the run log. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Delete run" }));
 
-    expect(await screen.findByText("Run deleted")).toBeInTheDocument();
+    expect(await screen.findByText("Run deleted.")).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText("Contoh Logistik Sdn. Bhd.")).toBeNull());
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(asked(spy, "DELETE")).toEqual(["/api/runs/7"]);
@@ -396,7 +401,7 @@ describe("Clearing abandoned drafts", () => {
     expect(await dialog.findByText("1 run is still at setup and has not been touched for 90 days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Clear 1 draft" }));
 
-    expect(await screen.findByText("1 draft cleared")).toBeInTheDocument();
+    expect(await screen.findByText("1 draft cleared.")).toBeInTheDocument();
     expect(screen.queryByRole("dialog")).toBeNull();
     const post = spy.mock.calls.find(([, init]) => init?.method === "POST")!;
     expect(JSON.parse(String(post[1]?.body))).toEqual({ older_than_days: 90 });

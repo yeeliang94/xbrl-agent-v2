@@ -6,6 +6,8 @@ export interface TabOption<T extends string> {
   label: string;
   /** A small number after the label. Nothing is shown for zero. */
   count?: number;
+  /** The count is of things the person must act on, so it shows in orange. */
+  attention?: boolean;
 }
 
 export interface TabsProps<T extends string> {
@@ -42,7 +44,7 @@ export function Tabs<T extends string>({ label, options, value, onChange, panelI
             onFocus={() => !on && onChange(option.value)}
           >
             {option.label}
-            {option.count !== undefined && <Count value={option.count} />}
+            {option.count !== undefined && <Count value={option.count} attention={option.attention} />}
           </button>
         );
       })}

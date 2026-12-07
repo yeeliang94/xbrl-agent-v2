@@ -29,7 +29,7 @@ ACTIVE = ("sent", "working")
 FINAL = ("done", "failed", "stopped")
 ALREADY_RUNNING = "A correction round is already running."
 # The fill reads the figures as they stand when it starts, so a round now would make its file out of date.
-FILLING = "The mTool file is being prepared, so send the comments when it is ready."
+FILLING = "The mTool workbook is being filled, so send the comments when it is ready."
 RESTARTED = "The server stopped while this round was working; the answers and changes so far are kept."
 
 

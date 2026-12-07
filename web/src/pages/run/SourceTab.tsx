@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { api, type Comment, type CommentScope, type Statement, type StatementCode } from "../../api";
 import { Status } from "../../components/Status";
-import { statementName } from "../setup/setupModel";
 import { CommentBox } from "./CommentBox";
 import { AgentComments, AlsoFills, FieldSelect, FigureDetail, type DetailProps } from "./FigureDetail";
 import { shownAmount } from "./FigureTable";
 import { SourceLine, SourceView, sourcePlace } from "./SourceView";
+import { otherSheet, sheetLabel, sheetRows } from "./sheets";
 import { cellPlace, commentIsOn, findCell, findLine, formatAmount, rowLabels, rowStatus, targetFor, type Selection } from "./runModel";
 
 /** Template lines a figure may move to: loaded once per statement. */
@@ -38,12 +38,33 @@ export interface SourceTabProps {
   onChanged: () => Promise<void>;
   /** Right was saved on the figure: move on to the next item for review. */
   onConfirmed?: () => void;
+  /** The statement's sheet on screen, and a way to the other sheet a field shows on. */
+  sheet?: number;
+  onSheet?: (sheet: number) => void;
+}
+
+/** The other sheet a field shows on (a face line and the sub-sheet total it shows), as a link there. */
+function SheetLink({ statement, concept, sheet, onSheet }: { statement: Statement; concept: string; sheet: number; onSheet?: (sheet: number) => void }) {
+  const other = otherSheet(statement, concept, sheet);
+  if (other === null || !onSheet) return null;
+  return (
+    <div className="frow">
+      <span>Also on</span>
+      <span>
+        <button type="button" className="lk" onClick={() => onSheet(other)}>
+          {sheetLabel(other)}
+        </button>
+      </span>
+    </div>
+  );
 }
 
 /** The Source tab: the selected figure, line or statement, then its page. */
-export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged, onConfirmed }: SourceTabProps) {
-  const found = findCell(statement, selection);
-  const line = findLine(statement, selection);
+export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged, onConfirmed, sheet = 0, onSheet }: SourceTabProps) {
+  // The field as the sheet on screen shows it: a sub-sheet total, not the face line that repeats it.
+  const here = { ...statement, rows: sheetRows(statement, sheet) };
+  const found = findCell(here, selection) ?? findCell(statement, selection);
+  const line = findLine(here, selection) ?? findLine(statement, selection);
   const fields = useFields(runId, statement.statement, !busy && (found !== null || line !== null));
   const agentComments = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOn(c, selection));
   const kind = statement.source_kind;
@@ -65,7 +86,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
     return (
       <>
         {why && <p className="why">{why}</p>}
-        <FigureDetail key={`${found.row.concept_uuid}|${found.column.key}`} row={found.row} column={found.column} {...props} />
+        <FigureDetail key={`${found.row.concept_uuid}|${found.column.key}`} row={found.row} column={found.column} sheetLink={<SheetLink statement={statement} concept={found.row.concept_uuid} sheet={sheet} onSheet={onSheet} />} {...props} />
         <SourceView runId={runId} kind={kind} row={found.row.page !== null ? found.row : fallback} page={found.row.page ?? firstPage} cell={found.row.cells[found.column.key]?.source_cell ?? null} opened={`${found.row.concept_uuid}|${found.column.key}`} />
       </>
     );
@@ -96,6 +117,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
             </div>
           ))}
           <AlsoFills row={line} />
+          <SheetLink statement={statement} concept={line.concept_uuid} sheet={sheet} onSheet={onSheet} />
           {!busy && line.kind === "line" && withFigure && (
             <FieldSelect
               runId={runId}
@@ -123,9 +145,6 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
       {why && <p className="why">{why}</p>}
       {!busy && (
         <div className="det">
-          <div className="dh">
-            <h3>{statementName(statement.statement, statement.variant)}</h3>
-          </div>
           <SourceLine kind={kind} place={firstRow?.source ? firstRow.source.sheet : sourcePlace(kind, null, firstPage)} />
           <CommentBox onAdd={comment} />
         </div>

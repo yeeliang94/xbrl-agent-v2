@@ -1,5 +1,6 @@
 /* The Settings page's sections (prototypes/admin-prototype.html). */
-.settings-tabs { flex: none; margin-bottom: var(--space-5); }
+/* Inset like the page header, so the tab words start on the panels' content edge. */
+.settings-tabs { flex: none; margin-bottom: var(--space-5); padding: 0 var(--space-5); }
 
 /* The full-width column for the sections that hold a table. */
 .settings-col {
@@ -15,38 +16,37 @@
 
 /* A short form, as on the Account section: label left, control right, the button at the bottom right. */
 .form { display: flex; flex-direction: column; gap: var(--space-4); }
-.form .btn { align-self: flex-end; }
+.form .btn { align-self: flex-start; }
+/* In a Settings form the button, a refusal and a done status start on the control column. */
+#settings-body .form > :not(.line) { margin-left: calc(var(--form-label-w) + var(--space-4)); align-self: flex-start; }
 
 .pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); color: var(--muted); }
-
-/* A short list where exactly one choice is on, each with what it means: bordered rows, as a question's answers. */
-.role-opts { display: flex; flex-direction: column; gap: var(--space-2); }
-.role-opt {
-  display: flex;
-  align-items: center;
-  gap: var(--space-3);
-  min-height: var(--row-h);
-  padding: var(--space-2) var(--space-4);
-  border: var(--hairline) solid var(--edge);
-  border-radius: var(--radius-sm);
-  background: var(--panel);
-  cursor: pointer;
-  text-align: left;
-  transition: background var(--fast), border-color var(--fast);
-}
-.role-opt:hover { background: var(--tint); }
-.role-opt.on { border-color: var(--ink); box-shadow: 0 0 0 var(--hairline) var(--ink); }
-.role-opt span:nth-of-type(1) { width: var(--opt-name-w); flex: none; }
-.role-opt span:nth-of-type(2) { color: var(--muted); }
-.role-opt:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 
 /* A temporary password, shown once */
 .secret {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   background: var(--bg);
   border-radius: var(--radius);
   padding: var(--space-2) var(--space-2) var(--space-2) var(--space-4);
 }
 .secret span { flex: 1; font-variant-numeric: tabular-nums; }
+
+/* A Settings form: muted labels in one left column, every control starting on one line beside it, and a
+   refusal after the control (docs/design.md, Panels and forms). */
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) {
+  display: grid;
+  grid-template-columns: var(--form-label-w) auto minmax(0, 1fr);
+  justify-content: start;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > :first-child { grid-column: 1; color: var(--muted); }
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > :not(:first-child):not(.error) { grid-column: 2; grid-row: 1; justify-self: start; }
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > .error { grid-column: 3; grid-row: 1; }
+
+/* A tab with one list says its name once, on the tab: the panel's title is kept for screen readers only,
+   and the list's own tools sit at the right. */
+#settings-body.settings-col > .sec > .line:has(> h2) { justify-content: flex-end; }
+#settings-body.settings-col > .sec > .line > h2 { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

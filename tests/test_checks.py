@@ -204,6 +204,31 @@ def test_a_total_with_no_breakdown_that_its_later_lines_disagree_with_is_flagged
     assert _ppe_status(run_id)["status"] == "differs_from_report"
 
 
+def test_a_total_with_no_breakdown_and_no_lines_filled_is_flagged_on_both_sheets():
+    """mTool works a sub-sheet total out from its lines, so a total saved with none of them filled would show 0
+    there and on the face line that repeats it."""
+    ppe_line, total = field(SOFP, "SOFP-Sub-CuNonCu", 38), field(SOFP, "SOFP-Sub-CuNonCu", 39)
+    run_id = make_run()
+    save(run_id, total, 150, total="no_breakdown")
+    row = _ppe_status(run_id)
+    assert row["status"] == "no_lines" and row["cells"]["Company:CY"]["no_lines"]
+    assert row["cells"]["Company:CY"]["value"] == 150  # the saved figure is still shown
+    from app.figures import views
+    with db.connect() as conn:
+        rows = views.statement_view(conn, run_id, "SOFP", "template")["rows"]
+    face = next(r for r in rows if r["sheet"] == "SOFP-CuNonCu" and r["concept_uuid"] == row["concept_uuid"])
+    assert face["status"] == "no_lines"
+    # Once a line under it is filled, the flag goes; a line that disagrees is a difference instead.
+    save(run_id, ppe_line, 150)
+    assert _ppe_status(run_id)["status"] != "no_lines" and not _ppe_status(run_id)["cells"]["Company:CY"]["no_lines"]
+    # A total a person typed over the formula in the starting workbook keeps that number in the filled file.
+    run_id = make_run()
+    with db.connect() as conn:
+        store.import_figure(conn, run_id, FigureWrite(total, "CY", "Company", 150, [], total="no_breakdown"),
+                            "start.xlsx!E60", origin="typed_in_workbook")
+    assert not _ppe_status(run_id)["cells"]["Company:CY"]["no_lines"] and _ppe_status(run_id)["status"] != "no_lines"
+
+
 def test_printed_totals_use_the_shared_tolerance():
     run_id = make_run()
     save(run_id, field(SOFP, "SOFP-CuNonCu", 11), 1000)

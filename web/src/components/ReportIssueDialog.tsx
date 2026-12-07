@@ -78,13 +78,13 @@ export function ReportIssueDialog({ runId, onClose }: { runId: number | null; on
         <TextArea value={text} onChange={(e) => setText(e.target.value)} />
       </label>
       {runId !== null && (
-        <div className="line">
-          <span className="meta">Run</span>
-          <span>{runName}</span>
+        <div className="field">
+          <span>Run</span>
+          <div>{runName}</div>
         </div>
       )}
-      <div className="line">
-        <span className="meta">Screenshot</span>
+      <div className="field">
+        <span>Screenshot</span>
         <input
           ref={picker}
           type="file"
@@ -96,18 +96,20 @@ export function ReportIssueDialog({ runId, onClose }: { runId: number | null; on
             e.target.value = "";
           }}
         />
-        {file ? (
-          <>
-            <span>{file.name}</span>
-            <Button variant="quiet" size="small" onClick={() => setFile(null)}>
-              Remove
+        <div className="bar">
+          {file ? (
+            <>
+              <span>{file.name}</span>
+              <Button variant="quiet" onClick={() => setFile(null)}>
+                Remove
+              </Button>
+            </>
+          ) : (
+            <Button onClick={() => picker.current?.click()}>
+              Attach a screenshot
             </Button>
-          </>
-        ) : (
-          <Button size="small" onClick={() => picker.current?.click()}>
-            Attach a screenshot
-          </Button>
-        )}
+          )}
+        </div>
       </div>
       {error && (
         <p className="error" role="alert">

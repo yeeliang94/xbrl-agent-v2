@@ -267,10 +267,10 @@ describe("Notes screen", () => {
     await openNote(nav, "List of notes", "Financial instruments");
     expect(await screen.findByText(instruments.blocks[0].kind === "heading" ? instruments.blocks[0].text : "")).toBeInTheDocument();
     expect(screen.getByText("Too long for mTool").closest("[data-kind]")).toHaveAttribute("data-kind", "failure");
-    expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy for mTool" })).toHaveAttribute("aria-disabled", "true");
     await openNote(nav, "Not placed");
     expect(await screen.findByText("24. Contingent liabilities")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy for mTool" })).toHaveAttribute("aria-disabled", "true");
     await openNote(nav, "List of notes", "Revenue");
     await screen.findByText("17. Revenue");
     document.execCommand = vi.fn(() => true);
@@ -283,14 +283,14 @@ describe("Notes screen", () => {
     const first = show({ detail: { status: "extracting", ...working } });
     await openNote(first.nav, "List of notes");
     await waitFor(() => expect(screen.getByRole("status", { name: "Notes are being placed" })).toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Copy for mTool" })).toHaveAttribute("aria-disabled", "true");
     expect(screen.getByRole("button", { name: "Bold" })).toHaveAttribute("aria-disabled", "true");
   });
 
   it("says when a template has no notes", async () => {
     const second = show({ notes: [contingent] });
     await openNote(second.nav, "Issued capital");
-    expect(await screen.findByText("No notes in this template")).toBeInTheDocument();
+    expect(await screen.findByText("The agents found no notes for this sheet.")).toBeInTheDocument();
   });
 
   it("switches between the parts of a split note, and shows its figures", async () => {
@@ -310,7 +310,7 @@ describe("Notes screen", () => {
     fireEvent.click(await screen.findByText("Page 24 ends here"));
     expect(screen.getByRole("heading", { name: "Gap in source" })).toBeInTheDocument();
     await openNote(nav, "Accounting policies");
-    expect(await screen.findByText("No note in the report fills this field")).toBeInTheDocument();
+    expect(await screen.findByText("No note in the report fills this field.")).toBeInTheDocument();
     expect(screen.getByText("Missing")).toBeInTheDocument();
     await openNote(nav, "List of notes", "Revenue");
     const row = (await screen.findByText("Paragraph, alignment")).closest(".gl") as HTMLElement;
@@ -343,8 +343,8 @@ describe("Notes screen", () => {
     expect(screen.getByRole("button", { name: "Copy for mTool" })).toBeInTheDocument();
     pickOption(pick, "44");
     expect(await screen.findByText("Part 5 of the note")).toBeInTheDocument();
-    // Each part's link names its part, and says so in full when it is cut short.
-    expect(nav.getByRole("button", { name: /^Related parties, part 5/ })).toHaveAttribute("title", "Related parties, part 5");
+    // Each part's link names its part in full to a screen reader; a cut-short name shows in a hint (browser only).
+    expect(nav.getByRole("button", { name: /^Related parties, part 5/ })).toBeInTheDocument();
   });
 
   it("asks a person to check a note placed with doubt, counts it, and Confirm settles it", async () => {
@@ -415,7 +415,7 @@ describe("Notes screen", () => {
   it("comments on a missing field from its panel", async () => {
     const { fetch, nav } = show({ extra: { "POST /api/runs/1/comments": { body: { comment: {} } } } });
     await openNote(nav, "Accounting policies");
-    expect(await screen.findByText("No note in the report fills this field")).toBeInTheDocument();
+    expect(await screen.findByText("No note in the report fills this field.")).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox"), { target: { value: "Note 2.4 covers the judgements." } });
     fireEvent.click(screen.getByRole("button", { name: "Add comment" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/comments")).toEqual([{ target: { kind: "statement", statement: "NOTES", report_id: 32 }, text: "Note 2.4 covers the judgements." }]));

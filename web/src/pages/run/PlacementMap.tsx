@@ -54,8 +54,8 @@ export function PlacementMap({
     working && !notes.length
       ? "Notes appear here as the agent places them"
       : !notes.length
-        ? "No notes in this run"
-        : "Nothing to review";
+        ? "No notes in this run."
+        : "Nothing to review.";
   const props: RowsProps = {
     notes,
     fields,
@@ -128,9 +128,7 @@ export function PlacementMap({
       <div className={`wb pmap ${order}`}>
         {order === "report" && notes.length > 0 && (
           <div className="prow pth">
-            <span />
-            <span />
-            <span>Note in the report</span>
+            <span className="pth-note">Note in the report</span>
             <span>mTool field</span>
             <span />
           </div>

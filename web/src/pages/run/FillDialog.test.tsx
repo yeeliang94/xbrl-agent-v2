@@ -28,14 +28,14 @@ async function choose() {
   fireEvent.change(await screen.findByLabelText("mTool template"), { target: { files: [new File(["x"], NAME)] } });
 }
 
-describe("Prepare mTool file", () => {
+describe("Fill mTool workbook", () => {
   it("waits for a template before it can fill", async () => {
     mockFetch({ ...NO_BOOK, "GET /api/runs/1/fills": { body: { fills: [] } } });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
-    const dialog = screen.getByRole("dialog", { name: "Prepare mTool file" });
-    expect(await within(dialog).findByText("No template chosen")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Choose template" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Fill template" })).toBeDisabled();
+    const dialog = screen.getByRole("dialog", { name: "Fill mTool workbook" });
+    expect(await within(dialog).findByText("No workbook chosen")).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Choose workbook" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Fill workbook" })).toBeDisabled();
   });
 
   it("shows the chosen template with Replace, then fills, waits and shows the receipt", async () => {
@@ -50,9 +50,9 @@ describe("Prepare mTool file", () => {
     await choose();
     expect(screen.getByText(NAME)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
     expect(await screen.findByText("Filling")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Fill template" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Fill workbook" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Replace" })).toBeNull();
 
     const ready = await screen.findByRole("dialog", { name: "mTool file ready" }, SLOW);
@@ -78,7 +78,7 @@ describe("Prepare mTool file", () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
     const ready = await screen.findByRole("dialog", { name: "mTool file ready" });
     expect(ready.querySelector(".stats")).not.toBeNull();
     expect(within(ready).queryByRole("table")).toBeNull();
@@ -97,11 +97,11 @@ describe("Prepare mTool file", () => {
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
     const alert = await screen.findByRole("alert", {}, SLOW);
     expect(within(alert).getByText("Fill failed")).toHaveAttribute("data-kind", "failure");
     expect(within(alert).getByText("This file could not be read as an Excel workbook.")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Fill template" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Fill workbook" })).toBeEnabled();
     expect(screen.getByRole("button", { name: "Replace" })).toBeInTheDocument();
   });
 
@@ -109,12 +109,12 @@ describe("Prepare mTool file", () => {
     mockFetch({
       ...NO_BOOK,
       "GET /api/runs/1/fills": { body: { fills: [] } },
-      "POST /api/runs/1/fills": { status: 409, body: { detail: "The run is still working, so prepare the mTool file when it finishes." } },
+      "POST /api/runs/1/fills": { status: 409, body: { detail: "The run is still working, so fill the mTool workbook when it finishes." } },
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("The run is still working, so prepare the mTool file when it finishes.");
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("The run is still working, so fill the mTool workbook when it finishes.");
   });
 
   it("picks up a fill still running when it opens", async () => {
@@ -169,7 +169,7 @@ describe("Prepare mTool file", () => {
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
     const check = await screen.findByRole("dialog", { name: "mTool file needs a check" });
     const rows = within(check).getAllByRole("row").map((row) => row.textContent);
     expect(rows[0]).toBe("SOFP-CuNonCu marks a label column but carries no SSM names.Template not recognised");
@@ -185,7 +185,7 @@ describe("Prepare mTool file", () => {
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
-    fireEvent.click(screen.getByRole("button", { name: "Fill template" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
     const check = await screen.findByRole("dialog", { name: "mTool file needs a check" });
     expect(within(check).getAllByRole("row")).toHaveLength(2);
     expect(within(check).getByRole("button", { name: "Download" })).toBeInTheDocument();
@@ -202,9 +202,9 @@ describe("Prepare mTool file", () => {
     expect(within(ready).getByRole("button", { name: "Download" })).toBeInTheDocument();
     expect(within(ready).getByText(NAME)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("mTool template"), { target: { files: [new File(["y"], "Another.xlsx")] } });
-    const prepare = screen.getByRole("dialog", { name: "Prepare mTool file" });
+    const prepare = screen.getByRole("dialog", { name: "Fill mTool workbook" });
     expect(within(prepare).getByText("Another.xlsx")).toBeInTheDocument();
-    expect(within(prepare).getByRole("button", { name: "Fill template" })).toBeEnabled();
+    expect(within(prepare).getByRole("button", { name: "Fill workbook" })).toBeEnabled();
   });
 
   it("fills the workbook attached at setup without asking for a template, and counts what it kept", async () => {

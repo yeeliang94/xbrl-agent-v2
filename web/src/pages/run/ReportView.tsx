@@ -16,20 +16,22 @@ function Row({ field, selected, onSelect }: { field: ReportField; selected: bool
         </button>
       </td>
       <td className="val">
-        {value}
+        {value || (!status && <span className="meta">-</span>)}
         {status && <Status kind={status.kind}>{status.word}</Status>}
       </td>
-      <td className="meta mono r nw">{pageRange(field.pages)}</td>
+      <td className="meta mono r nw">{pageRange(field.pages) || "-"}</td>
     </tr>
   );
 }
 
 /** One report's fields in template order: the label, the value or why it is empty, and the page. */
-export function ReportFields({ report, selected, onSelect, notice }: { report: Report; selected: string | null; onSelect: (fieldId: string) => void; notice?: ReactNode }) {
+export function ReportFields({ report, selected, onSelect, notice, status }: { report: Report; selected: string | null; onSelect: (fieldId: string) => void; notice?: ReactNode; status?: ReactNode }) {
   return (
     <>
       <div className="wh">
         <h2>{report.name}</h2>
+        {status && <span className="spacer" />}
+        {status}
       </div>
       <div className="wb">
         {notice}
@@ -87,11 +89,10 @@ export interface ReportWorkProps {
   onBack: () => void;
 }
 
-/** The work panel for a report: its fields, or its wording once opened. */
+/** A failed or stopped reports agent says why above the fields. (A report not found in the document says so
+ * by a label in the header.) */
 function StageLine({ stage }: { stage: Reports["stage"] }) {
-  if (stage === null)
-    return <p className="meta report-notice">Not found in the document</p>;
-  if (stage.status !== "failed" && stage.status !== "stopped") return null;
+  if (stage === null || (stage.status !== "failed" && stage.status !== "stopped")) return null;
   return (
     <div className="report-notice" role={stage.status === "failed" ? "alert" : undefined}>
       <Status kind={stage.status === "failed" ? "failure" : "neutral"}>{stage.status === "failed" ? "Reports agent failed" : "Reports agent stopped"}</Status>
@@ -111,7 +112,7 @@ export function ReportWork({ report, field, text, error, stage, onSelect, onBack
   if (text && field?.kind === "html") return <ReportText field={field} onBack={onBack} />;
   return (
     <>
-      <ReportFields report={report} selected={field?.field_id ?? null} onSelect={onSelect} notice={<StageLine stage={stage} />} />
+      <ReportFields report={report} selected={field?.field_id ?? null} onSelect={onSelect} notice={<StageLine stage={stage} />} status={stage === null ? <Status kind="neutral">Not found in the document</Status> : null} />
     </>
   );
 }

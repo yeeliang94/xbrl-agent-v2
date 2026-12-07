@@ -52,7 +52,7 @@ export function IssuesTab() {
           <span className="error" role="alert">
             {error}
           </span>
-          <Button size="small" onClick={load}>
+          <Button onClick={load}>
             Try again
           </Button>
         </div>
@@ -64,7 +64,7 @@ export function IssuesTab() {
   const shown = issues.filter((i) => filter === "all" || i.status === filter);
   const chosen = issues.find((i) => i.id === openId);
   let empty = "";
-  if (issues.length === 0) empty = "No issues reported";
+  if (issues.length === 0) empty = "No issues reported.";
   else if (shown.length === 0) empty = `No ${filter} issues`;
 
   return (
@@ -187,7 +187,7 @@ function IssueDialog({ issue, onClose, onChanged, onDeleted }: IssueDialogProps)
           {issue.file_name ? (
             <>
               {issue.file_name}{" "}
-              <Button variant="quiet" size="small" aria-label="Download the screenshot" onClick={() => act(() => api.downloadIssueFile(issue))}>
+              <Button variant="quiet" aria-label="Download the screenshot" onClick={() => act(() => api.downloadIssueFile(issue))}>
                 Download
               </Button>
             </>

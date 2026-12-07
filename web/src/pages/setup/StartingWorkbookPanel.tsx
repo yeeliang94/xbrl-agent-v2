@@ -68,7 +68,7 @@ export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: nu
 
   if (book === undefined) return null;
   const choose = (label: string) => (
-    <Button size="small" disabled={busy !== ""} onClick={() => input.current?.click()}>
+    <Button disabled={busy !== ""} onClick={() => input.current?.click()}>
       {label}
     </Button>
   );
@@ -79,7 +79,7 @@ export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: nu
         {busy ? (
           <Status kind="working">{busy}</Status>
         ) : book ? (
-          <Button variant="quiet" size="small" onClick={remove}>
+          <Button variant="quiet" onClick={remove}>
             Remove
           </Button>
         ) : refusal ? (

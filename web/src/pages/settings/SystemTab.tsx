@@ -90,7 +90,7 @@ export function SystemTab({ data }: { data: SettingsData }) {
       <Panel className="sec" aria-label="Connection">
         <div className="line">
           <h2>Connection</h2>
-          <Button size="small" disabled={test.state === "testing"} onClick={testConnection}>
+          <Button disabled={test.state === "testing"} onClick={testConnection}>
             Test connection
           </Button>
         </div>

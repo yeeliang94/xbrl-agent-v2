@@ -277,7 +277,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
                     <button type="button" className="pick-name" aria-pressed={selected === index} onClick={() => pick(index)}>
                       {name}
                     </button>
-                    {(row.unsure || (excel && row.included && !row.pages.length)) && <Unsure reason={row.unsure ? row.reason : "No sheet chosen"} />}
+                    {(row.unsure || (excel && row.included && !row.pages.length)) && <Unsure reason={row.unsure ? row.reason : "No sheet chosen."} />}
                   </span>
                   {excel ? (
                     <span className="pg sheets" title={sheetNames(row.pages)}>

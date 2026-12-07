@@ -133,7 +133,10 @@ def _apply(conn: sqlite3.Connection, family: lookup.RunFamily, w: FigureWrite, a
         lines = [Line(lines[0].printed_label, lines[0].page, value, lines[0].print_order,
                       lines[0].coefficient, lines[0].section)]
     refusal = refusal or stops.label_too_long(lines)
-    if actor.kind != "import":  # an imported figure's source is its workbook cell
+    # An imported figure's source is its workbook cell: an import, or putting back exactly a state an import
+    # wrote (Undo of a person's correction), needs no printed line.
+    workbook_state = bool(kept) and kept.get("origin") in ("prior_workbook", "typed_in_workbook")
+    if actor.kind != "import" and not workbook_state:
         refusal = refusal or stops.no_source(value, lines)
     if actor.kind == "agent":
         refusal = refusal or stops.zero_without_printed_zero(value, lines)
@@ -392,6 +395,34 @@ def restore_figure(conn: sqlite3.Connection, run_id: int, history_id: int, actor
                           json.loads(entry["after_json"]), actor)
     recalculate(conn, run_id)
     return get_figure(conn, run_id, figure_id)
+
+
+def undo_change(conn: sqlite3.Connection, run_id: int, figure_id: int, history_id: int, actor: Actor) -> dict:
+    """Undo one change: put the figure back exactly as it was before it, then
+    recalculate. Refused when the figure has changed again since, so a later
+    change is never lost unseen."""
+    entry = conn.execute("SELECT * FROM figure_history WHERE run_id = ? AND id = ?",
+                         (run_id, history_id)).fetchone()
+    if entry is None or entry["figure_id"] != figure_id:
+        raise Refused("There is no such change to this figure in the run's history.")
+    if entry["action"] == "calculate":
+        raise Refused("That value was added up from other lines, so change those lines instead.")
+    # A confirm or a recalculation leaves the value as it was, so it does not stop an Undo (as a round's undo).
+    later = conn.execute("SELECT 1 FROM figure_history WHERE run_id = ? AND figure_id = ? AND id > ? "
+                         "AND action NOT IN ('calculate', 'confirm')",
+                         (run_id, entry["figure_id"], history_id)).fetchone()
+    if later is not None:
+        raise Refused("This figure has changed again since, so that change can no longer be undone.")
+    before = json.loads(entry["before_json"]) if entry["before_json"] else None
+    return put_back(conn, run_id, [(entry["figure_id"], before)], actor)[0]
+
+
+def latest_change(conn: sqlite3.Connection, run_id: int, figure_id: int) -> Optional[int]:
+    """The id of a figure's newest change, which Undo takes: a recalculation is not one."""
+    row = conn.execute("SELECT MAX(id) FROM figure_history WHERE run_id = ? AND figure_id = ? "
+                       "AND action != 'calculate'",
+                       (run_id, figure_id)).fetchone()
+    return row[0] if row else None
 
 
 def put_back(conn: sqlite3.Connection, run_id: int, states: Sequence[tuple[int, Optional[dict]]],

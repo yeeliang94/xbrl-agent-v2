@@ -51,7 +51,7 @@ export function AuditTab() {
           <span className="error" role="alert">
             {error}
           </span>
-          <Button size="small" onClick={() => setAttempt((n) => n + 1)}>
+          <Button onClick={() => setAttempt((n) => n + 1)}>
             Try again
           </Button>
         </div>
@@ -99,7 +99,7 @@ export function AuditTab() {
         )}
       </div>
       {log.total === 0 ? (
-        <p className="empty">{filtered ? "No entries match" : "Nothing recorded yet"}</p>
+        <p className="empty">{filtered ? "No entries match." : "Nothing recorded yet."}</p>
       ) : (
         <>
           <Table columns={COLUMNS} rows={log.events} rowKey={(e) => String(e.id)} />
@@ -107,10 +107,10 @@ export function AuditTab() {
             <span className="meta mono">{`${from + 1}–${from + log.events.length} of ${log.total}`}</span>
             {log.events.length < log.total && (
               <>
-                <Button size="small" disabled={page === 0} onClick={() => setPage(page - 1)}>
+                <Button disabled={page === 0} onClick={() => setPage(page - 1)}>
                   Previous
                 </Button>
-                <Button size="small" disabled={!log.has_more} onClick={() => setPage(page + 1)}>
+                <Button disabled={!log.has_more} onClick={() => setPage(page + 1)}>
                   Next
                 </Button>
               </>

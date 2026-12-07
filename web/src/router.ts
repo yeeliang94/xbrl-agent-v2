@@ -8,11 +8,12 @@ export type Route =
   | { name: "setup"; runId: number }
   /** `view` is what the run screen shows: a statement, a note ("notes/12"), a report or a page such as "checks". */
   | { name: "run"; runId: number; view?: string }
-  | { name: "settings" };
+  /** `tab` is the Settings section on screen, such as "users". */
+  | { name: "settings"; tab?: string };
 
 export function routeFromHash(hash: string): Route {
   const parts = hash.replace(/^#\/?/, "").split("/");
-  if (parts[0] === "settings") return { name: "settings" };
+  if (parts[0] === "settings") return parts[1] ? { name: "settings", tab: parts[1] } : { name: "settings" };
   if (parts[0] === "runs" && parts[1] === "new") return { name: "new-run" };
   if (parts[0] === "runs" && /^\d+$/.test(parts[1] ?? "") && parts[2] === "setup") {
     return { name: "setup", runId: Number(parts[1]) };
@@ -32,6 +33,8 @@ export function hrefFor(route: Route): string {
       return `#/runs/${route.runId}/setup`;
     case "run":
       return route.view ? `#/runs/${route.runId}/${route.view}` : `#/runs/${route.runId}`;
+    case "settings":
+      return route.tab ? `#/settings/${route.tab}` : "#/settings";
     default:
       return `#/${route.name}`;
   }
@@ -49,4 +52,14 @@ export function useRoute(): Route {
     return () => window.removeEventListener("hashchange", update);
   }, []);
   return route;
+}
+
+/** Names the browser tab after the screen, most specific first, then the app: "Users · Settings · XBRL Agent".
+ * Back, a bookmark and a row of tabs then say what each one shows (docs/design.md, Behaviour). */
+export function usePageTitle(...parts: (string | null | undefined)[]): void {
+  const title = [...parts, "XBRL Agent"].filter(Boolean).join(" · ");
+  useEffect(() => {
+    document.title = title;
+  }, [title]);
+  useEffect(() => () => void (document.title = "XBRL Agent"), []);
 }
