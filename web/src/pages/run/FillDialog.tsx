@@ -3,7 +3,6 @@ import { api, errorMessage, type Fill, type StartingWorkbook } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Status } from "../../components/Status";
-import { Table, type Column } from "../../components/Table";
 import { PlacementsCheck } from "./PlacementsCheck";
 import { POLL_MS } from "./useRunData";
 
@@ -15,11 +14,6 @@ interface Line {
   name: string;
   reason: string;
 }
-
-const LINE_COLUMNS: Column<Line>[] = [
-  { key: "name", header: "Line", render: (line) => line.name },
-  { key: "reason", header: "Reason", align: "right", muted: true, render: (line) => line.reason },
-];
 
 const TEMPLATE_WORDS: Record<string, string> = {
   unknown: "Template not recognised",
@@ -34,7 +28,7 @@ const LOOKING_POLL_MS = 3000;
 
 /**
  * "Fill mTool workbook": choose the run's mTool template and fill a copy of it. While it fills the
- * dialog waits; once ready it becomes the receipt, with the counts, every line not written and
+ * dialog waits; once ready it becomes the receipt, with the counts, each reason a line was not written and
  * Download. Opened again, it picks up a fill still running, or shows the latest ready fill's receipt,
  * from which another template can be chosen. A run with a starting workbook fills that workbook, so
  * nothing is chosen (step 10g).
@@ -171,10 +165,14 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
       ...template.reasons.map((reason, i) => ({ id: `template|${i}`, name: reason, reason: templateWords })),
       ...fill.receipt.lines,
     ];
+    // Each reason is said once, with the lines it covers folded under it.
+    const byReason = new Map<string, Line[]>();
+    for (const line of lines) byReason.set(line.reason, [...(byReason.get(line.reason) ?? []), line]);
+    const groups = [...byReason];
     return (
       <Dialog
         open={open}
-        title={check ? "mTool file needs a check" : "mTool file ready"}
+        title={check ? "mTool workbook needs a check" : "mTool workbook filled"}
         onClose={onClose}
         actions={
           <>
@@ -192,28 +190,30 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
           </>
         }
       >
-        <div className="stats">
-          <div className="stat">
-            <b>{counts.written}</b>
-            <span>Written</span>
-          </div>
+        <p className="fill-done">
+          {!check && counts.written > 0 && (
+            <svg viewBox="0 0 16 16" aria-hidden="true">
+              <path d="M3.5 8.5l3 3 6-7" />
+            </svg>
+          )}
+          {`${counts.written} ${counts.written === 1 ? "figure" : "figures"} written`}
+        </p>
+        <dl className="fill-counts">
           {starting && (
-            <div className="stat">
-              <b>{counts.kept_in_workbook ?? 0}</b>
-              <span>Kept from the workbook</span>
-            </div>
+            <>
+              <dt>Kept from the workbook</dt>
+              <dd>{counts.kept_in_workbook ?? 0}</dd>
+            </>
           )}
-          <div className="stat">
-            <b>{counts.not_written}</b>
-            <span>{starting ? "Not written" : "Skipped"}</span>
-          </div>
+          <dt>{starting ? "Not written" : "Skipped"}</dt>
+          <dd>{counts.not_written}</dd>
           {!starting && (
-            <div className="stat">
-              <b>{counts.notes}</b>
-              <span>Notes</span>
-            </div>
+            <>
+              <dt>Notes</dt>
+              <dd>{counts.notes}</dd>
+            </>
           )}
-        </div>
+        </dl>
         {looking(fill) && <Status kind="working">Looking for places in the template</Status>}
         {fill.investigation === "failed" && (
           <div className="fill-failure" role="alert">
@@ -221,11 +221,19 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
             <p>{fill.investigation_error ?? "The search for places did not finish."}</p>
           </div>
         )}
-        {lines.length > 0 && (
-          <div className="receipt-lines">
-            <Table columns={LINE_COLUMNS} rows={lines} rowKey={(line) => line.id} header={false} />
-          </div>
-        )}
+        {groups.map(([reason, list]) => (
+          <details key={reason} className="fill-group">
+            <summary>
+              <span>{reason}</span>
+              <span className="mono">{list.length}</span>
+            </summary>
+            <ul>
+              {list.map((line) => (
+                <li key={line.id}>{line.name}</li>
+              ))}
+            </ul>
+          </details>
+        ))}
         <div className="line">
           <span>{fill.template_filename}</span>
           {starting ? (

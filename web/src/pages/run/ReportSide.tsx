@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { saving as track } from "../../saving";
 import { api, ApiError, errorMessage, type ReportField } from "../../api";
 import { Button } from "../../components/Button";
 import { PagePicture } from "../../components/PagePicture";
@@ -50,9 +51,9 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
     const value = typed.trim();
     if (!value) return setError(`Give a value for ${f.label}, or clear it.`);
     if (value === (f.value ?? "")) return;
-    void act(() => api.editReportField(runId, f.report, f.field_id, { revision: f.revision, status: "filled", value, pages: f.pages }));
+    void act(() => track(() => api.editReportField(runId, f.report, f.field_id, { revision: f.revision, status: "filled", value, pages: f.pages }).then(() => true)));
   };
-  const clear = () => void act(() => api.clearReportField(runId, f.report, f.field_id, f.revision));
+  const clear = () => void act(() => track(() => api.clearReportField(runId, f.report, f.field_id, f.revision).then(() => true)));
   const locked = busy || saving;
 
   return (

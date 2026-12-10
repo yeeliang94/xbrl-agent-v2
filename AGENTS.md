@@ -105,8 +105,8 @@ badly when they are boxed in by rules written for last month's document.
   one status, one dialog. Reuse before adding.
 - No helper text under fields, no small labels above titles, no small
   print under rows, no coloured edge lines, no dots, no pills. A status is
-  a word in a small label: grey normally, orange tint when the user must
-  review, red tint for a failure.
+  a plain word with no fill: grey normally, orange when the user must
+  act, red for a failure. No stat cards, no cards inside dialogs.
 - Sentence case. Two weights: regular and semibold. Semibold is for titles
   only.
 

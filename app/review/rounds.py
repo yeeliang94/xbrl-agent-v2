@@ -16,6 +16,7 @@ import sqlite3
 from typing import Any, Optional
 
 from app import db
+from app.utils.words import counted
 from app.checks.runner import read_checks
 from app.jobs import queue
 from app.runs import status as run_status
@@ -109,7 +110,7 @@ def send(conn: sqlite3.Connection, run: sqlite3.Row, email: str, client_id: Any 
     run_status.round_started(conn, run_id)
     conn.execute("INSERT INTO events(run_id, job_id, source, kind, message, data_json, created_at) "
                  "VALUES (?, ?, ?, 'queued', ?, ?, ?)",
-                 (run_id, job_id, SOURCE, f"Correction round {number} is queued: {len(ids)} comment(s).",
+                 (run_id, job_id, SOURCE, f"Correction round {number} is queued: {counted(len(ids), 'comment')}.",
                   json.dumps({"round_id": round_id, "comments": len(ids)}), stamp))
     logger.info("Run %s: correction round %s (id %s) is queued with %s comment(s).", run_id, number, round_id,
                 len(ids))

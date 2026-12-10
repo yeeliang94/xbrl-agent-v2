@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from app import db
+from app.utils.words import counted
 from app.agents import pages
 from app.catalog import lookup
 from app.catalog.dimensions import CATEGORY_SHEETS, DimensionError, instance_key, numeric_category_catalog
@@ -127,7 +128,7 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
                 report.append(f"- {where}: {period} not saved. {result['refused']}")
     if saved:
         deps.writes += 1
-    deps.event("saved", clean_note(note) or f"Saved {saved} note figure(s).", {"saved": saved},
+    deps.event("saved", clean_note(note) or f"Saved {counted(saved, 'note figure')}.", {"saved": saved},
                [line.page for *_, w in planned for line in (w.lines or [])])
     return f"Saved {saved} of {len(planned)} figure(s) by year.\n" + "\n".join(report)
 
@@ -173,5 +174,5 @@ def clear_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigureClear]) ->
                     out.append(f"- {f.id}: {period} not cleared. {exc}")
     if cleared:
         deps.writes += 1
-        deps.event("cleared", f"Cleared {cleared} note figure(s).")
+        deps.event("cleared", f"Cleared {counted(cleared, 'note figure')}.")
     return f"Cleared {cleared}.\n" + "\n".join(out)

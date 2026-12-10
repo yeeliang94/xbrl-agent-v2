@@ -45,7 +45,7 @@ export function RunState({ run, events, asking }: { run: RunDetail; events: RunE
         <Status kind="working">{word.label}</Status>
         <span className="meta">
           {agents > 0 ? `${agents} ${agents === 1 ? "agent" : "agents"} working` : "Starting"}
-          {since && <span className="mono">{` · ${clock(since, Date.now())}`}</span>}
+          {since && <span className="mono">{`, ${clock(since, Date.now())}`}</span>}
         </span>
       </span>
     );

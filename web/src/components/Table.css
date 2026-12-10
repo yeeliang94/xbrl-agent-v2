@@ -21,4 +21,4 @@
 .tbl td.nw { white-space: nowrap; }
 .tbl tr.tbl-empty td { height: auto; padding: 0; }
 .tbl td.cut { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.pad > .tbl, .pad > .sec > .tbl { width: calc(100% + 2 * var(--space-2)); margin: 0 calc(-1 * var(--space-2)); }
+.pad > .tbl, .pad > .sec > .tbl, dialog.dlg > .tbl { width: calc(100% + 2 * var(--space-2)); margin: 0 calc(-1 * var(--space-2)); }

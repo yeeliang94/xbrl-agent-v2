@@ -11,7 +11,7 @@ function Harness() {
       <Button onClick={() => setOpen(true)}>Open</Button>
       <Dialog
         open={open}
-        title="Prepare mTool file"
+        title="Fill mTool workbook"
         onClose={() => setOpen(false)}
         actions={
           <>
@@ -32,7 +32,7 @@ describe("Dialog", () => {
     expect(screen.queryByRole("dialog")).toBeNull();
     screen.getByRole("button", { name: "Open" }).focus();
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    expect(screen.getByRole("dialog", { name: "Prepare mTool file" })).toBeInTheDocument();
+    expect(screen.getByRole("dialog", { name: "Fill mTool workbook" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
@@ -43,7 +43,7 @@ describe("Dialog", () => {
     const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(<Harness />);
     fireEvent.click(screen.getByRole("button", { name: "Open" }));
-    const dialog = screen.getByRole("dialog", { name: "Prepare mTool file" });
+    const dialog = screen.getByRole("dialog", { name: "Fill mTool workbook" });
     // showModal(): the browser closes off the page behind and keeps focus inside, so no trap is drawn by hand.
     expect(dialog.tagName).toBe("DIALOG");
     expect(showModal).toHaveBeenCalledTimes(1);

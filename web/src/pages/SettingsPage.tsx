@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { forgetSaved, useSaving } from "../saving";
 import type { User } from "../api";
 import { Tabs, tabId, type TabOption } from "../components/Tabs";
 import { navigate, usePageTitle } from "../router";
@@ -36,6 +37,8 @@ export function SettingsPage({ user, section }: { user: User; section?: string }
   useEffect(() => setTab(known(section)), [section]);
   const data = useSettingsData();
   usePageTitle(tabs.find((t) => t.value === tab)?.label, "Settings");
+  const saved = useSaving();
+  useEffect(() => forgetSaved, []);
   const open = (next: Tab) => {
     setTab(next);
     navigate({ name: "settings", tab: next });
@@ -45,6 +48,12 @@ export function SettingsPage({ user, section }: { user: User; section?: string }
     <>
       <div className="page-header">
         <h1>Settings</h1>
+        <span className="spacer" />
+        {saved && (
+          <span className="meta mono" role="status">
+            {saved}
+          </span>
+        )}
       </div>
       <div className="settings-tabs">
         <Tabs label="Section" panelId="settings-body" options={tabs} value={tab} onChange={open} />

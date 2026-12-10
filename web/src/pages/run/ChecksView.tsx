@@ -5,7 +5,7 @@ import { Table, type Column } from "../../components/Table";
 
 const LOOK: Record<CheckStatus, { kind: StatusKind; word: string }> = {
   passed: { kind: "finished", word: "Passed" },
-  failed: { kind: "failure", word: "Check failed" },
+  failed: { kind: "failure", word: "Failed" },
   warning: { kind: "attention", word: "Review required" },
   not_applicable: { kind: "neutral", word: "Not applicable" },
   not_assessed: { kind: "neutral", word: "Not assessed" },

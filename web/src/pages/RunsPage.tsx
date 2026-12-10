@@ -1,4 +1,6 @@
 import { useEffect, useState } from "react";
+import { slideRows } from "../swap";
+import { Skeleton } from "../components/Skeleton";
 import { api, errorMessage, type Run, type RunList, type RunQuery, type Standard, type User } from "../api";
 import { Button } from "../components/Button";
 import { Icon, IconButton } from "../components/IconButton";
@@ -231,7 +233,6 @@ export function RunsPage({ user }: { user: User }) {
 
   let empty = "No runs yet.";
   if (error) empty = error;
-  else if (list === null) empty = "Loading runs";
   else if (filtered) empty = "No runs match.";
 
 
@@ -265,7 +266,9 @@ export function RunsPage({ user }: { user: User }) {
           )}
         </div>
         <div className="runs-body">
-          {runs.length === 0 || error ? (
+          {list === null && !error ? (
+            <Skeleton label="Loading runs" />
+          ) : runs.length === 0 || error ? (
             <div className={error ? "empty error" : "empty"} role={error ? "alert" : undefined}>
               {empty}
             </div>
@@ -307,8 +310,14 @@ export function RunsPage({ user }: { user: User }) {
         ask={ask}
         onClose={() => setAsk(null)}
         onDeleted={() => {
+          const gone = ask?.run.id;
           setAsk(null);
           toast({ text: "Run deleted." });
+          // The row leaves at once; the list is read again straight away, which also drops any older reply.
+          slideRows(document.querySelector(".runs-body"), () =>
+            // A list read again in the meantime no longer has the run, and is left as it is.
+            setList((old) => (old?.runs.some((r) => r.id === gone) ? { ...old, runs: old.runs.filter((r) => r.id !== gone), total: Math.max(0, old.total - 1) } : old)),
+          );
           reload();
         }}
       />

@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Pop-ups, livelier prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="livelier.css">
+</head>
+<body>
+<main class="doc">
+  <div class="col">
+    <section>
+      <h1>Pop-ups</h1>
+      <p class="muted">Every dialog, menu and message in the app, in the proposed look. Each grows from 96% as it opens and leaves faster than it arrives.</p>
+    </section>
+    <section>
+      <div class="tbl" style="grid-template-columns: 200px minmax(0, 1fr) auto" role="table">
+        <div class="tr th" role="row"><span role="columnheader">Pop-up</span><span role="columnheader">What changes</span><span role="columnheader"></span></div>
+        <div class="tr" role="row"><span role="cell">Fill mTool workbook</span><span role="cell" class="muted">No stat cards. The reason is said once. A finished moment.</span><span role="cell"><button class="btn secondary sm" data-open="fill">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Check placements</span><span role="cell" class="muted">Plain table, one dropdown per figure.</span><span role="cell"><button class="btn secondary sm" data-open="places">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Redo statement</span><span role="cell" class="muted">The button names the action: "Redo statement".</span><span role="cell"><button class="btn secondary sm" data-open="redo">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Stop the run</span><span role="cell" class="muted">Unchanged wording.</span><span role="cell"><button class="btn secondary sm" data-open="stop">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Download run log</span><span role="cell" class="muted">The switch knob slides.</span><span role="cell"><button class="btn secondary sm" data-open="log">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Delete run</span><span role="cell" class="muted">Leaves out a count of nil: no "0 notes".</span><span role="cell"><button class="btn secondary sm" data-open="del">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Run cannot be deleted</span><span role="cell" class="muted">No contractions in the title.</span><span role="cell"><button class="btn secondary sm" data-open="nodel">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Report an issue</span><span role="cell" class="muted">The sent message cross-fades in place.</span><span role="cell"><button class="btn secondary sm" data-open="issue">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Add user</span><span role="cell" class="muted">The button is ready from the start and says what is missing.</span><span role="cell"><button class="btn secondary sm" data-open="add">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">User</span><span role="cell" class="muted">Status is a plain word. Copy reads "Copied".</span><span role="cell"><button class="btn secondary sm" data-open="user">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Dropdown</span><span role="cell" class="muted">The list grows from its field.</span><span role="cell"><select aria-label="Status"><option>Any status</option><option>Setup</option><option>Working</option><option>Review required</option><option>In review</option><option>Ready</option><option>Filed</option><option>Failed</option><option>Stopped</option></select></span></div>
+        <div class="tr" role="row"><span role="cell">Menu</span><span role="cell" class="muted">The menu grows from its button.</span><span role="cell"><button class="btn secondary sm" popovertarget="menu">Open</button></span></div>
+        <div class="tr" role="row"><span role="cell">Message with Undo</span><span role="cell" class="muted">Unchanged: rises 4px, stays 6 seconds.</span><span role="cell"><button class="btn secondary sm" id="toastBtn">Open</button></span></div>
+      </div>
+    </section>
+  </div>
+</main>
+
+<div class="menu" id="menu" popover><button>Open run</button><button>Download run log</button><button>Delete run</button></div>
+
+<dialog class="dlg" id="fill" aria-labelledby="fillT">
+  <h2 id="fillT">Fill mTool workbook</h2>
+  <div class="body" id="fillBody"></div>
+  <div class="ft" id="fillFt"></div>
+</dialog>
+
+<dialog class="dlg" id="places" aria-labelledby="placesT" style="width:600px">
+  <h2 id="placesT">Check placements</h2>
+  <div class="tbl" style="grid-template-columns: minmax(0, 1fr) 124px auto" role="table">
+    <div class="tr th" role="row"><span role="columnheader">Figure</span><span role="columnheader" class="r">This year</span><span role="columnheader">Place in template</span></div>
+    <div class="tr" role="row"><span role="cell">Deposits paid</span><span role="cell" class="r">84,200</span><span role="cell"><select aria-label="Place for Deposits paid"><option>Other receivables</option><option>Prepayments</option><option>Leave out</option></select></span></div>
+    <div class="tr" role="row"><span role="cell">Amount due from a director</span><span role="cell" class="r">42,000</span><span role="cell"><select aria-label="Place for Amount due from a director"><option>Related parties</option><option>Other receivables</option><option>Leave out</option></select></span></div>
+    <div class="tr" role="row"><span role="cell">Sundry receivables</span><span role="cell" class="r">12,650</span><span role="cell"><select aria-label="Place for Sundry receivables"><option>Leave out</option><option>Other receivables</option></select></span></div>
+  </div>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Save placements</button></div>
+</dialog>
+
+<dialog class="dlg" id="redo" aria-labelledby="redoT">
+  <h2 id="redoT">Redo financial position</h2>
+  <p>The agent fills this statement again and replaces every other figure on it. The other statements stay as they are.</p>
+  <div class="line2"><span>Keep the 3 lines you edited or confirmed</span><button class="sw" role="switch" aria-checked="true" aria-label="Keep the 3 lines you edited or confirmed"></button></div>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Redo statement</button></div>
+</dialog>
+
+<dialog class="dlg" id="stop" aria-labelledby="stopT">
+  <h2 id="stopT">Stop the run?</h2>
+  <p>The agents stop now. The figures saved so far are kept, and Try again starts them again.</p>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Stop run</button></div>
+</dialog>
+
+<dialog class="dlg" id="log" aria-labelledby="logT">
+  <h2 id="logT">Download run log</h2>
+  <p>One file with everything recorded for this run.</p>
+  <div class="line2"><span>Include the uploaded PDF</span><button class="sw" role="switch" aria-checked="false" aria-label="Include the uploaded PDF"></button></div>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Download run log</button></div>
+</dialog>
+
+<dialog class="dlg" id="del" aria-labelledby="delT">
+  <h2 id="delT">Delete Kedai Contoh Dua Sdn. Bhd. 2025?</h2>
+  <p>This removes its 10 figures, the uploaded PDF and the run log. This cannot be undone.</p>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Delete run</button></div>
+</dialog>
+
+<dialog class="dlg" id="nodel" aria-labelledby="nodelT">
+  <h2 id="nodelT">This run cannot be deleted yet</h2>
+  <p>The agents are still working on it. Stop the run first.</p>
+  <div class="ft"><button class="btn secondary" data-close>Close</button></div>
+</dialog>
+
+<dialog class="dlg" id="issue" aria-labelledby="issueT">
+  <h2 id="issueT">Report an issue</h2>
+  <div class="body" id="issueBody">
+    <label class="f"><span>What went wrong</span><textarea class="ta"></textarea></label>
+    <div class="f"><span>Screenshot</span><div><button class="btn secondary">Choose file</button></div></div>
+  </div>
+  <div class="ft" id="issueFt"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" id="send">Send report</button></div>
+</dialog>
+
+<dialog class="dlg" id="add" aria-labelledby="addT">
+  <h2 id="addT">Add user</h2>
+  <label class="f"><span>Name</span><input class="in" id="addName"></label>
+  <label class="f"><span>Email</span><input class="in" type="email"></label>
+  <div class="f"><span>Role</span><div><span class="seg" role="group" aria-label="Role"><button aria-pressed="true">User</button><button aria-pressed="false">Admin</button></span></div></div>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Add user</button></div>
+</dialog>
+
+<dialog class="dlg" id="user" aria-labelledby="userT">
+  <h2 id="userT">Reviewer</h2>
+  <dl class="kv" style="grid-template-columns: 136px minmax(0, 1fr); align-items: center">
+    <dt>Email</dt><dd>reviewcheck@test.local</dd>
+    <dt>Status</dt><dd>Active</dd>
+    <dt>Last sign-in</dt><dd>23 Nov 2026, 22:19</dd>
+    <dt>Role</dt><dd><span class="seg" role="group" aria-label="Role"><button aria-pressed="false">User</button><button aria-pressed="true">Admin</button></span></dd>
+    <dt class="temp" hidden>Temporary password</dt><dd class="temp line2" hidden><span id="pw">maple-river-4827</span><button class="btn secondary sm" id="copy">Copy</button></dd>
+  </dl>
+  <div class="ft"><span class="lead"><button class="btn quiet" id="reset">Reset password</button><button class="btn quiet">Disable</button></span><button class="btn quiet" data-close>Cancel</button><button class="btn primary" data-close>Save role</button></div>
+</dialog>
+
+<script src="livelier.js"></script>
+<script>
+bar("popups.html", false);
+
+// Fill mTool workbook: check, fill, done. The body cross-fades between the three; the dialog keeps its place.
+const LINES = ["Biological assets", "Investment property", "Investments in subsidiaries", "Investments in associates", "Investments in joint ventures", "Derivative financial assets", "Contract assets", "Assets held for sale", "Treasury shares", "Non-controlling interests", "Provisions", "Contract liabilities"];
+const fill = {
+  check() {
+    $("#fillBody").innerHTML = `
+      <div class="line2"><span class="muted">Template</span><span>SSM-MFRS-Company-2022.xlsx</span></div>
+      <div class="line2"><span>Figures with a place</span><span class="r">26</span></div>
+      <div class="line2"><span>Figures with no place in this template <button class="btn quiet sm" id="showLines" aria-expanded="false">Show lines</button></span><span class="r">132</span></div>
+      <div class="list" id="lines" hidden>${LINES.map((l) => `<span>${l}</span>`).join("")}<span>and 120 more</span></div>`;
+    $("#fillFt").innerHTML = `<button class="btn quiet" data-close>Cancel</button><button class="btn primary" id="go">Fill workbook</button>`;
+    $("#showLines").addEventListener("click", (e) => { const open = $("#lines").hidden; $("#lines").hidden = !open; e.target.textContent = open ? "Hide lines" : "Show lines"; e.target.setAttribute("aria-expanded", String(open)); });
+    $("#go").addEventListener("click", fill.run);
+  },
+  run() {
+    $("#fillBody").innerHTML = `<div class="line2"><span id="fillWords">Filling 0 of 26</span></div><div class="bar"><i id="fillBar"></i></div>`;
+    $("#fillFt").innerHTML = `<button class="btn primary" aria-busy="true"><span class="spin"></span>Fill workbook</button>`;
+    let n = 0;
+    const step = setInterval(() => {
+      n = Math.min(26, n + 7);
+      $("#fillWords").textContent = `Filling ${n} of 26`;
+      $("#fillBar").style.setProperty("--p", n / 26);
+      if (n === 26) { clearInterval(step); setTimeout(() => swap(fill.done), 450); }
+    }, 350);
+  },
+  // The one crafted moment: the line completes, a tick draws once, and the result is stated plainly.
+  done() {
+    $("#fillBody").innerHTML = `
+      <div class="done"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg><span>Workbook filled</span></div>
+      <p>26 figures written. 132 had no place in this template and were left out.</p>`;
+    $("#fillFt").innerHTML = `<button class="btn quiet" data-close>Close</button><button class="btn primary" data-close>Download workbook</button>`;
+  },
+};
+$("#fill").addEventListener("close", fill.check);
+fill.check();
+if (location.hash === "#fill") $("#fill").showModal();
+
+$("#send").addEventListener("click", (e) => busy(e.target, 900, () => swap(() => {
+  $("#issueBody").innerHTML = `<p>Issue 14 sent.</p>`;
+  $("#issueFt").innerHTML = `<button class="btn secondary" data-close>Close</button>`;
+})));
+$("#reset").addEventListener("click", () => swap(() => $$(".temp").forEach((t) => (t.hidden = false))));
+$("#copy").addEventListener("click", (e) => { navigator.clipboard?.writeText($("#pw").textContent).catch(() => {}); copied(e.target); });
+$("#toastBtn").addEventListener("click", () => toast("Figure updated.", () => {}));
+$$(".seg").forEach((seg) => $$("button", seg).forEach((b) => b.addEventListener("click", () => $$("button", seg).forEach((x) => x.setAttribute("aria-pressed", String(x === b))))));
+</script>
+</body>
+</html>

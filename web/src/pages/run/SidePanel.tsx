@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from "react";
-import { flushSync } from "react-dom";
+import { swap } from "../../swap";
 import { Tabs, tabId } from "../../components/Tabs";
 
 export type Tab = "needs" | "source" | "comments" | "activity";
@@ -11,12 +11,7 @@ const TABS: { tab: Tab; label: string }[] = [
   { tab: "activity", label: "Activity" },
 ];
 
-/** A short cross-fade for a change the person makes, none for people who ask for less motion. */
-export function swap(update: () => void) {
-  const start = (document as Document & { startViewTransition?: (cb: () => void) => unknown }).startViewTransition;
-  if (!start || window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) return update();
-  start.call(document, () => flushSync(update));
-}
+export { swap };
 
 /** The side panel: four tabs and the open one's body. Each tab keeps its own scroll position, so going
  * back to For review finds the list where it was, and Source never opens scrolled down to Activity's place. */

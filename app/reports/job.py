@@ -165,10 +165,10 @@ async def run_reports(run_id: int, job_id: Optional[int] = None, *, model: Any =
     _stage(run_id, "done")
     open_points = len((deps.finish or {}).get("unresolved") or [])
     if outcome.status == loop.COMPLETED:
-        message = "The reports are filled" + (f", {left} field(s) not assessed" if left else "") + \
+        message = "The reports are filled" + (f", {counted(left, 'field')} not assessed" if left else "") + \
                   (f", {counted(open_points, 'point')} for a person." if open_points else ".")
     else:
-        message = f"The reports are partly filled, {left} field(s) not assessed. {outcome.message}"
+        message = f"The reports are partly filled, {counted(left, 'field')} not assessed. {outcome.message}"
     _event(run_id, job_id, "done", message, {"status": outcome.status, "not_assessed": left,
                                              "unresolved": open_points, **record["usage"]})
 

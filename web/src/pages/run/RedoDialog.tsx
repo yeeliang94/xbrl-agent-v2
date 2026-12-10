@@ -76,7 +76,7 @@ export function RedoDialog({ runId, statement, name, open, onClose, onStarted }:
             Cancel
           </Button>
           <Button variant="primary" disabled={busy || !preview || Boolean(preview.refusal)} onClick={() => void redo()}>
-            {kept.length > 0 && !keep ? "Redo and replace all" : "Redo"}
+            {kept.length > 0 && !keep ? "Redo and replace all" : "Redo statement"}
           </Button>
         </>
       }

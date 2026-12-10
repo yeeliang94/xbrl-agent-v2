@@ -145,7 +145,7 @@ async def test_confirming_the_setup_runs_the_figures_agent_to_a_finished_stage(s
 
     # Recorded for the run: events, the transcript, the finish and coverage.
     messages = [e["message"] for e in list_events(run_id=run_id)]
-    for expected in ("Extraction is queued: the statement of financial position.", "Saved 2 figure(s), 1 refused.",
+    for expected in ("Extraction is queued: the statement of financial position.", "Saved 2 figures, 1 refused.",
                      "Working on the statement of financial position.",
                      "The statement of financial position is filled, with 1 point left open.",
                      "Extraction is finished. The run is ready for review."):

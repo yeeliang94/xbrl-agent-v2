@@ -1,4 +1,6 @@
-import { useId, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { slideRows } from "../../swap";
+import { Skeleton } from "../../components/Skeleton";
 import { Hint, hintFor } from "../../components/Hint";
 import { errorMessage, type FigurePlace, type NeedsYou, type NeedsYouItem } from "../../api";
 import { Button } from "../../components/Button";
@@ -8,7 +10,7 @@ import { Status } from "../../components/Status";
 export function reason(item: NeedsYouItem): string {
   switch (item.kind) {
     case "failed_check":
-      return "Check failed";
+      return "Failed";
     case "unsure":
       return "Unsure";
     case "agent_comment":
@@ -119,10 +121,20 @@ function itemKeys(items: NeedsYouItem[]): string[] {
 }
 
 /** Everything that waits for a person, in the server's order: one line each. */
-export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, onClear, others = false }: NeedsYouTabProps) {
+export function NeedsYouTab({ needs: latest, extracting, busy, onOpen, onAcceptAlike, onClear, others = false }: NeedsYouTabProps) {
   const hints = useId();
+  // The list on screen follows the newest one a step behind: when a row has left, the rest slide up.
+  const list = useRef<HTMLDivElement>(null);
+  const [needs, setNeeds] = useState(latest);
+  useEffect(() => {
+    if (latest === needs) return;
+    const next = new Set(latest ? itemKeys(latest.items) : []);
+    const left = needs !== null && latest !== null && itemKeys(needs.items).some((key) => !next.has(key));
+    if (left) slideRows(list.current, () => setNeeds(latest));
+    else setNeeds(latest);
+  }, [latest]);
   if (extracting) return <div className="empty">Shown when the agents finish.</div>;
-  if (!needs) return <div className="empty">Loading items for review</div>;
+  if (!needs) return <Skeleton label="Loading items for review" />;
   const keys = itemKeys(needs.items);
   // From an item, the arrow keys move to the next or previous one and open its figure, keeping this list
   // in view; Escape clears the selection. Keys pressed inside an alike group stay with that group.
@@ -145,7 +157,7 @@ export function NeedsYouTab({ needs, extracting, busy, onOpen, onAcceptAlike, on
     onOpen(item, openOptions(item, true));
   }
   return (
-    <div className="nyl" onKeyDown={step}>
+    <div className="nyl" ref={list} onKeyDown={step}>
       {needs.items.length === 0 && <div className="empty">{others ? "Nothing else to review." : "Nothing to review."}</div>}
       {needs.items.map((item, index) =>
         item.kind === "alike" ? (

@@ -9,7 +9,10 @@
   place-items: center;
   color: var(--muted);
   flex: none;
-  transition: background var(--enter), color var(--enter);
+  transition: background var(--enter), color var(--enter), scale var(--exit) var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .icon-btn:active:not([aria-disabled="true"]) { scale: var(--press); }
 }
 .icon-btn:hover { background: var(--bg); color: var(--ink); }
 .icon-btn[aria-pressed="true"] { background: var(--chosen); color: var(--ink); }

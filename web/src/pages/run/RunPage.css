@@ -8,6 +8,8 @@
   gap: var(--panel-gap);
 }
 .work, .side { display: flex; flex-direction: column; overflow: hidden; }
+/* The side panel scrolls on its own beside the work, so it has the one edge line on the page. */
+.run-cols > .side { border-left: var(--hairline) solid var(--line); }
 /* The header keeps the same room for a scroll bar as the scrolling body below it, so the header's controls
    and the body's last column end on one line. */
 /* When the panel is narrow, the controls move to a second line rather than cut the title short. */
@@ -148,10 +150,15 @@
 /* A name and its status on one line, the status at the right end and centred on the name. */
 .lab-in { display: flex; align-items: center; gap: var(--space-2); min-width: 0; }
 .lab-in .lab-name { min-width: 0; }
-.grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; }
-/* Corner marks, as in a spreadsheet: orange for a comment, grey for a figure the agent was unsure of. A
+.grid .row-status { margin-left: auto; white-space: nowrap; display: inline-flex; opacity: 0; transition: opacity var(--enter); }
+/* A row's word shows when the row is under the pointer, holds focus or is chosen; its place is kept, so
+   nothing shifts. A failure keeps its word. At rest the row carries a corner mark (docs/design.md, Status). */
+.grid tr:hover .row-status, .grid tr:focus-within .row-status, .grid tr.rsel .row-status, .grid .row-status:has(.failure) { opacity: 1; }
+@media (forced-colors: active) { .grid .row-status { opacity: 1; } }
+/* Corner marks, as in a spreadsheet: orange for a comment or a figure the agent was unsure of (both wait
+   for the person), grey for a finding on the line that needs no action, red for a failure. A
    figure's mark is on its button, as the cell's own two lines are the total's rules. */
-.grid td.v.mk > .cell-btn::after, .grid td.v.un > .cell-btn::after, .grid tbody .lab.mk::after {
+.grid td.v.mk > .cell-btn::after, .grid td.v.un > .cell-btn::after, .grid tbody .lab.mk::after, .grid tbody .lab:has(.row-status.found)::after {
   content: "";
   position: absolute;
   top: 0;
@@ -160,9 +167,10 @@
   border-width: 0 var(--mark) var(--mark) 0;
   border-color: transparent var(--accent) transparent transparent;
 }
-.grid td.v.un:not(.mk) > .cell-btn::after { border-right-color: var(--faint); }
+.grid tbody .lab:not(.mk):has(.row-status.found)::after { border-right-color: var(--faint); }
+.grid tbody .lab:not(.mk):has(.row-status .failure)::after { border-right-color: var(--err); }
 .grid td.v .cell-btn { position: relative; }
-.grid:not(.wide) tbody .lab.mk { position: relative; }
+.grid:not(.wide) tbody .lab.mk, .grid:not(.wide) tbody .lab:has(.row-status.found) { position: relative; }
 .grid td.v { text-align: right; font-size: var(--text); font-variant-numeric: tabular-nums; position: relative; }
 /* A figure's fill is the cell's own shape, with no line round it (owner, 6 December 2026,
    prototypes/cell-selection-prototype.html, A2): from where the total rules start to the column end, the
@@ -253,7 +261,7 @@
 /* The side panel's tabs are as high as the work panel's header, so the two headers share one line. */
 .tabs.side-tabs { height: var(--header-h); padding: 0 var(--space-5); }
 .sb { flex: 1; min-height: 0; overflow: auto; padding: var(--space-5); display: flex; flex-direction: column; gap: var(--space-4); overscroll-behavior: contain; view-transition-name: side-body; }
-::view-transition-group(side-body), ::view-transition-old(side-body), ::view-transition-new(side-body) { animation-duration: var(--enter); }
+::view-transition-group(side-body), ::view-transition-old(side-body), ::view-transition-new(side-body) { animation-duration: var(--view); }
 .sb > * { flex: none; }
 .frow { display: grid; grid-template-columns: var(--field-label-w) 1fr; align-items: center; gap: var(--space-4); min-height: var(--control-h); }
 .frow > span:first-child { color: var(--muted); }
@@ -261,6 +269,10 @@
 .num-in { text-align: right; }
 .det { display: flex; flex-direction: column; gap: var(--space-4); }
 .dh { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-2); }
+/* The word at a row's right end is a right-hand item: it ends on the content edge, and says so. */
+.dh > .status { text-align: right; }
+/* Beside a title the word takes the title's line, so the two share one centre. */
+.dh:has(> :is(h2, h3):first-child) > .status { height: var(--leading); }
 /* A title's first line is as tall as the status label beside it, so the two share one centre line. */
 .dh > :first-child:not(h2, h3) { line-height: var(--status-h); }
 .why { color: var(--muted); }
@@ -345,18 +357,31 @@ button.nyi:hover { background: var(--tint); }
 .guidance-body { display: flex; flex-direction: column; gap: var(--space-5); }
 .ask { flex: none; padding: var(--space-4) var(--space-4) 0; display: flex; flex-direction: column; gap: var(--space-2); }
 .compare { display: flex; flex-direction: column; gap: var(--space-7); }
-.stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--space-4); }
-/* Four scores do not fit side by side in the middle column, so they sit two by two. */
-.stats.two { grid-template-columns: repeat(2, 1fr); }
-.stat { background: var(--tint); border-radius: var(--radius); padding: var(--space-4); }
-.stat b { display: block; font-size: var(--text-xl); line-height: var(--leading-xl); }
-.stat span { color: var(--muted); }
 .page-in { width: var(--note-page-w); }
 /* The mTool fill dialogs (step 8e). */
 .fill-failure { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); }
-.receipt-lines { max-height: 50vh; overflow: auto; }
-.receipt-lines .tbl td:first-child { padding-left: 0; }
-.receipt-lines .tbl td:last-child { padding-right: 0; }
+/* The receipt: plain lines with their numbers at the right, never stat cards (docs/design.md, Never). */
+.fill-done { display: flex; align-items: center; gap: var(--space-2); }
+.fill-done svg { flex: none; width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+/* The product's one crafted moment: the tick draws once when the workbook is filled. */
+@media (prefers-reduced-motion: no-preference) {
+  .fill-done path { stroke-dasharray: 16; stroke-dashoffset: 16; animation: draw var(--pause) var(--enter) var(--ease) forwards; }
+}
+@keyframes draw { to { stroke-dashoffset: 0; } }
+.fill-counts { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4); margin: 0; }
+.fill-counts dt { color: var(--muted); }
+.fill-counts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
+/* A reason is said once; the lines it covers open under it. */
+.fill-group > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h); cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
+.fill-group > summary::-webkit-details-marker { display: none; }
+.fill-group > summary > .mono { margin-left: auto; }
+.fill-group > summary::after { content: ""; flex: none; width: var(--space-2); height: var(--space-2); border-right: var(--hairline) solid var(--muted); border-bottom: var(--hairline) solid var(--muted); rotate: -45deg; transition: rotate var(--enter) var(--ease); }
+.fill-group[open] > summary::after { rotate: 45deg; }
+.fill-group > summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+.fill-group > ul { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; color: var(--muted); }
+.fill-group li { display: flex; align-items: center; min-height: var(--grid-head-h); }
+.fill-group::details-content { height: 0; overflow: clip; transition: height var(--slide) var(--ease), content-visibility var(--slide) allow-discrete; }
+.fill-group[open]::details-content { height: auto; }
 
 /* A report's fields (prototypes/step-10-prototype.html .ftbl) */
 .report-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-4); }
@@ -372,14 +397,14 @@ button.nyi:hover { background: var(--tint); }
 .ftbl td.val .status:first-child { margin-left: 0; }
 .ftbl tr.sel td { background: var(--chosen); }
 /* Check placements (step 12): the evidence under each place */
-.place { padding: var(--space-2) 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.place { padding: var(--space-2) 0; display: flex; flex-direction: column; gap: var(--space-2); overflow-wrap: anywhere; }
+/* A long field name breaks, so the table keeps to the dialog and the choice stays in view. */
+dialog.dlg > .tbl td:first-child { width: 28%; }
 /* The run's state beside its name; the name gives way first, so the actions always fit. */
 .page-header h1 { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .page-header > *:not(h1):not(.spacer):not(.error) { flex: none; }
 .page-header > .error { min-width: 0; }
 .run-state { display: inline-flex; align-items: center; gap: var(--space-2); white-space: nowrap; }
-/* On the grey page the grey label turns white so it reads as a label, not loose text. */
-.page-header .status:not(.attention):not(.failure) { background: var(--panel); }
 /* A statement's own toolbar: the dropdown keeps one width in both views, so nothing beside it moves. */
 .wh .sel-box { width: var(--field-select-w); }
 /* The figures agent is on this statement now: one quiet line above its grid. */

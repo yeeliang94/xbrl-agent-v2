@@ -213,7 +213,7 @@ export function rowStatus(statement: Statement, row: StatementRow, changed: Set<
   if (row.status === "does_not_tally") return { kind: "failure", word: "Does not tally" };
   if (row.status === "differs_from_report") return { kind: "neutral", word: "Differs from report" };
   if (row.status === "no_lines") return { kind: "neutral", word: "Lines empty" };
-  if (!quietUnsure && isUnsure(row)) return { kind: "neutral", word: "Unsure" };
+  if (!quietUnsure && isUnsure(row)) return { kind: "attention", word: "Unsure" };
   if (statement.columns.some((c) => changed.has(cellKey(cellPlace(statement, row, c))))) return { kind: "neutral", word: "Changed" };
   if (row.status === "edited" || row.edited) return { kind: "neutral", word: "Edited" };
   return null;

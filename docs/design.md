@@ -2,11 +2,12 @@
 
 Read this before you design or change any screen in `web/`.
 
-**Status: the owner approved this version on 5 Dec 2026.** It applies the
+**Status: the owner approved this version on 5 Dec 2026, and the calmer,
+livelier look on 10 Dec 2026** (from `prototypes/livelier/`). It applies the
 owner's taste principles (`~/.agents/taste/`) to this product. Where this
 file is more specific, it wins. `web/src/styles/tokens.css` and the shared
-parts in `web/src/components/` hold these values. The changes from the
-30 Nov version are listed at the end.
+parts in `web/src/components/` hold these values. The changes from each
+earlier version are listed at the end.
 
 The visual board is "XBRL Agent design system v2" in Claude Design:
 https://claude.ai/artifact/Qtj9T2mxaLUz16THSzCPW1. It shows each rule below
@@ -43,8 +44,8 @@ Each colour has one job.
 
 | Token | Value | Job |
 |---|---|---|
-| `--bg` | `#F4F5F7` | The page, the sidebar, a hovered row |
-| `--panel` | `#FFFFFF` | Panels, dialogs, menus |
+| `--bg` | `#F4F5F7` | The sidebar, a hovered row, the sign-in page |
+| `--panel` | `#FFFFFF` | The page, dialogs, menus |
 | `--chosen` | `#E8EBEE` | The chosen row, the chosen segment (new) |
 | `--line` | `#E4E7EA` | The edge of a floating thing, a spreadsheet's grid |
 | `--edge` | `#D0D5DA` | Control borders |
@@ -53,14 +54,14 @@ Each colour has one job.
 | `--ink` | `#1F2328` | Text, the current tab, a switch that is on |
 | `--accent` | `#D04A02` | Act here (see below) |
 | `--accent-hover` | `#B84102` | The primary button under the pointer |
-| `--accent-text` | `#A83B00` | The word in a "Review required" label |
-| `--accent-soft` | `#FDF1EA` | The tint of a "Review required" label |
+| `--accent-text` | `#A83B00` | A status word or a count the person must act on |
+| `--accent-soft` | `#FDF1EA` | Not used by any part today; kept as the soft tint of the accent |
 | `--err` | `#B42318` | Failure text |
 | `--err-soft` | `#FDECEA` | The tint of a failure |
 
 - **Orange means "act here", and nothing else.** It appears on the one
-  primary button, a "Review required" label, a figure's comment mark and the
-  count of items that need you. Being where you are is not acting: the
+  primary button, a "Review required" word, a figure's mark that needs you
+  and the count of items that need you. Being where you are is not acting: the
   current tab, a switch that is on and a chosen row or figure are ink and
   grey. A screen where orange marks something the person need not act on is
   wrong.
@@ -82,7 +83,7 @@ Three sizes and no others:
 |---|---|
 | 20 / 28 | The page title, one per page |
 | 14 / 22 | Everything else, section and dialog titles included |
-| 12 / 16 | Status labels and counts only |
+| 12 / 16 | Counts only. A status word is 14, as body text |
 
 **Two weights, and semibold is rare.** Semibold is for the page title and
 for section and dialog titles. Nothing else is bold: not a statement's
@@ -113,9 +114,13 @@ If a screen looks cramped, remove something. Do not shrink the gaps.
 Owner's call on 1 Dec 2026: the many row and border lines felt busy. Things
 are grouped by space and by soft grey fills.
 
-- **Panels** are white on the grey page, with no border and no shadow.
-- **The sidebar** sits on the page grey, with no line on its edge. The
+- **The page is white** (owner, 10 Dec 2026). A section sits on it with no
+  card, no border and no shadow, and sections are set apart by space. The
+  words stay on the same edges as before: only the card is gone.
+- **The sidebar** is the one grey surface, with no line on its edge. The
   current item has the `--chosen` fill.
+- **The side panel** of a run has one `--line` edge on its left, because it
+  scrolls on its own beside the work.
 - **Tables** have no lines between rows. The header row is muted words on
   the panel. Rows are told apart by their height and by the grey fill under
   the pointer. A long list may use a `--bg` fill on every other group, never
@@ -150,10 +155,11 @@ No pills. The only round shapes are the switch and its knob.
   items.
 - 28 for the compact button and the icon button. Only inside a table row, a
   toolbar or a card. Never beside a 36 control.
-- 44 for a records table row. 36 for a statement row and a table header.
+- 48 for a records table row. 40 for a statement row. 36 for a table
+  header. (Owner, 10 Dec 2026: was 44 and 36, for a calmer page.)
 - 64 for the page header and the sidebar's top row, so the page title and
   the app's name sit on one line.
-- 24 for a status label and a count.
+- 24 for a status word's line and a count.
 
 ## Alignment
 
@@ -282,20 +288,32 @@ feel familiar. The patterns are borrowed; no library is installed.
 | Pick from a list | `Select` | The browser's own customizable select in the app's look, opening a list in the `Menu` look with a tick on the chosen item. |
 | A list of choices | `Menu` | White, radius 10, line border and shadow. Items 36 high, radius 6. Hover is the page grey. |
 | Type text | `TextInput`, `TextArea` | White, grey border. An error turns the border red. |
-| A state | `Status` | A word in a small label (see below) |
-| A container | `Panel` | White, radius 10, padding 24 |
+| A state | `Status` | A plain word (see below) |
+| A container | `Panel` | No fill of its own, padding 24 |
+| Something loading | `Skeleton` | Grey bars in the shape of what is coming |
 | Rows of records | `Table` | No row lines. Hover grey, chosen `--chosen`. |
 | A question that blocks | `Dialog` | The browser's own `<dialog>`: title, one sentence, buttons at the bottom right. |
 | A failure | `Failure` | A red-tint box with what happened and what to do |
-| Nothing to show | Empty state | One short sentence and the one action |
+| Nothing to show | Empty state | One short sentence, and the one action where there is one |
 | A quiet confirmation | `Toast` | Ink fill, radius 6, bottom centre, with Undo where the action can be undone. See "Feedback after an action". |
 
 ### Status
 
-A status is a word in a small label, radius 6, never a pill or a dot. Grey
-for every normal state (Queued, Running, Complete, Locked). Orange tint for
-"Review required". Red tint for "Failed". Colour appears only when the
-reader has to act.
+A status is a plain word with no fill, never a label, a pill or a dot
+(owner, 10 Dec 2026: filled labels on every row were hard on the eye).
+Muted grey for every normal state (Queued, Running, Complete, Locked).
+Orange words for "Review required". Red words for "Failed". Colour appears
+only when the reader has to act.
+
+**In a statement the row carries a mark, not a word.** A figure the agent
+has a remark on has a small corner mark: grey for a remark, orange when the
+person must act. The row's word shows when the row is under the pointer,
+holds keyboard focus or is chosen, and its place is kept so nothing shifts.
+The reason is in the hint and in the side panel. A failure keeps its word
+at all times, in red.
+
+**A count is a plain number.** Orange when it counts what the person must
+act on, muted grey otherwise.
 
 ## Behaviour
 
@@ -373,9 +391,11 @@ wraps, a figure in the billions, a negative in brackets.
 
 ## Interaction and motion
 
-Quiet and quick. Every interaction answers the person within a tenth of a
-second, and movement only explains where something came from or what just
-changed. Nothing moves for decoration.
+**The level is quiet** (owner, 10 Dec 2026). Every moment in the taste
+folder's "moments that must respond" answers, briefly and over a short
+distance. Every interaction answers the person within a tenth of a second,
+and movement only explains where something came from or what just changed.
+Nothing moves for decoration.
 
 ### The values
 
@@ -389,10 +409,14 @@ The whole set. Adding one needs the owner's agreement.
 | `--pause` | 0.4s | The wait before a hint opens on hover, and before a working sign shows |
 | `--changed` | 1s | The fade of the fill on a figure that changed under the person |
 | `--rise` | 4px | The only distance anything travels while it fades in |
+| `--view` | 0.2s | A tab or a page cross-fading to the next |
+| `--press` | 0.97 | How far a button shrinks while it is held |
+| `--grow` | 0.96 | The size a dialog, menu or hint grows from as it opens |
 | `--ease` | `cubic-bezier(.16, 1, .3, 1)` | The one curve: fast start, soft finish, no overshoot |
 
-Only opacity, colour and that 4px rise move. Nothing animates width,
-height, top, left or scale.
+Opacity, colour, the 4px rise, the press and the grow move. A row that
+arrives or leaves opens or closes its own height. Nothing else animates
+width, height, top or left.
 
 ### Every control's states
 
@@ -403,7 +427,7 @@ item, switch, field) and looks the same everywhere.
 |---|---|---|
 | Rest | As drawn in "Shared parts" | |
 | Hover | One shade: page grey under a quiet control or row (white on the grey sidebar, and white for a figure or line name on its grey statement row), `--accent-hover` on the primary button, `--edge` darkens to `--muted` on a field | `--enter` in and out |
-| Pressed | The same shade as hover. No shrink, no press-in | None |
+| Pressed | The hover shade, and a button or sidebar link shrinks to `--press` while held | `--exit` |
 | Keyboard focus | A 2px ink ring, 2px outside the box (inside a table cell, 2px inside). Only from the keyboard (`:focus-visible`) | Appears at once |
 | Chosen | `--chosen` fill, or the ink underline for a tab | At once |
 | Unavailable | Muted words, no hover shade. Stays focusable (`aria-disabled`) and its hint says why: "Finish the run first." | None |
@@ -412,7 +436,7 @@ item, switch, field) and looks the same everywhere.
 - **The pointer turns to a hand only on things that act.** A static row, a
   label or a figure that cannot be edited keeps the arrow and gets no hover
   shade.
-- **Hover never lifts, grows, glows or adds a shadow.** Only the shade
+- **Hover never lifts, grows, glows or adds a shadow.** Only a press shrinks. Only the shade
   changes. Something that can be dragged (the panel splitter) shows its
   line and the resize pointer on hover; nothing else moves.
 
@@ -459,33 +483,41 @@ It is the app's tooltip, and there is one kind of each.
   happened ("Figure updated.") with Undo. It rises 4px into the bottom
   centre, stays 6 seconds, waits while the pointer or focus is on it, and
   a new toast replaces the old one. It never asks a question.
-- **Saving is quiet.** Nothing shows for a save under `--pause`. A longer
-  save shows "Saving" in muted words in the page header, then "Saved" with
-  the time. A failed save turns the figure's text red, keeps what was
+- **Saving is quiet.** A save shows "Saving" in muted words in the page
+  header, then "Saved" with the time. No pop-up for a routine save. A failed save turns the figure's text red, keeps what was
   typed, and says why beside it.
 - **What changed under the person is pointed out once.** A figure filled
   by the agent, restored by Undo or changed by another person gets the
-  `--chosen` fill, which fades over `--changed`. Nothing else blinks,
-  pulses or counts up.
+  `--chosen` fill, which fades over `--changed`. A count that changes
+  fades up into place once. Nothing else blinks, pulses or counts up.
+- **Copy answers in place.** The button reads "Copied" for a moment, then
+  returns, and keeps its width.
+- **Loading shows the shape of what is coming.** Still grey bars where the
+  rows will be, with no shimmer, so nothing shifts when the rows arrive.
 
 ### What moves, and how
 
 | Thing | Arrives | Leaves |
 |---|---|---|
-| Menu, dropdown list | Fades in with `--rise` from its trigger, `--enter` | Fades, `--exit` |
-| Dialog | The backdrop fades in; the dialog fades in with `--rise`, `--enter` | Fades, `--exit` |
-| Hint | Fades, `--enter` | Fades, `--exit` |
+| Menu, dropdown list | Fades and grows from `--grow`, from its trigger's corner, `--enter` | Fades and shrinks, `--exit` |
+| Dialog | The backdrop fades in; the dialog fades and grows from `--grow`, `--enter` | Fades and shrinks, `--exit` |
+| Hint | Fades and grows from `--grow`, `--enter` | Fades, `--exit` |
 | Toast | Fades in with `--rise`, `--enter` | Fades, `--exit` |
 | Tab underline | Slides to the new tab, `--slide` | |
 | Switch knob | Slides, `--slide` | |
 | Spinner | Turns once every 0.8s | |
-| A page, a panel, a row, a figure | At once, no movement | At once |
+| A page, a tab's content | Cross-fades, `--view`. The sidebar and the header stay still | |
+| A row added or removed by the person | Opens or closes its space; its neighbours slide, `--slide`. The move belongs to the list alone (`slideRows` in `web/src/swap.ts`), so the rest of the page stays usable | Same |
+| A count | The new number fades up `--rise`, `--slide` | |
+| A figure | At once, no movement | At once |
+| Filling the mTool workbook | The product's one crafted moment: a tick draws once and the result is stated. Under 0.6s, never blocks | |
 
 ### Never
 
-Bounce, overshoot, scale on hover or press, lift or shadow on hover, a
-shimmer on loading bars, staggered rows, numbers that count up, parallax,
-decorative spinning icons, confetti, anything that plays on its own.
+Bounce, overshoot, scale on hover, lift or shadow on hover, a shimmer on
+loading bars, staggered rows, content that animates in on every page load,
+numbers that count up, parallax, decorative spinning icons, confetti,
+anything that plays on its own, anything routine longer than 0.4s.
 
 ### Less motion
 
@@ -504,9 +536,10 @@ a fade) and a spinner that turns slowly, once every 3 seconds.
 - **Say each thing once.** A title appears in one place. A status appears
   once per row.
 - **No decoration.** No dots, coloured edge lines, emoji, icons beside
-  headings, gradients or tinted backgrounds for emphasis. A figure with a
-  comment carries a small orange corner mark, as in a spreadsheet. A figure
-  the agent was unsure of carries a grey one.
+  headings, gradients or tinted backgrounds for emphasis. A figure carries
+  a small corner mark, as in a spreadsheet: orange when the person must
+  act, grey for a remark. No stat cards: a result is a plain line with its
+  number at the right.
 - **Icons only on icon buttons** and the dropdown chevron. Everywhere else,
   words.
 - **One primary button per view.** Going somewhere is a link, not a button.
@@ -528,8 +561,26 @@ its own sake, British spelling.
   the report's own wording.
 - **AI output is as short as the system's own words.** An agent's reason is
   one plain sentence, not a paragraph.
-- **One word per thing** on every screen: a "run", a "statement", a
-  "note", a "placement", "Review required".
+- **One word per thing** on every screen (the word list below).
+- **No contractions** ("cannot", "is not"), no middle dots between facts,
+  no "(s)": write the singular or the plural.
+- **No internal words.** A check, a stage or a field is shown by its plain
+  name, never its code name.
+
+The word list. Each thing has this one name everywhere:
+
+| Thing | Word |
+|---|---|
+| One company's filing job | run |
+| A primary financial statement | statement |
+| A note to the accounts | note |
+| Where a figure or note goes in the template | placement |
+| The Excel file mTool reads | mTool workbook (never "mTool file") |
+| The agent's doubt on a figure | Unsure |
+| Waiting on the person | Review required |
+| The list of what needs the person | For review |
+| Doing a statement again | Redo statement |
+| A check that did not pass | Failed |
 
 Examples:
 
@@ -539,6 +590,26 @@ Examples:
 | A run failed at a stage | "Cash flows could not be read from pages 14 to 15. Redo statement." |
 | The agent was unsure | "Two lines on page 9 could both be other receivables." |
 | Nothing to review | "Nothing needs you." |
+
+## Signature
+
+What makes this product recognisable. Proposed 10 Dec 2026; the owner
+approved the look it comes from.
+
+- **It reads like a printed set of accounts.** A white page, figures in
+  tabular numbers, a single rule above a total and a double rule under the
+  final one, and almost nothing else drawn. It suits a tool whose output is
+  a statutory filing.
+- **The corner mark.** One small device carries every remark on a figure,
+  and its reason is always one pointer movement away. It keeps the
+  statement clean while nothing is hidden.
+
+## Never
+
+The taste folder's "Never in an app" list holds here, and this product
+adds: no filled status labels, no stat cards, no cards inside dialogs, no
+dots, no pills, no green or amber, no black surfaces, no helper text under
+fields, no icons beside headings.
 
 ## Figures
 
@@ -554,6 +625,25 @@ shown as balanced when it is not.
 3. Check every state in a browser, and run the alignment checks on each.
 4. If you change a token or a shared part, update the board and this file in
    the same step.
+
+## What changed on 10 Dec 2026
+
+Approved from `prototypes/livelier/`. Each line names the taste principle
+behind it.
+
+1. **A status is a plain word, and a statement row carries a mark** (Every
+   visual device carries meaning; owner: the filled labels were hard on the
+   eye).
+2. **The page is white and sections have no card** (Space shows what
+   belongs together).
+3. **Taller rows:** 40 in a statement, 48 in a table.
+4. **The motion level is named "quiet" and every moment responds** (motion
+   taste, 8 Dec): press, cross-fade, growing dialogs and menus, sliding
+   rows, a count that fades up, loading shapes, Saving and Saved. Press
+   shrink and the grow are no longer on the Never list.
+5. **One crafted moment:** filling the mTool workbook.
+6. **Signature, the word list and one Never section added** (design-md
+   taste).
 
 ## What changed from the 30 Nov version
 

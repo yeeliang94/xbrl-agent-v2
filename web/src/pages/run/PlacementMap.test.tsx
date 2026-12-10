@@ -185,7 +185,7 @@ describe("Placement map", () => {
     fireEvent.click(row("Contingent liabilities"));
     expect(
       await screen.findByText(
-        "This note is in no field, so it would be left out of the mTool file.",
+        "This note is in no field, so it would be left out of the mTool workbook.",
       ),
     ).toBeInTheDocument();
     fireEvent.change(screen.getByRole("textbox", { name: "Find a field" }), {
