@@ -30,4 +30,20 @@ describe("Saving and Saved", () => {
     await act(() => saving(async () => Promise.reject(new Error("no"))).catch(() => {}));
     expect(screen.getByTestId("said").textContent).toBe(before);
   });
+
+  it("says nothing on a new screen about a save the last screen left on its way", async () => {
+    render(<Said />);
+    let finish = (_: boolean) => {};
+    let old: Promise<boolean>;
+    act(() => void (old = saving(() => new Promise<boolean>((r) => (finish = r)))));
+    act(() => forgetSaved());
+    expect(screen.getByTestId("said")).toHaveTextContent("");
+    await act(() => saving(async () => true));
+    expect(screen.getByTestId("said").textContent).toMatch(/^Saved/);
+    await act(async () => {
+      finish(true);
+      await old;
+    });
+    expect(screen.getByTestId("said").textContent).toMatch(/^Saved/);
+  });
 });
