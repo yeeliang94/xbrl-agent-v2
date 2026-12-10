@@ -208,7 +208,7 @@ export function changedCells(report: RoundReport | null): Set<string> {
 export const isUnsure = (row: StatementRow, key?: string) =>
   row.status === "unsure" || row.certainty === "unsure" || (key !== undefined && row.cells[key]?.certainty === "unsure");
 
-/** The line's status word. `quietUnsure` leaves "Unsure" out when the grid marks the figures with a grey corner mark. */
+/** The line's status word. `quietUnsure` leaves "Unsure" out when the grid marks the figures with their own orange corner mark. */
 export function rowStatus(statement: Statement, row: StatementRow, changed: Set<string>, quietUnsure = false): { kind: StatusKind; word: string } | null {
   if (row.status === "does_not_tally") return { kind: "failure", word: "Does not tally" };
   if (row.status === "differs_from_report") return { kind: "neutral", word: "Differs from report" };

@@ -42,7 +42,8 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
   const rows = useRef<HTMLDivElement>(null);
 
   async function change(lines: string[]) {
-    if (!guidance) return;
+    // One change at a time: a second sent before the first is shown would carry the old version and be refused.
+    if (!guidance || saving) return;
     setSaving(true);
     setError("");
     try {
