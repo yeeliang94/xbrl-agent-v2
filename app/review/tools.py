@@ -16,6 +16,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
 
 from app import db
+from app.utils.words import counted
 from app.checks.runner import read_checks
 from app.extraction import tools as figure_tools
 from app.extraction.checking import ACTION, check_pages
@@ -201,7 +202,7 @@ def move_figures(ctx: RunContext[ReviewDeps], moves: list[Move], note: Optional[
                 out.append(f"- {source.id} {source.name}: not moved, and nothing of this move was saved. {exc}")
     if moved:
         deps.writes += 1
-        deps.event("moved", clean_note(note) or f"Moved {moved} figure(s).",
+        deps.event("moved", clean_note(note) or f"Moved {counted(moved, 'figure')}.",
                    {"moves": [f"{m.field}>{m.to_field} {m.period}" for m in moves]})
     return "\n".join([f"Moved {moved} of {len(moves)}."] + out + ["", _report_text(deps)])
 

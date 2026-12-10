@@ -96,8 +96,8 @@ function NoteFiguresTable({ figures, sel, comments, onSelect }: { figures: NoteF
         isOn={(row, column) => sel?.kind === "figure" && sel.row === figures.rows.indexOf(row) && sel.column === column.key}
         cellMarked={(row, column) => marked.has(row.cells[column.key]?.figure_id ?? -1)}
         cellUnsure={(row, column) => isUnsure(row, column.key)}
-        // An unsure figure carries a grey corner mark; a line with no figure to mark keeps the word.
-        status={(row) => (figureUnsure(row) && !hasValue(row) ? { kind: "neutral", word: "Unsure" } : null)}
+        // An unsure figure carries the orange corner mark; a line with no figure to mark carries it on its name.
+        status={(row) => (figureUnsure(row) && !hasValue(row) ? { kind: "attention", word: "Unsure" } : null)}
         onCell={(row, column) => onSelect({ kind: "figure", row: figures.rows.indexOf(row), column: column.key })}
       />
     </div>

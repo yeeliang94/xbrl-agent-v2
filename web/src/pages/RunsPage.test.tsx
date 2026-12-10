@@ -332,7 +332,7 @@ describe("Deleting a run", () => {
     render(<RunsPage user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("heading")).toHaveTextContent("This run can't be deleted yet");
+    expect(dialog.getByRole("heading")).toHaveTextContent("This run cannot be deleted yet");
     expect(dialog.getByText("Contoh Logistik Sdn. Bhd. 2025 is still extracting. Stop it or wait until it finishes, then delete it.")).toBeInTheDocument();
     expect(dialog.getAllByRole("button").map((b) => b.textContent)).toEqual(["Close"]);
     fireEvent.click(dialog.getByRole("button", { name: "Close" }));
@@ -347,7 +347,7 @@ describe("Deleting a run", () => {
     render(<RunsPage user={member} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByRole("heading")).toHaveTextContent("This run isn't yours to delete");
+    expect(dialog.getByRole("heading")).toHaveTextContent("This run is not yours to delete");
     expect(dialog.getByText("Only its owner, Farid, or an admin can delete Contoh Logistik Sdn. Bhd. 2025.")).toBeInTheDocument();
     expect(dialog.getAllByRole("button").map((b) => b.textContent)).toEqual(["Close"]);
   });

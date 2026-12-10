@@ -22,6 +22,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from app import db
+from app.utils.words import counted
 from app.notes import look_tools, source, store
 from app.notes import tools as notes_tools
 from app.review import note_parts
@@ -281,7 +282,7 @@ def redo_notes(ctx: RunContext[ReviewDeps], redos: list[Redo], note: Optional[st
         out.append(f"- Note id {r.note_id}: copied again from its pages with the plain look.")
     if done:
         deps.writes += 1
-        deps.event("redo", clean_note(note) or f"Copied {done} note(s) again from their pages.", {"notes": done})
+        deps.event("redo", clean_note(note) or f"Copied {counted(done, 'note')} again from their pages.", {"notes": done})
     return "\n".join(out + ["", _report_text(deps)])
 
 

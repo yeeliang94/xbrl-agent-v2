@@ -57,9 +57,9 @@ describe("Compare", () => {
     const onOpen = vi.fn();
     render(<CompareView runId={1} onOpen={onOpen} />);
     await screen.findByText("Differences");
-    const stats = document.querySelector(".stats") as HTMLElement;
-    expect(within(stats).getByText("91.7%").nextSibling).toHaveTextContent("Complete and accurate");
-    expect(within(stats).getByText("95%").nextSibling).toHaveTextContent("Completeness");
+    const stats = document.querySelector(".fill-counts") as HTMLElement;
+    expect(within(stats).getByText("Complete and accurate").nextSibling).toHaveTextContent("91.7%");
+    expect(within(stats).getByText("Completeness").nextSibling).toHaveTextContent("95%");
     expect(screen.getByText("Seri Maju 2025 mTool.xlsx")).toBeInTheDocument();
     // A score with nothing to divide by is a dash, never 0.
     const sofp = screen.getAllByText("Financial position")[0].closest("tr")!;
@@ -116,8 +116,8 @@ describe("Compare", () => {
     serve(comparison);
     render(<Screen />);
     await screen.findByText("Differences");
-    const stats = document.querySelector(".stats") as HTMLElement;
-    expect(within(stats).getByText("94.7%").nextSibling).toHaveTextContent("Notes in the same field");
+    const stats = document.querySelector(".fill-counts") as HTMLElement;
+    expect(within(stats).getByText("Notes in the same field").nextSibling).toHaveTextContent("94.7%");
     expect(screen.getByRole("radio", { name: /Figures/ })).toHaveTextContent("Figures1");
     const tab = screen.getByRole("radio", { name: /Notes/ });
     expect(tab).toHaveTextContent("Notes2");
@@ -168,14 +168,14 @@ describe("Compare", () => {
     const first = render(<Screen />);
     fireEvent.click(await screen.findByRole("radio", { name: /Notes/ }));
     expect(screen.getByText("Every note is in the same field.")).toBeInTheDocument();
-    expect(within(document.querySelector(".stats") as HTMLElement).getByText("100%").nextSibling).toHaveTextContent("Notes in the same field");
+    expect(within(document.querySelector(".fill-counts") as HTMLElement).getByText("Notes in the same field").nextSibling).toHaveTextContent("100%");
     first.unmount();
 
     serve({ ...comparison, notes: null });
     render(<Screen />);
     fireEvent.click(await screen.findByRole("radio", { name: /Notes/ }));
     expect(screen.getByText("The workbook has no notes.")).toBeInTheDocument();
-    expect(within(document.querySelector(".stats") as HTMLElement).queryByText("Notes in the same field")).toBeNull();
+    expect(within(document.querySelector(".fill-counts") as HTMLElement).queryByText("Notes in the same field")).toBeNull();
   });
 
   it("writes scores as percentages", () => {

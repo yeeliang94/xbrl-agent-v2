@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Check, FigurePlace, NoteDifference, RunDetail, RunStatus, Statement, StatementCode } from "../../api";
-import { hrefFor } from "../../router";
+import { hrefFor, AddressWritten } from "../../router";
 import { checkStatement } from "./ChecksView";
 import type { OpenOptions } from "./NeedsYouTab";
 import type { noteGroups } from "./noteList";
@@ -255,7 +255,7 @@ export function useRunScreenSync(screen: RunScreen, { runId, run, statements, st
     if (view) window.history.pushState(null, "", href);
     else window.history.replaceState(null, "", href);
     // pushState does not say the address changed: the router is told, so it keeps step.
-    window.dispatchEvent(new HashChangeEvent("hashchange"));
+    window.dispatchEvent(new AddressWritten());
   }, [section, noteView, sheet, runId]);
 
 

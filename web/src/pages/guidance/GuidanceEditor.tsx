@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { saving as track } from "../../saving";
+import { slideRows } from "../../swap";
 import { ApiError, errorMessage, type Guidance } from "../../api";
 import { Button } from "../../components/Button";
 import { Icon, IconButton } from "../../components/IconButton";
@@ -37,18 +39,26 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
     void reload();
   }, [reload]);
 
+  const rows = useRef<HTMLDivElement>(null);
+
   async function change(lines: string[]) {
-    if (!guidance) return;
+    // One change at a time: a second sent before the first is shown would carry the old version and be refused.
+    if (!guidance || saving) return;
     setSaving(true);
     setError("");
     try {
-      setGuidance(await save(guidance.version, lines));
-      setTyped("");
+      const saved = await track(() => save(guidance.version, lines));
+      // The controls open again with the saved version, not before it: the slide draws a moment later,
+      // and a change sent in between would carry the old version and be refused.
+      slideRows(rows.current, () => {
+        setGuidance(saved);
+        setTyped("");
+        setSaving(false);
+      });
     } catch (failure) {
       setError(errorMessage(failure));
       // Someone else saved first: show their version.
       if (failure instanceof ApiError && failure.status === 409) await reload();
-    } finally {
       setSaving(false);
     }
   }
@@ -65,6 +75,7 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
         )}
       </div>
       {guidance && lines.length === 0 && readOnly && <p className="meta">No guidance.</p>}
+      <div className="guide-rows" ref={rows}>
       {lines.map((text, index) => (
         <div className="gl" key={text}>
           <span>{text}</span>
@@ -75,6 +86,7 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
           )}
         </div>
       ))}
+      </div>
       {!readOnly && guidance && (
         <div className="bar">
           <TextInput

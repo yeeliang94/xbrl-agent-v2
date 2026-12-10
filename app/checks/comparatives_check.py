@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import sqlite3
 
+from app.utils.words import counted
 from app.catalog.lookup import RunFamily
 from app.checks.figures_view import CheckContext
 from app.checks.framework import CheckResult, when
@@ -110,6 +111,6 @@ class PriorYearComparativesCheck:
                         f"{fmt_amount(read)}, a difference of {fmt_amount(round(abs(read - kept), 2))}.")
             problems.append(text + (f" See page {i['page']}." if i["page"] else ""))
         coverage = (f"{len(compared)} of {len(items)} figures kept from last year's workbook were compared with "
-                    "the report." + (f" {accepted} difference(s) were accepted by a person." if accepted else ""))
+                    "the report." + (f" {counted(accepted, 'difference')} {'was' if accepted == 1 else 'were'} accepted by a person." if accepted else ""))
         status = "warning" if problems or len(compared) < len(items) else "passed"
         return CheckResult(self.name, status, period="PY", message=" ".join(problems + [coverage]))

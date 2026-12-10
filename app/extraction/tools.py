@@ -17,6 +17,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
 
 from app import db
+from app.utils.words import counted
 from app.agents import pages
 from app.runs.events import clean_note
 from app.scope.fields import statement_words
@@ -325,7 +326,7 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
     refused = len(planned) - len(saved_now)
     head = _head(len(saved_now), len(planned), refused, compared_now)
     points = _new_points(deps, _saved(deps, entity), saved_now, entity) if saved_now else []
-    said = (f"Saved {len(saved_now)} figure(s){f', {refused} refused' if refused else ''}." if planned or not kept
+    said = (f"Saved {counted(len(saved_now), 'figure')}{f', {refused} refused' if refused else ''}." if planned or not kept
             else head)
     deps.event("saved", clean_note(note) or said,
                {"saved": [f"{fid} {p}" for fid, p in saved_now], "points": len(points)},
@@ -404,7 +405,7 @@ def clear_for(deps: FiguresDeps, figures: list[FigureClear], note: Optional[str]
                     out.append(f"- {f.id} {f.name}: {period} not cleared. {exc}")
     if cleared:
         deps.writes += 1
-        deps.event("cleared", clean_note(note) or f"Cleared {cleared} figure(s).")
+        deps.event("cleared", clean_note(note) or f"Cleared {counted(cleared, 'figure')}.")
     return f"Cleared {cleared}.\n" + "\n".join(out)
 
 

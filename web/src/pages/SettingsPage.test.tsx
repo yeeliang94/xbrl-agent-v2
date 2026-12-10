@@ -100,9 +100,9 @@ describe("Settings page", () => {
     const real = fetch.getMockImplementation()!;
     fetch.mockImplementation((input, init) => (String(input) === "/api/models" ? models : real(input, init)));
     show(admin, "System");
-    expect(screen.getByText("Loading settings")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading settings" })).toBeInTheDocument();
     await new Promise((resolve) => setTimeout(resolve, 20));
-    expect(screen.getByText("Loading settings")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading settings" })).toBeInTheDocument();
     expect(screen.queryByLabelText("Reading")).not.toBeInTheDocument();
     answer(new Response(JSON.stringify({ models: [] }), { status: 200, headers: { "Content-Type": "application/json" } }));
     expect(await screen.findByLabelText("Reading")).toBeInTheDocument();

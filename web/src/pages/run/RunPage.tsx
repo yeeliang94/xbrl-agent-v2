@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
+import { forgetSaved, saving, useSaving } from "../../saving";
+import { swap } from "../../swap";
 import { api, errorMessage, type User } from "../../api";
 import { Button } from "../../components/Button";
 import { QuestionCard } from "../../components/QuestionCard";
@@ -55,6 +57,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const { why, arrival, section, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, firstComment, noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote } = screen;
   const { openSection, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck } = screen;
   const [traces, setTraces] = useState(false);
+  // A save by the person: "Saving", then "Saved" with the time, quietly in the page header.
+  const saved = useSaving();
+  useEffect(() => forgetSaved, [runId]);
   const [filling, setFilling] = useState(false);
   const [redoAsked, setRedoAsked] = useState(false);
   const [page, setPage] = useState<number | null>(null);
@@ -198,9 +203,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
     template: openTemplate,
     open: section === "notes" && noteView && noteView.kind !== "template" ? noteView : null,
     working: notesWorking,
-    onTemplate: screen.openTemplate,
-    onItem: (item: (typeof groups)[number]["items"][number]) => showNote({ kind: item.kind, id: item.id }),
-    map: { on: section === "placement", count: extracting ? 0 : mapLook, onOpen: openMap },
+    onTemplate: (g: (typeof groups)[number]) => swap(() => screen.openTemplate(g)),
+    onItem: (item: (typeof groups)[number]["items"][number]) => swap(() => showNote({ kind: item.kind, id: item.id })),
+    map: { on: section === "placement", count: extracting ? 0 : mapLook, onOpen: () => swap(openMap) },
   };
 
   const openReport = isReport(section) ? reports.data?.reports.find((r) => r.report === section) ?? null : null;
@@ -257,7 +262,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
 
   return (
     <>
-      <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={openSection} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} sheets={sheetsNav} />
+      <RunNav statements={statements} layouts={layouts} section={section} counts={counts} working={working} onSection={(next) => swap(() => openSection(next))} notes={notesNav} reports={reports.data?.reports ?? []} reportsWorking={reportsWorking} sheets={sheetsNav} />
       <div className="page-header">
         <h1>{run.company ?? run.filename ?? ""}</h1>
         <RunState run={run} events={events} asking={asking} />
@@ -265,6 +270,11 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
         {actionError && (
           <span className="error" role="alert">
             {actionError}
+          </span>
+        )}
+        {saved && (
+          <span className="meta mono" role="status">
+            {saved}
           </span>
         )}
         <Button variant="quiet" onClick={() => setTraces(true)}>
@@ -391,7 +401,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
               kept={keptFigures}
               onEdit={async (row, column, value) => {
                 try {
-                  const saved = await saveFigure(runId, statement!, row, column, value);
+                  const saved = await saving(() => saveFigure(runId, statement!, row, column, value));
                   if (saved) {
                     await data.refresh();
                     toast(updatedToast(runId, saved, data.refresh, toast));

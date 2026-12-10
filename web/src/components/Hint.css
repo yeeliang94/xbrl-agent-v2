@@ -7,10 +7,15 @@
   margin: var(--space-2);
   overflow: visible;
   opacity: 0;
-  transition: opacity var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+  scale: var(--grow);
+  transition: opacity var(--exit), scale var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
 }
-.hint-tip:popover-open, .hint-card:popover-open { opacity: 1; transition-duration: var(--enter); }
-@starting-style { .hint-tip:popover-open, .hint-card:popover-open { opacity: 0; } }
+/* A hint grows from the side of the thing it explains; the middle of that side, as a hint with no room
+   below opens above. */
+.hint-tip { transform-origin: center; }
+.hint-card { transform-origin: center right; }
+.hint-tip:popover-open, .hint-card:popover-open { opacity: 1; scale: 1; transition-duration: var(--enter); transition-timing-function: var(--ease); }
+@starting-style { .hint-tip:popover-open, .hint-card:popover-open { opacity: 0; scale: var(--grow); } }
 /* The name of an icon button: dark, small, under the button (a toolbar runs sideways, so a hint beside a
    button would cover the next one). */
 .hint-tip {

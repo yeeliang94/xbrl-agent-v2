@@ -199,7 +199,7 @@ describe("Users", () => {
   it("says when the users cannot be loaded and tries again", async () => {
     let fail = true;
     show(mira, "Users", { "GET /api/admin/users": () => (fail ? { status: 500, body: { detail: "The users could not be loaded." } } : { body: { users: [account(mira)] } }) });
-    expect(screen.getByText("Loading users")).toBeInTheDocument();
+    expect(screen.getByRole("status", { name: "Loading users" })).toBeInTheDocument();
     expect(await screen.findByRole("alert")).toHaveTextContent("The users could not be loaded.");
     fail = false;
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));

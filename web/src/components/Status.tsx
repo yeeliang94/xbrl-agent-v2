@@ -4,9 +4,9 @@ import "./Status.css";
 export type StatusKind = "finished" | "attention" | "check" | "neutral" | "failure" | "working";
 
 /**
- * A status is a word in a small label, with no dot (docs/design.md).
- * It is grey for every normal state. Attention (the user must review) has the
- * orange tint and a failure the red tint. Working keeps its spinner.
+ * A status is a plain word, with no fill and no dot (docs/design.md).
+ * It is grey for every normal state, orange when the person must act and red
+ * for a failure. Working keeps its spinner.
  */
 export function Status({ kind, children }: { kind: StatusKind; children: string }) {
   return (

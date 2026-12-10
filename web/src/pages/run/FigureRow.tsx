@@ -116,6 +116,15 @@ export interface FigureRowProps {
 const signature = (p: FigureRowProps) =>
   JSON.stringify([p.index, p.label, p.status, p.rowClass, p.labClass, p.cells, p.editing, p.hintPrefix, p.hasLine]);
 
+/** A finding on the line carries a corner mark at rest; the person's own edits and changes do not. */
+const FOUND = new Set(["Does not tally", "Differs from report", "Lines empty", "Unsure"]);
+
+/** The hint behind a mark closes once its figure is chosen: the side panel then says the same thing. */
+function closeHint(id: string) {
+  const hint = document.getElementById(id);
+  if (hint?.matches?.(":popover-open")) hint.hidePopover();
+}
+
 /** A figure's digits end on the column's figure edge: a negative's closing bracket hangs in a fixed slot
  * after it, and a positive keeps the slot empty, as in a printed report (docs/design.md, Figures). */
 function hang(text: string) {
@@ -141,7 +150,7 @@ export const FigureRow = memo(
       <div className="lab-in">
         <span className="lab-name">{label}</span>
         {status && (
-          <span className="row-status">
+          <span className={FOUND.has(status.word) ? "row-status found" : "row-status"}>
             <Status kind={status.kind}>{status.word}</Status>
           </span>
         )}
@@ -173,7 +182,7 @@ export const FigureRow = memo(
                   onCancel={() => actions.current.cancel(index, cell.key)}
                 />
               )}
-              <button type="button" className="cell-btn" hidden={typing} aria-label={`${label}, ${cell.label}`} aria-pressed={cell.on} onClick={() => actions.current.onCell(row, cell.key)} {...(cell.hint ? hintFor(hintId) : {})}>
+              <button type="button" className="cell-btn" hidden={typing} aria-label={`${label}, ${cell.label}`} aria-pressed={cell.on} onClick={() => { closeHint(hintId); actions.current.onCell(row, cell.key); }} {...(cell.hint ? hintFor(hintId) : {})}>
                 <span>{hang(cell.text)}</span>
               </button>
               {cell.hint && (

@@ -156,7 +156,7 @@ function CommentCard({ comment, report, working, onKept, ...props }: { comment: 
           <button type="button" className="loc" onClick={() => onOpen(where)}>
             {commentPlace(comment, props.layouts)}
           </button>
-          {SCOPE_WORDS[comment.scope] && <span className="meta"> · {SCOPE_WORDS[comment.scope]}</span>}
+          {SCOPE_WORDS[comment.scope] && <span className="meta">, {SCOPE_WORDS[comment.scope]}</span>}
         </span>
         {comment.status === "open" && !working && (
           <IconButton label="Remove comment" onClick={() => act(() => api.removeComment(runId, comment.id))}>

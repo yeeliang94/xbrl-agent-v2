@@ -130,7 +130,7 @@ def read_cells(path: str) -> dict[str, Cells]:
     Raises `xlsx_cells.WorkbookUnreadable` or `Refused`."""
     _data, cells = read_workbook(path)
     if not has_taxonomy_names(cells):
-        raise Refused("This is not an mTool workbook, so attach last year's mTool file rolled forward to "
+        raise Refused("This is not an mTool workbook, so attach last year's mTool workbook rolled forward to "
                       "this year.")
     return cells
 

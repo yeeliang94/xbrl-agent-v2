@@ -32,7 +32,7 @@ WRONG_TYPE = "Choose an .xlsx or .xlsm mTool template."
 ALREADY_FILLING = "A fill is already running for this run."
 BUSY = "The run is still working, so fill the mTool workbook when it finishes."
 NOT_SET_UP = "Confirm the run's setup before filling the mTool workbook."
-NOT_READY = "This mTool file is not ready yet."
+NOT_READY = "This mTool workbook is not ready yet."
 NO_FILE = "The filled file is no longer on the server, so fill the template again."
 HAS_STARTING = ("This run fills the workbook attached at setup, so fill the mTool workbook without uploading "
                 "a template.")

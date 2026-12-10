@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { saving } from "../../saving";
 import { api, errorMessage, type Cell, type Comment, type CommentScope, type Statement, type StatementColumn, type StatementRow } from "../../api";
 import { Button } from "../../components/Button";
 import { Segmented } from "../../components/Segmented";
@@ -180,7 +181,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
       source = { page: row.page ?? undefined, printed_label: row.printed_label ?? row.label };
     }
     void act(async () => {
-      const saved = await api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source });
+      const saved = await saving(() => api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source }));
       toast(updatedToast(runId, savedOf(saved), onChanged, toast));
     });
   }
