@@ -27,6 +27,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import ModelRetry, RunContext
 
 from app import db
+from app.utils.words import counted
 from app.notes import source, store, store_reports
 from app.notes.state import NotesDeps
 
@@ -209,7 +210,7 @@ def report_coverage(ctx: RunContext[NotesDeps], routed: Optional[list[Routed]] =
     with db.connect() as conn:
         found = status(conn, deps)
     deps.coverage_open, deps.coverage_at = found.open, deps.writes
-    deps.event("coverage", f"Coverage: {found.placed} note(s) placed, {found.reported} report(s), "
+    deps.event("coverage", f"Coverage: {counted(found.placed, 'note')} placed, {counted(found.reported, 'report')}, "
                            f"{len(found.open)} still open.",
                {"placed": found.placed, "reports": found.reported, "open": len(found.open)})
     head = ("Every note in the list is placed or reported." if not found.open

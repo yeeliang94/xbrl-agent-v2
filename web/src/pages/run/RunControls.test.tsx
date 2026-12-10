@@ -67,7 +67,7 @@ describe("Redo a statement", () => {
     expect(within(dialog).getByText("Cash and bank balances").closest("tr")).toHaveTextContent("Confirmed");
     expect(within(dialog).getByText("Other payables and accruals").closest("tr")).toHaveTextContent("Edited");
     expect(within(dialog).getByRole("switch", { name: "Keep the lines you edited or confirmed" })).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Redo" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Redo statement" }));
     await waitFor(() => expect(onClose).toHaveBeenCalled());
     expect(posted(fetch, "/api/runs/1/statements/SOFP/redo")).toEqual([{ keep_mine: true }]);
     expect(onStarted).toHaveBeenCalled();
@@ -87,7 +87,7 @@ describe("Redo a statement", () => {
     render(<RedoDialog runId={1} statement="SOFP" name="Financial position" open onClose={() => {}} onStarted={() => {}} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("This run still has work in progress");
     expect(screen.queryByRole("switch")).toBeNull();
-    expect(screen.getByRole("button", { name: "Redo" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Redo statement" })).toBeDisabled();
   });
 
   it("is offered on a statement of a run in review and opens the question", async () => {

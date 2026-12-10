@@ -6,6 +6,7 @@
 /* The rows' words start on the panel's content edge (24); a row's fill sticks out 8 past it. */
 .runs-body { flex: 1; min-height: 0; overflow: auto; padding: 0 var(--space-4); }
 /* A quiet button at the start sticks out by its padding, so its word starts on the content edge. */
+.runs-body > .empty, .runs-body > .skel { padding-inline: var(--space-2); }
 .runs-foot { flex: none; height: var(--runs-foot-h); display: flex; align-items: center; gap: var(--space-2); padding: 0 var(--space-5) 0 var(--space-4); }
 .runs-foot .spacer { flex: 1; }
 

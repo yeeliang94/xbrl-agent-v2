@@ -33,7 +33,7 @@ describe("Starting workbook at setup", () => {
   });
 
   it("shows a refused workbook's sentence and offers another", async () => {
-    const sentence = "This is not an mTool workbook, so attach last year's mTool file rolled forward to this year.";
+    const sentence = "This is not an mTool workbook, so attach last year's mTool workbook rolled forward to this year.";
     mockFetch({
       "GET /api/runs/1/starting-workbook": { body: { starting_workbook: null } },
       "POST /api/runs/1/starting-workbook": { status: 422, body: { detail: sentence } },

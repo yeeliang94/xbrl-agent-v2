@@ -15,6 +15,7 @@ import logging
 import sqlite3
 from typing import Any, Optional
 
+from app.utils.words import counted
 from app.catalog.lookup import run_family
 from app.catalog.note_fields import run_note_fields
 from app.catalog.statements import NOT_PREPARED, StatementType, layout_label, printed_layouts
@@ -172,7 +173,7 @@ def _change_setup(conn: sqlite3.Connection, run_id: int, row: sqlite3.Row, value
     _unplace_notes_off_the_filing(conn, run_id, email, reason)
     shown = fields.label(row["field"], value, row["statement"])
     _event(conn, run_id, "setup_changed",
-           f"Setup changed: {words} is now {shown}; {cleared} figure(s) the agent saved were cleared.",
+           f"Setup changed: {words} is now {shown}; {counted(cleared, 'figure')} the agent saved {'was' if cleared == 1 else 'were'} cleared.",
            {"question_id": row["id"], "field": row["field"], "statement": row["statement"],
             "from": row["setup_value"], "to": value, "cleared": cleared, "by": email}, row)
     return cleared

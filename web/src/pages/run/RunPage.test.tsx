@@ -64,7 +64,7 @@ describe("Run screen", () => {
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
     expect(screen.queryByText(/passed their checks/)).not.toBeInTheDocument();
     expect(tab("For review")).toHaveTextContent("3");
-    expect(screen.getByText("Check failed")).toBeInTheDocument();
+    expect(screen.getByText("Failed")).toBeInTheDocument();
     fireEvent.click(screen.getByText("Other receivables, this year"));
     expect(tab("Source")).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByRole("button", { name: "Other receivables, deposits and prepayments, This year" })).toHaveAttribute("aria-pressed", "true");
@@ -113,7 +113,7 @@ describe("Run screen", () => {
     fireEvent.click(await within(slot).findByRole("button", { name: /Checks/ }));
     fireEvent.click(tab("For review"));
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
-    expect(within(document.querySelector(".nyl") as HTMLElement).queryByText("Check failed")).not.toBeInTheDocument();
+    expect(within(document.querySelector(".nyl") as HTMLElement).queryByText("Failed")).not.toBeInTheDocument();
     expect(tab("For review")).toHaveTextContent("2");
     slot.remove();
   });
@@ -511,7 +511,7 @@ describe("Run screen", () => {
     fetch.mockImplementation((input, init) => (String(input) === "/api/runs/1/needs-you" ? needsYou : real(input, init)));
     render(<RunPage runId={1} user={admin} />);
     expect(screen.getByRole("heading", { name: "Loading run" })).toBeInTheDocument();
-    expect(await screen.findByText("Loading items for review")).toBeInTheDocument();
+    expect(await screen.findByRole("status", { name: "Loading items for review" })).toBeInTheDocument();
     answer(new Response(JSON.stringify(needs), { status: 200, headers: { "Content-Type": "application/json" } }));
     expect(await screen.findByText("Other receivables, this year")).toBeInTheDocument();
     expect(screen.queryByText(/passed their checks/)).not.toBeInTheDocument();

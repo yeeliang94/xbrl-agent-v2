@@ -1,15 +1,15 @@
-/* A small number in a grey label. In the sidebar it is a plain number. */
+/* A count is a plain number (docs/design.md, Status; owner, 10 December 2026): orange when it counts what
+   the person must act on, muted grey otherwise. A count that changes fades up into place once. */
 .cnt {
-  min-width: var(--count-h);
-  height: var(--count-h);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--ink);
+  min-width: var(--space-4);
+  color: var(--muted);
   font-size: var(--text-sm);
   line-height: var(--count-h);
   font-variant-numeric: tabular-nums;
-  text-align: center;
+  text-align: right;
   flex: none;
 }
-.cnt.attention { background: var(--accent-soft); color: var(--accent-text); }
+.cnt.attention { color: var(--accent-text); }
+@media (prefers-reduced-motion: no-preference) {
+  .cnt.tick { animation: pop var(--slide) var(--ease); }
+}

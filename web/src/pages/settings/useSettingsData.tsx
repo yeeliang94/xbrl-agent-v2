@@ -1,4 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { saving } from "../../saving";
+import { Panel } from "../../components/Panel";
+import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type Model, type Settings, type SettingsChange } from "../../api";
 
 export interface SettingsData {
@@ -44,7 +47,7 @@ export function useSettingsData(): SettingsData {
     }
   }
 
-  const save = (key: string, change: SettingsChange) => run(key, async () => setSettings(await api.saveSettings(change)));
+  const save = (key: string, change: SettingsChange) => run(key, async () => setSettings(await saving(() => api.saveSettings(change))));
 
   const failure = (key: string) =>
     failed?.key === key ? (
@@ -65,5 +68,9 @@ export function SettingsLoading({ data }: { data: SettingsData }) {
       </p>
     );
   }
-  return data.settings ? null : <p className="empty">Loading settings</p>;
+  return data.settings ? null : (
+    <Panel className="sec">
+      <Skeleton label="Loading settings" />
+    </Panel>
+  );
 }

@@ -1,27 +1,14 @@
-/* A status is a word in a small label, with no dot: grey normally, orange tint
-   when the user must review, red tint for a failure. Working keeps its spinner. */
+/* A status is a plain word, with no fill and no dot (docs/design.md, Status; owner, 10 December 2026):
+   muted grey normally, orange words when the user must review, red words for a failure. Working keeps
+   its spinner. It keeps a label's line height, so a row with a status is as high as one without. */
 .status {
   display: inline-flex;
   align-items: center;
   gap: var(--space-2);
   height: var(--status-h);
-  padding: 0 var(--space-2);
-  border-radius: var(--radius-sm);
-  background: var(--bg);
-  color: var(--ink);
-  font-size: var(--text-sm);
-  line-height: var(--leading-sm);
+  color: var(--muted);
   white-space: nowrap;
 }
-.status.attention { background: var(--accent-soft); color: var(--accent-text); }
-.status.failure { background: var(--err-soft); color: var(--err); }
+.status.attention { color: var(--accent-text); }
+.status.failure { color: var(--err); }
 .status .spin { color: var(--muted); }
-/* On a grey surface (a selected row, a tinted card) the grey label turns white so it still shows. */
-.cm .status, .stat .status, .qc.inset .status, .gl .status,
-.tbl tr.sel .status, .tbl tbody tr.click:hover .status, .grid tr.rsel .status, .ftbl tr.sel .status,
-.grid tbody tr:hover .status, .nyi:hover .status, .ro:hover .status { background: var(--panel); }
-.cm .status.failure, .stat .status.failure, .qc.inset .status.failure, .gl .status.failure,
-.tbl tr.sel .status.failure, .tbl tbody tr.click:hover .status.failure, .grid tr.rsel .status.failure, .ftbl tr.sel .status.failure,
-.grid tbody tr:hover .status.failure, .nyi:hover .status.failure { background: var(--err-soft); }
-.grid tbody tr:hover .status.attention, .nyi:hover .status.attention,
-.tbl tr.sel .status.attention, .tbl tbody tr.click:hover .status.attention { background: var(--accent-soft); }

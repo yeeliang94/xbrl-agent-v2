@@ -34,7 +34,10 @@
   color: var(--muted);
   text-align: left;
   text-decoration: none;
-  transition: background var(--enter), color var(--enter);
+  transition: background var(--enter), color var(--enter), scale var(--exit) var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav a:active, .nav button.nav-link:active { scale: var(--press); }
 }
 /* The sidebar is page grey, so its hover shade is the panel white: one step, and still lighter than chosen. */
 .nav a:hover, .nav button.nav-link:hover { color: var(--ink); background: var(--panel); }

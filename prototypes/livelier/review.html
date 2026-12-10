@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Review screen, livelier prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="livelier.css">
+</head>
+<body>
+<div class="app review">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">XBRL Agent</div>
+    <div class="grp">
+      <a class="ni" href="lists.html">Runs</a>
+      <a class="ni" href="lists.html#settings">Settings</a>
+    </div>
+    <div class="grp">
+      <div class="gl">Statements</div>
+      <a class="ni" href="#" aria-current="page"><span>Financial position</span><span class="n" id="navCount">5</span></a>
+      <a class="ni" href="#"><span>Profit or loss</span><span class="n">8</span></a>
+      <a class="ni" href="#"><span>Cash flows</span><span class="n">18</span></a>
+      <a class="ni" href="lists.html#checks"><span>Checks</span><span class="n">1</span></a>
+      <a class="ni" href="#">Guidance</a>
+      <a class="ni" href="#">Compare</a>
+    </div>
+    <div class="grp">
+      <div class="gl">Reports</div>
+      <a class="ni" href="#">Directors' report</a>
+      <a class="ni" href="#">Statement by directors</a>
+      <a class="ni" href="#">Auditors' report</a>
+    </div>
+    <div class="grp">
+      <div class="gl">Notes</div>
+      <a class="ni" href="#"><span>Placement map</span><span class="n">4</span></a>
+      <a class="ni" href="#">Corporate information</a>
+      <a class="ni" href="#">Accounting policies</a>
+    </div>
+  </nav>
+
+  <div class="rhead">
+    <h1>Seri Maju Trading Sdn. Bhd.</h1>
+    <div class="acts">
+      <span class="saved" id="saved" role="status"></span>
+      <a class="btn primary" href="popups.html#fill">Fill mTool workbook</a>
+    </div>
+  </div>
+
+  <main class="main">
+    <section class="panel">
+      <div class="phd">
+        <h2>Financial position</h2>
+        <div class="acts">
+          <button class="btn quiet" data-open="redo">Redo statement</button>
+          <span class="seg" role="group" aria-label="View" id="view"><button aria-pressed="true">As printed</button><button aria-pressed="false">Template</button></span>
+          <select aria-label="Lines" id="filter"><option value="all">All lines</option><option value="review">For review</option></select>
+        </div>
+      </div>
+      <table class="grid" id="grid">
+        <thead><tr><th>Line in report</th><th class="st"></th><th class="num">This year</th><th class="num">Last year</th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </section>
+  </main>
+
+  <aside class="side" aria-label="Detail">
+    <div class="sidein">
+      <div class="tabs" id="sideTabs" role="tablist">
+        <button role="tab" data-for="review" aria-selected="true">For review <span class="n" id="tabCount">5</span></button>
+        <button role="tab" data-for="source">Source</button>
+        <button role="tab" data-for="comments">Comments</button>
+        <button role="tab" data-for="activity">Activity</button>
+      </div>
+      <div class="sb">
+        <div data-set="sideTabs" data-tab="review">
+          <div class="rv" id="rv"></div>
+          <div class="empty" id="rvEmpty" hidden><span>Nothing needs you.</span></div>
+        </div>
+        <div data-set="sideTabs" data-tab="source" hidden id="source"></div>
+        <div data-set="sideTabs" data-tab="comments" hidden>
+          <div class="empty"><span>No comments yet.</span><button class="btn secondary">Add comment</button></div>
+        </div>
+        <div data-set="sideTabs" data-tab="activity" hidden>
+          <dl class="kv">
+            <dt>10:31</dt><dd>Workbook filled. 26 figures written, 132 with no place in the template.</dd>
+            <dt>10:30</dt><dd>Fill started.</dd>
+            <dt>09:58</dt><dd>Financial position read from pages 8 to 9.</dd>
+            <dt>09:52</dt><dd>Run started.</dd>
+          </dl>
+        </div>
+      </div>
+    </div>
+  </aside>
+</div>
+
+<dialog class="dlg" id="redo" aria-labelledby="redoT">
+  <h2 id="redoT">Redo financial position</h2>
+  <p>The agent fills this statement again and replaces every figure on it. The other statements stay as they are.</p>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn secondary" data-close>Redo statement</button></div>
+</dialog>
+<div class="hint" id="hint" popover="manual" role="tooltip"></div>
+
+<script src="livelier.js"></script>
+<script>
+bar("review.html");
+
+// kind: h heading, l line, t total, f final total, g gap. mark: [year, level, word, reason]
+const ROWS = [
+  ["h", "Non-current assets"],
+  ["l", "Property, plant and equipment", "4,812,300", "4,356,900", ["cur", "q", "Lines empty", "The lines under this total are empty on the sub-sheet."]],
+  ["l", "Right-of-use assets", "386,400", "441,600"],
+  ["l", "Intangible assets", "92,750", "110,300", ["cur", "q", "Lines empty", "The lines under this total are empty on the sub-sheet."]],
+  ["l", "Deferred tax assets", "64,200", "58,900"],
+  ["t", "Total non-current assets", "5,355,650", "4,967,700"],
+  ["g"], ["h", "Current assets"],
+  ["l", "Inventories", "1,947,800", "1,702,450", ["cur", "q", "Differs from report", "The report prints 1,947,800. The lines on the sub-sheet add up to 1,945,300."]],
+  ["l", "Trade receivables", "2,385,600", "2,104,300"],
+  ["l", "Other receivables, deposits and prepayments", "318,450", "276,900", ["cur", "act", "Unsure", "Note 11 includes 42,000 due from a director, which may belong in amounts due from related parties.", "unsure"]],
+  ["l", "Cash and bank balances", "1,264,900", "986,750", ["cur", "act", "Other name", "Filed as Cash and cash equivalents.", "cash"]],
+  ["t", "Total current assets", "5,916,750", "5,070,400"],
+  ["f", "Total assets", "11,272,400", "10,038,100"],
+  ["g"], ["h", "Equity"],
+  ["l", "Share capital", "2,000,000", "2,000,000"],
+  ["l", "Retained earnings", "4,618,350", "3,902,700"],
+  ["t", "Total equity", "6,618,350", "5,902,700"],
+  ["g"], ["h", "Non-current liabilities"],
+  ["l", "Borrowings", "1,850,000", "2,100,000", ["cur", "act", "Other name", "Filed as Loans and borrowings.", "borrow"]],
+  ["l", "Lease liabilities", "298,400", "352,700"],
+  ["t", "Total non-current liabilities", "2,148,400", "2,452,700"],
+  ["g"], ["h", "Current liabilities"],
+  ["l", "Trade payables", "1,642,300", "1,214,900"],
+  ["l", "Other payables and accruals", "512,650", "417,800"],
+  ["l", "Current tax liabilities", null, "50,000", ["cur", "act", "Comment", "Note 24 on page 31 shows tax payable of 350,700. The statement on page 8 prints no such line.", "tax"]],
+  ["t", "Total current liabilities", "2,154,950", "1,682,700"],
+  ["f", "Total equity and liabilities", "10,921,700", "10,038,100", ["cur", "fail", "Does not tally", "Total assets are 11,272,400. Total equity and liabilities are 10,921,700, which is 350,700 less.", "tally"]],
+];
+const ITEMS = [
+  { id: "tally", title: "Total assets equal total equity and liabilities", word: "Failed", cls: "fail" },
+  { id: "unsure", title: "Other receivables, deposits and prepayments", word: "Unsure" },
+  { id: "tax", title: "Current tax liabilities", word: "Comment" },
+  { id: "cash", title: "Cash and bank balances", word: "Other name", alike: true },
+  { id: "borrow", title: "Borrowings", word: "Other name", alike: true },
+];
+
+const body = $("#grid tbody");
+const figCell = (v, row, year, cls) => {
+  const m = row[4] && row[4][0] === year ? row[4] : null;
+  const mark = m ? ` m ${m[1]}` : "";
+  return `<td class="num ${cls}"><button class="fig${mark}" aria-pressed="false" data-name="${row[1]}" data-year="${year === "cur" ? "This year" : "Last year"}"${m ? ` data-why="${m[3]}" data-item="${m[4] ?? ""}"` : ""}>${v ?? '<span class="muted">–</span>'}</button></td>`;
+};
+body.innerHTML = ROWS.map((r) => {
+  if (r[0] === "g") return `<tr class="gap"><td colspan="4"></td></tr>`;
+  if (r[0] === "h") return `<tr><td colspan="4">${r[1]}</td></tr>`;
+  const cls = r[0] === "t" ? "total" : r[0] === "f" ? "total final" : "";
+  const m = r[4];
+  const word = m ? `<span class="w ${m[1] === "fail" ? "fail" : m[1] === "act" ? "act" : ""}">${m[2]}</span>` : "";
+  return `<tr class="l" ${m ? `data-marked="${m[1]}"` : ""}><td>${r[1]}</td><td class="st">${word}</td>${figCell(r[2], r, "cur", cls)}${figCell(r[3], r, "prev", cls)}</tr>`;
+}).join("");
+
+// For review: one list, each thing said once. A plain word on the right says what kind it is.
+const rv = $("#rv");
+const alike = ITEMS.filter((i) => i.alike);
+rv.innerHTML = ITEMS.filter((i) => !i.alike).map(item).join("") +
+  `<div class="rg" id="rg"><span>Filed under a different name</span><button class="btn quiet sm" id="acceptAll">Accept all</button></div>` + alike.map(item).join("");
+function item(i) { return `<button class="ri" data-id="${i.id}" aria-pressed="false"><span class="t">${i.title}</span><span class="w ${i.cls ?? ""}">${i.word}</span></button>`; }
+
+let left = ITEMS.length;
+const pickTab = tabs($("#sideTabs"));
+function count(n) {
+  left = n;
+  setCount($("#tabCount"), n); setCount($("#navCount"), n);
+  $("#rvEmpty").hidden = n > 0;
+  $("#rg").hidden = !$$(".ri:not(.out)", rv).some((r) => ITEMS.find((i) => i.id === r.dataset.id).alike);
+}
+
+// Choosing a figure: its fill changes and nothing moves. The detail says each thing once.
+function choose(fig, show = true) {
+  $$(".fig[aria-pressed=true]").forEach((f) => f.setAttribute("aria-pressed", "false"));
+  $$("tr.sel").forEach((r) => r.classList.remove("sel"));
+  $$(".ri").forEach((r) => r.setAttribute("aria-pressed", String(!!fig.dataset.item && r.dataset.id === fig.dataset.item)));
+  fig.setAttribute("aria-pressed", "true");
+  fig.closest("tr").classList.add("sel");
+  $("#hint").hidePopover();
+  const why = fig.dataset.why;
+  const act = fig.dataset.item && !$(`.ri[data-id="${fig.dataset.item}"]`).classList.contains("out");
+  $("#source").innerHTML = `
+    <div class="sb" style="view-transition-name:none">
+      <h2>${fig.dataset.name}, ${fig.dataset.year.toLowerCase()}</h2>
+      <dl class="kv"><dt>Figure</dt><dd>${fig.textContent}</dd><dt>Source</dt><dd>Page 9</dd>${why ? `<dt>Reason</dt><dd>${why}</dd>` : ""}</dl>
+      <div class="page" aria-label="Page 9 of the report"><span class="sk" style="width:60%"></span><span class="sk" style="width:85%"></span><span class="sk hit" style="width:75%"></span><span class="sk" style="width:80%"></span><span class="sk" style="width:50%"></span></div>
+      <div class="rowbtns">${act ? `<button class="btn secondary" id="confirm">Confirm figure</button>` : ""}<button class="btn secondary" id="edit">Edit figure</button><button class="btn quiet">Comment</button></div>
+    </div>`;
+  $("#confirm")?.addEventListener("click", () => settle(fig.dataset.item, "Figure confirmed."));
+  $("#edit").addEventListener("click", () => edit(fig));
+  if (show) pickTab("source");
+}
+function settle(id, words) {
+  const row = $(`.ri[data-id="${id}"]`);
+  const fig = $(`.fig[data-item="${id}"]`);
+  const back = leave(row);
+  const word = $(".st .w", fig.closest("tr"));
+  fig.classList.remove("m"); word.hidden = true;
+  count(left - 1);
+  pickTab("review");
+  toast(words, () => { back(); fig.classList.add("m"); word.hidden = false; count(left + 1); });
+}
+body.addEventListener("click", (e) => { const f = e.target.closest(".fig"); if (f && !$("input", f)) choose(f); });
+body.addEventListener("dblclick", (e) => { const f = e.target.closest(".fig"); if (f) edit(f); });
+rv.addEventListener("click", (e) => {
+  const r = e.target.closest(".ri"); if (!r) return;
+  const fig = $(`.fig[data-item="${r.dataset.id}"]`);
+  fig.scrollIntoView({ block: "center", behavior: calm() ? "auto" : "smooth" });
+  choose(fig);
+});
+$("#acceptAll").addEventListener("click", () => {
+  const rows = $$(".ri:not(.out)", rv).filter((r) => ITEMS.find((i) => i.id === r.dataset.id).alike);
+  const backs = rows.map(leave);
+  const figs = rows.map((r) => $(`.fig[data-item="${r.dataset.id}"]`));
+  const mark = (on) => figs.forEach((f) => { f.classList.toggle("m", on); $(".st .w", f.closest("tr")).hidden = !on; });
+  mark(false);
+  count(left - rows.length);
+  toast(`${rows.length} names accepted.`, () => { backs.forEach((b) => b()); mark(true); count(left + rows.length); });
+});
+
+// Editing: the field takes the fill's shape. Saving is quiet: "Saving", then "Saved" with the time.
+function edit(fig) {
+  if ($("input", fig)) return;
+  const was = fig.textContent.trim() === "–" ? "" : fig.textContent.trim();
+  fig.innerHTML = `<input aria-label="Figure" value="${was}">`;
+  const input = $("input", fig); input.focus(); input.select();
+  const done = (keep) => {
+    const v = keep && input.value.trim() ? input.value.trim() : was;
+    fig.innerHTML = v || '<span class="muted">–</span>';
+    if (!keep || v === was) return;
+    $("#saved").textContent = "Saving";
+    setTimeout(() => { $("#saved").textContent = `Saved ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`; }, 700);
+    fig.classList.remove("changed"); void fig.offsetWidth; fig.classList.add("changed");
+    toast("Figure updated.", () => { fig.innerHTML = was || '<span class="muted">–</span>'; });
+  };
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); e.stopPropagation(); });
+  input.addEventListener("blur", () => fig.contains(input) && done(true));
+  input.addEventListener("click", (e) => e.stopPropagation());
+}
+
+// The reason behind a mark opens after a short pause and grows from the figure. A click closes it.
+const hint = $("#hint"); let hintTimer;
+body.addEventListener("pointerover", (e) => {
+  const f = e.target.closest(".fig.m"); if (!f || f.getAttribute("aria-pressed") === "true") return;
+  clearTimeout(hintTimer);
+  hintTimer = setTimeout(() => {
+    const r = f.getBoundingClientRect();
+    hint.textContent = f.dataset.why;
+    hint.style.top = `${r.bottom + 8}px`; hint.style.left = `${r.right - 300}px`;
+    hint.showPopover();
+  }, hint.matches(":popover-open") ? 0 : 400);
+});
+body.addEventListener("pointerout", (e) => { if (e.target.closest(".fig.m")) { clearTimeout(hintTimer); hintTimer = setTimeout(() => hint.hidePopover(), 150); } });
+
+// View and filter changes cross-fade. The header and the sidebar stay still.
+$$("#view button").forEach((b) => b.addEventListener("click", () => swap(() => $$("#view button").forEach((x) => x.setAttribute("aria-pressed", String(x === b))))));
+$("#filter").addEventListener("change", (e) => swap(() => {
+  const only = e.target.value === "review";
+  $$("tr", body).forEach((r) => (r.hidden = only && !(r.dataset.marked === "act" || r.dataset.marked === "fail")));
+}));
+count(left);
+</script>
+</body>
+</html>

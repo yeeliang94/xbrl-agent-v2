@@ -55,11 +55,10 @@ describe("Fill mTool workbook", () => {
     expect(screen.getByRole("button", { name: "Fill workbook" })).toBeDisabled();
     expect(screen.queryByRole("button", { name: "Replace" })).toBeNull();
 
-    const ready = await screen.findByRole("dialog", { name: "mTool file ready" }, SLOW);
-    const stats = ready.querySelector(".stats") as HTMLElement;
-    expect(within(stats).getByText("214").nextSibling).toHaveTextContent("Written");
-    expect(within(stats).getByText("2").nextSibling).toHaveTextContent("Skipped");
-    expect(within(stats).getByText("11").nextSibling).toHaveTextContent("Notes");
+    const ready = await screen.findByRole("dialog", { name: "mTool workbook filled" }, SLOW);
+    expect(within(ready).getByText("214 figures written")).toBeInTheDocument();
+    expect(within(ready).getByText("Skipped").nextSibling).toHaveTextContent("2");
+    expect(within(ready).getByText("Notes").nextSibling).toHaveTextContent("11");
     expect(within(ready).getByText("Other comprehensive income, Company, 2025")).toBeInTheDocument();
     expect(within(ready).getByText("The template has no text block for this field.")).toBeInTheDocument();
     expect(ready.textContent).not.toMatch(/![A-Z]+\d+/);
@@ -79,9 +78,9 @@ describe("Fill mTool workbook", () => {
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
     fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
-    const ready = await screen.findByRole("dialog", { name: "mTool file ready" });
-    expect(ready.querySelector(".stats")).not.toBeNull();
-    expect(within(ready).queryByRole("table")).toBeNull();
+    const ready = await screen.findByRole("dialog", { name: "mTool workbook filled" });
+    expect(within(ready).getByText("9 figures written")).toBeInTheDocument();
+    expect(within(ready).queryByRole("group")).toBeNull();
     fireEvent.click(within(ready).getByRole("button", { name: "Download" }));
     await vi.waitFor(() => expect(fetch.mock.calls.map(([u]) => String(u))).toContain("/api/runs/1/fills/4/file"));
     await vi.waitFor(() => expect(click).toHaveBeenCalled());
@@ -138,7 +137,7 @@ describe("Fill mTool workbook", () => {
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     expect(await screen.findByRole("alert", {}, SLOW)).toHaveTextContent("The server is busy.");
     expect(screen.getByText("Filling")).toBeInTheDocument();
-    expect(await screen.findByRole("dialog", { name: "mTool file ready" }, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByRole("dialog", { name: "mTool workbook filled" }, { timeout: 5000 })).toBeInTheDocument();
     expect(screen.queryByRole("alert")).toBeNull();
     const asks = () => fetch.mock.calls.filter(([url]) => String(url) === "/api/runs/1/fills/4").length;
     const after = asks();
@@ -170,10 +169,11 @@ describe("Fill mTool workbook", () => {
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
     fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
-    const check = await screen.findByRole("dialog", { name: "mTool file needs a check" });
-    const rows = within(check).getAllByRole("row").map((row) => row.textContent);
-    expect(rows[0]).toBe("SOFP-CuNonCu marks a label column but carries no SSM names.Template not recognised");
-    expect(rows[1]).toContain("Other comprehensive income, Company, 2025");
+    const check = await screen.findByRole("dialog", { name: "mTool workbook needs a check" });
+    // Each reason is said once, with the lines it covers under it.
+    const groups = within(check).getAllByRole("group").map((group) => group.textContent);
+    expect(groups[0]).toBe("Template not recognised1SOFP-CuNonCu marks a label column but carries no SSM names.");
+    expect(groups[1]).toContain("Other comprehensive income, Company, 2025");
     expect(within(check).getByRole("button", { name: "Download" })).toBeEnabled();
   });
 
@@ -186,8 +186,8 @@ describe("Fill mTool workbook", () => {
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
     await choose();
     fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
-    const check = await screen.findByRole("dialog", { name: "mTool file needs a check" });
-    expect(within(check).getAllByRole("row")).toHaveLength(2);
+    const check = await screen.findByRole("dialog", { name: "mTool workbook needs a check" });
+    expect(within(check).getAllByRole("listitem")).toHaveLength(2);
     expect(within(check).getByRole("button", { name: "Download" })).toBeInTheDocument();
   });
 
@@ -198,7 +198,7 @@ describe("Fill mTool workbook", () => {
       "GET /api/runs/1/fills/4": { body: { fill: fill({ job_status: "ready", status: "ok", receipt: receipt() }) } },
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
-    const ready = await screen.findByRole("dialog", { name: "mTool file ready" });
+    const ready = await screen.findByRole("dialog", { name: "mTool workbook filled" });
     expect(within(ready).getByRole("button", { name: "Download" })).toBeInTheDocument();
     expect(within(ready).getByText(NAME)).toBeInTheDocument();
     fireEvent.change(screen.getByLabelText("mTool template"), { target: { files: [new File(["y"], "Another.xlsx")] } });
@@ -227,10 +227,9 @@ describe("Fill mTool workbook", () => {
     expect(screen.queryByText(/The figures that came from it stay exactly as they are/)).not.toBeInTheDocument();
     expect(screen.queryByLabelText("mTool template")).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "Fill workbook" }));
-    const done = await screen.findByRole("dialog", { name: "mTool file needs a check" }, SLOW);
-    const stats = done.querySelector(".stats") as HTMLElement;
-    expect(within(stats).getByText("436").nextSibling).toHaveTextContent("Kept from the workbook");
-    expect(within(stats).getByText("3").nextSibling).toHaveTextContent("Not written");
+    const done = await screen.findByRole("dialog", { name: "mTool workbook needs a check" }, SLOW);
+    expect(within(done).getByText("Kept from the workbook").nextSibling).toHaveTextContent("436");
+    expect(within(done).getByText("Not written").nextSibling).toHaveTextContent("3");
     expect(within(done).queryByRole("button", { name: "Replace" })).toBeNull();
     fireEvent.click(within(done).getByRole("button", { name: "Fill again" }));
     await waitFor(() => expect(fetch.mock.calls.filter(([url, init]) => String(url) === "/api/runs/1/fills" && init?.method === "POST")).toHaveLength(2));
@@ -270,7 +269,7 @@ describe("Check placements", () => {
       "GET /api/runs/1/fills/4": () => ({ body: { fill: ++polls < 2 ? ready({ investigation: "working" }) : ready({ investigation: "done", placements_open: 2 }) } }),
     });
     render(<FillDialog runId={1} open onClose={vi.fn()} />);
-    const dialog = await screen.findByRole("dialog", { name: "mTool file needs a check" });
+    const dialog = await screen.findByRole("dialog", { name: "mTool workbook needs a check" });
     expect(within(dialog).getByText("Looking for places in the template")).toBeInTheDocument();
     expect(within(dialog).queryByRole("button", { name: "Check placements" })).toBeNull();
     expect(await within(dialog).findByRole("button", { name: "Check placements" }, SLOW)).toBeInTheDocument();

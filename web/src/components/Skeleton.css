@@ -1,0 +1,8 @@
+/* Loading: one still bar per row that is coming, at a records row's height. No shimmer. */
+.skel { display: flex; flex-direction: column; position: relative; }
+/* The words are read out, not drawn. */
+.skel > b { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.skel > span { display: flex; align-items: center; height: var(--row-h); }
+.skel > span::before { content: ""; width: 60%; height: var(--skeleton-h); border-radius: var(--radius-sm); background: var(--skeleton); }
+.skel > span:nth-child(3n + 2)::before { width: 80%; }
+.skel > span:nth-child(3n)::before { width: 45%; }

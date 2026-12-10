@@ -47,14 +47,14 @@ export function DeleteRunDialog({ ask, onClose, onDeleted }: { ask: DeleteAsk | 
   if (found.refused?.code === "working") {
     const doing = ["reading", "extracting", "correcting"].includes(run.status) ? RUN_STATUS[run.status].label.toLowerCase() : "working";
     return (
-      <Dialog open title="This run can't be deleted yet" onClose={onClose} actions={close}>
+      <Dialog open title="This run cannot be deleted yet" onClose={onClose} actions={close}>
         <p>{`${name} is still ${doing}. Stop it or wait until it finishes, then delete it.`}</p>
       </Dialog>
     );
   }
   if (found.refused) {
     return (
-      <Dialog open title="This run isn't yours to delete" onClose={onClose} actions={close}>
+      <Dialog open title="This run is not yours to delete" onClose={onClose} actions={close}>
         <p>{`Only its owner, ${run.owner_name || run.owner_email}, or an admin can delete ${name}.`}</p>
       </Dialog>
     );

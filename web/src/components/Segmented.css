@@ -17,6 +17,5 @@
 .seg button:first-child { border-left: 0; }
 .seg button:hover { color: var(--ink); }
 .seg button.on { background: var(--chosen); color: var(--ink); }
-.seg button.on .cnt { background: var(--panel); }
 .seg button:disabled { cursor: default; }
 .seg button:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }

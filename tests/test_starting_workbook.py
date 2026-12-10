@@ -296,7 +296,7 @@ def test_a_comparative_is_compared_and_never_changes_the_kept_figure(imported):
     assert imported.client.post(f"/api/runs/{run_id}/figures/{figure_id}/confirm").status_code == 200
     _save_py(deps, ROU, 70)
     check = _comparative(run_id)
-    assert check["status"] == "passed" and "1 difference(s) were accepted by a person." in check["message"]
+    assert check["status"] == "passed" and "1 difference was accepted by a person." in check["message"]
 
 
 def test_a_sign_only_difference_stays_open_for_a_person(imported):

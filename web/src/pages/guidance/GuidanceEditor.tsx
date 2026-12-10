@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { saving as track } from "../../saving";
+import { slideRows } from "../../swap";
 import { ApiError, errorMessage, type Guidance } from "../../api";
 import { Button } from "../../components/Button";
 import { Icon, IconButton } from "../../components/IconButton";
@@ -37,12 +39,15 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
     void reload();
   }, [reload]);
 
+  const rows = useRef<HTMLDivElement>(null);
+
   async function change(lines: string[]) {
     if (!guidance) return;
     setSaving(true);
     setError("");
     try {
-      setGuidance(await save(guidance.version, lines));
+      const saved = await track(() => save(guidance.version, lines));
+      slideRows(rows.current, () => setGuidance(saved));
       setTyped("");
     } catch (failure) {
       setError(errorMessage(failure));
@@ -65,6 +70,7 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
         )}
       </div>
       {guidance && lines.length === 0 && readOnly && <p className="meta">No guidance.</p>}
+      <div className="guide-rows" ref={rows}>
       {lines.map((text, index) => (
         <div className="gl" key={text}>
           <span>{text}</span>
@@ -75,6 +81,7 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
           )}
         </div>
       ))}
+      </div>
       {!readOnly && guidance && (
         <div className="bar">
           <TextInput

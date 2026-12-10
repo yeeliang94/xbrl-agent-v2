@@ -11,7 +11,11 @@
   justify-content: center;
   gap: var(--space-2);
   white-space: nowrap;
-  transition: background var(--enter), border-color var(--enter), color var(--enter);
+  transition: background var(--enter), border-color var(--enter), color var(--enter), scale var(--exit) var(--ease);
+}
+/* Pressed: the button shrinks a little while it is held, so every press is answered. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled, [aria-disabled="true"]) { scale: var(--press); }
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }

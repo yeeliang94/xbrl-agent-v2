@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Lists and settings, livelier prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="livelier.css">
+</head>
+<body>
+<div class="app">
+  <nav class="nav" aria-label="Main">
+    <div class="brand">XBRL Agent</div>
+    <div class="grp">
+      <a class="ni" href="#runs" data-view="runs">Runs</a>
+      <a class="ni" href="#settings" data-view="settings">Settings</a>
+    </div>
+    <div class="grp">
+      <div class="gl">Seri Maju Trading</div>
+      <a class="ni" href="review.html"><span>Financial position</span><span class="n">5</span></a>
+      <a class="ni" href="#checks" data-view="checks"><span>Checks</span><span class="n">2</span></a>
+    </div>
+  </nav>
+
+  <main class="main">
+    <!-- Runs -->
+    <div data-view="runs">
+      <div class="ph"><h1>Runs</h1><div class="acts"><span class="seg" role="group" aria-label="Show"><button aria-pressed="true">All</button><button aria-pressed="false">Mine</button><button aria-pressed="false">In review</button></span><button class="btn primary">New run</button></div></div>
+      <section class="panel">
+        <div class="phd">
+          <div class="acts"><input class="in" type="search" placeholder="Search company or file" aria-label="Search company or file" style="width:304px"><select aria-label="Status"><option>Any status</option><option>Working</option><option>Review required</option><option>In review</option><option>Filed</option><option>Failed</option></select></div>
+          <button class="btn quiet edge" id="reload">Reload</button>
+        </div>
+        <div class="tbl" id="runs" role="table" style="grid-template-columns: minmax(0, 2fr) minmax(0, 1fr) 64px 136px 136px 112px 112px 88px"></div>
+      </section>
+    </div>
+
+    <!-- Checks -->
+    <div data-view="checks" hidden>
+      <div class="ph"><h1>Seri Maju Trading Sdn. Bhd.</h1></div>
+      <section class="panel">
+        <div class="phd"><h2>Checks</h2></div>
+        <div class="tbl" id="checks" role="table" style="grid-template-columns: minmax(0, 1fr) 136px"></div>
+      </section>
+    </div>
+
+    <!-- Settings -->
+    <div data-view="settings" hidden>
+      <div class="ph"><h1>Settings</h1></div>
+      <div class="stack">
+        <div class="tabs" id="setTabs" role="tablist">
+          <button role="tab" data-for="account">Account</button>
+          <button role="tab" data-for="general" aria-selected="true">General</button>
+          <button role="tab" data-for="system">System</button>
+          <button role="tab" data-for="users">Users</button>
+          <button role="tab" data-for="audit">Audit log</button>
+          <button role="tab" data-for="issues">Issues</button>
+        </div>
+
+        <div class="stack" data-set="setTabs" data-tab="account" hidden>
+          <section class="panel"><div class="phd"><h2>Profile</h2></div>
+            <div class="form"><span class="lb">Email</span><span>dev@localhost</span><span class="lb">Role</span><span>Admin</span></div></section>
+          <section class="panel"><div class="phd"><h2>Password</h2></div>
+            <div class="form"><label for="p1">Current password</label><input class="in" id="p1" type="password"><label for="p2">New password</label><input class="in" id="p2" type="password"><label for="p3">New password again</label><input class="in" id="p3" type="password"><span></span><div><button class="btn secondary">Change password</button></div></div></section>
+        </div>
+
+        <div class="stack" data-set="setTabs" data-tab="general">
+          <section class="panel"><div class="phd"><h2>Notes house style</h2><span class="saved" id="houseSaved" role="status"></span></div>
+            <div class="form" id="house">
+              <label for="g1">Body text</label><select id="g1"><option>Justified</option><option>Left aligned</option></select>
+              <label for="g2">Table font size</label><select id="g2"><option>10 pt</option><option>9 pt</option><option>8 pt</option></select>
+              <label for="g3">Smallest table font</label><select id="g3"><option>8 pt</option><option>7 pt</option></select>
+              <label for="g4">Double underline</label><select id="g4"><option>Thick bottom border</option><option>Double bottom border</option></select>
+              <span class="lb" id="g5">Bold totals</span><div><button class="sw" role="switch" aria-checked="false" aria-labelledby="g5"></button></div>
+            </div></section>
+          <section class="panel"><div class="phd"><h2>Firm guidance</h2></div>
+            <div class="tbl" id="guide" role="table" style="grid-template-columns: minmax(0, 1fr) 88px">
+              <div class="tr" role="row"><span role="cell">Round every figure to the nearest ringgit.</span><span role="cell" class="hov"><button class="btn quiet sm">Remove</button></span></div>
+            </div>
+            <form class="phd" id="guideForm"><input class="in" placeholder="Add guidance" aria-label="Add guidance" required><button class="btn secondary">Add</button></form></section>
+          <section class="panel"><div class="phd"><h2>Records</h2></div>
+            <div class="form"><span class="lb">Server logs, last 30 days</span><div><button class="btn secondary">Download</button></div><span class="lb">Usage and cost by run and day</span><div><button class="btn secondary">Download</button></div></div></section>
+        </div>
+
+        <div class="stack" data-set="setTabs" data-tab="system" hidden>
+          <section class="panel"><div class="phd"><h2>Sign-in</h2></div>
+            <div class="form"><label for="s1">Sign out after idle</label><select id="s1"><option>1 hour</option><option>4 hours</option></select><label for="s2">Attempts before lockout</label><select id="s2"><option>5</option><option>10</option></select><label for="s3">Lockout time</label><select id="s3"><option>15 minutes</option><option>1 hour</option></select></div></section>
+          <section class="panel"><div class="phd"><h2>Connection</h2><div class="acts"><span class="w" id="connWord" role="status"></span><button class="btn secondary" id="conn">Test connection</button></div></div></section>
+        </div>
+
+        <div class="stack" data-set="setTabs" data-tab="users" hidden>
+          <section class="panel"><div class="phd"><h2>Users</h2><button class="btn secondary">Add user</button></div>
+            <div class="tbl" role="table" style="grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr) 112px 112px 176px">
+              <div class="tr th" role="row"><span role="columnheader">Name</span><span role="columnheader">Email</span><span role="columnheader">Role</span><span role="columnheader">Status</span><span role="columnheader">Last sign-in</span></div>
+              <div class="tr click" role="row"><span role="cell">Dev</span><span role="cell">dev@localhost</span><span role="cell">Admin</span><span role="cell"><span class="w">Active</span></span><span role="cell">Never</span></div>
+              <div class="tr click" role="row"><span role="cell">Reviewer</span><span role="cell">reviewcheck@test.local</span><span role="cell">Admin</span><span role="cell"><span class="w">Active</span></span><span role="cell">23 Nov 2026, 22:19</span></div>
+              <div class="tr click" role="row"><span role="cell">Nur Aisyah binti Abdul Rahman</span><span role="cell">aisyah.rahman@firm.example</span><span role="cell">User</span><span role="cell"><span class="w">Disabled</span></span><span role="cell">2 Nov 2026, 09:04</span></div>
+            </div></section>
+        </div>
+
+        <div data-set="setTabs" data-tab="audit" hidden><div class="empty"><span>Nothing recorded yet.</span></div></div>
+        <div data-set="setTabs" data-tab="issues" hidden><div class="empty"><span>No issues reported.</span><a class="btn secondary" href="popups.html">Report an issue</a></div></div>
+      </div>
+    </div>
+  </main>
+</div>
+
+<dialog class="dlg" id="del" aria-labelledby="delT">
+  <h2 id="delT"></h2>
+  <p>This removes its figures, the uploaded PDF and the run log. This cannot be undone.</p>
+  <div class="ft"><button class="btn quiet" data-close>Cancel</button><button class="btn primary" id="delGo">Delete run</button></div>
+</dialog>
+
+<script src="livelier.js"></script>
+<script>
+bar("lists.html");
+
+// Runs. A status is a plain word: grey normally, orange when the person must act, red for a failure.
+const RUNS = [
+  ["Seri Maju Trading Sdn. Bhd.", "seri-maju-fs-2025.pdf", "2025", "MFRS, Company", "Review required", "act", "23 Nov", "Reviewer"],
+  ["Perusahaan Makanan Laut Timur Semenanjung Sdn. Bhd.", "pmlts-audited-accounts-2025-final.pdf", "2025", "MPERS, Company", "In review", "", "23 Nov", "Reviewer"],
+  ["Kedai Contoh Sdn. Bhd.", "kedai-contoh-2025.pdf", "2025", "MPERS, Company", "Failed", "fail", "22 Nov", "Dev"],
+  ["Kedai Contoh Dua Sdn. Bhd.", "kedai-contoh-dua-2025.xlsx", "2025", "MPERS, Company", "Working", "", "22 Nov", "Dev"],
+  ["Bina Jaya Holdings Berhad", "bina-jaya-ar-2024.pdf", "2024", "MFRS, Group", "Filed", "", "4 Nov", "Reviewer"],
+];
+const HEAD = `<div class="tr th" role="row">${["Company", "File", "Year", "Filing", "Status", "Updated", "Owner", ""].map((h) => `<span role="columnheader">${h}</span>`).join("")}</div>`;
+const runRow = (r, i) => `<div class="tr click" role="row" data-i="${i}"><span role="cell">${r[0]}</span><span role="cell" class="muted">${r[1]}</span><span role="cell">${r[2]}</span><span role="cell">${r[3]}</span><span role="cell"><span class="w ${r[5]}">${r[4]}</span></span><span role="cell" class="muted">${r[6]}</span><span role="cell" class="muted">${r[7]}</span><span role="cell" class="hov"><button class="btn quiet sm" data-del>Delete</button></span></div>`;
+// Loading shows the shape of what is coming, in the rows' own places, so nothing shifts when the rows arrive.
+const skRow = (w) => `<div class="tr" role="row" aria-hidden="true">${[w, 50, 60, 70, 60, 50, 60].map((p) => `<span><span class="sk" style="width:${p}%"></span></span>`).join("")}<span></span></div>`;
+const drawRuns = () => ($("#runs").innerHTML = HEAD + RUNS.map(runRow).join(""));
+drawRuns();
+$("#reload").addEventListener("click", () => {
+  $("#runs").innerHTML = HEAD + [70, 85, 45, 55, 50].map(skRow).join("");
+  setTimeout(() => swap(drawRuns), 900);
+});
+let doomed;
+$("#runs").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-del]"); if (!b) return;
+  doomed = b.closest(".tr");
+  $("#delT").textContent = `Delete ${RUNS[doomed.dataset.i][0]} ${RUNS[doomed.dataset.i][2]}?`;
+  $("#del").showModal();
+});
+$("#delGo").addEventListener("click", () => { $("#del").close(); const back = leave(doomed); toast("Run deleted.", back); });
+
+// Checks. What needs the person comes first; the rest is quiet.
+const CHECKS = [
+  ["Total assets equal total equity and liabilities", "Failed", "fail"],
+  ["Printed totals agree with their lines", "Review required", "act"],
+  ["Cash at end of year agrees to financial position", "Passed", ""],
+  ["Net change in cash agrees to cash balances", "Passed", ""],
+  ["Profit agrees to its attribution to owners", "Passed", ""],
+  ["Cash flow lines sit in the section the report prints them in", "Passed", ""],
+  ["Profit for the year agrees to changes in equity", "Not assessed", ""],
+  ["Total comprehensive income agrees to changes in equity", "Not assessed", ""],
+  ["Closing equity agrees to financial position", "Not assessed", ""],
+  ["Comprehensive income agrees to its attribution to owners", "Not assessed", ""],
+  ["Share capital and related-party notes add up", "Not assessed", ""],
+  ["Share capital agrees to the issued-capital note", "Not assessed", ""],
+  ["Policy and disclosure notes cite the same pages", "Not assessed", ""],
+  ["Retained earnings agree to financial position", "Not applicable", ""],
+];
+$("#checks").innerHTML = `<div class="tr th" role="row"><span role="columnheader">Check</span><span role="columnheader" class="r">Status</span></div>` +
+  CHECKS.map((c) => `<div class="tr click" role="row"><span role="cell">${c[0]}</span><span role="cell" class="r"><span class="w ${c[2]}">${c[1]}</span></span></div>`).join("");
+
+// Settings. A change saves at once and says so in place: "Saving", then "Saved" with the time.
+tabs($("#setTabs"));
+$("#house").addEventListener("change", saved);
+$("#house").addEventListener("click", (e) => e.target.closest(".sw") && saved());
+function saved() {
+  const el = $("#houseSaved"); el.textContent = "Saving";
+  setTimeout(() => (el.textContent = `Saved ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`), 600);
+}
+// A row that is added opens its space; a row that is removed closes it.
+$("#guideForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  const input = $("input", e.target);
+  const row = document.createElement("div"); row.className = "tr out"; row.setAttribute("role", "row");
+  row.innerHTML = `<span role="cell"></span><span role="cell" class="hov"><button class="btn quiet sm">Remove</button></span>`;
+  row.firstChild.textContent = input.value; input.value = "";
+  $("#guide").append(row); void row.offsetHeight; row.classList.remove("out");
+});
+$("#guide").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { const back = leave(b.closest(".tr")); toast("Guidance removed.", back); } });
+$("#conn").addEventListener("click", (e) => { $("#connWord").textContent = ""; busy(e.target, 1200, () => { $("#connWord").textContent = "Connected in 0.8 s"; }); });
+$$(".seg").forEach((seg) => $$("button", seg).forEach((b) => b.addEventListener("click", () => $$("button", seg).forEach((x) => x.setAttribute("aria-pressed", String(x === b))))));
+
+// A page change cross-fades the content. The sidebar does not move.
+function show(view, quiet) {
+  const go = () => {
+    $$("main [data-view]").forEach((v) => (v.hidden = v.dataset.view !== view));
+    $$(".ni[data-view]").forEach((a) => (a.dataset.view === view ? a.setAttribute("aria-current", "page") : a.removeAttribute("aria-current")));
+    underline($("#setTabs"));
+  };
+  quiet ? go() : swap(go);
+}
+const fromHash = () => (["runs", "checks", "settings"].includes(location.hash.slice(1)) ? location.hash.slice(1) : "runs");
+addEventListener("hashchange", () => show(fromHash()));
+show(fromHash(), true);
+</script>
+</body>
+</html>

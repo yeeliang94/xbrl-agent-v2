@@ -156,7 +156,7 @@ export type Flag =
   | { kind: "placed" };
 
 const NOT_PLACED_WHY =
-  "This note is in no field, so it would be left out of the mTool file.";
+  "This note is in no field, so it would be left out of the mTool workbook.";
 const UNSURE_WHY =
   "The notes agent was not sure this note belongs in this field.";
 

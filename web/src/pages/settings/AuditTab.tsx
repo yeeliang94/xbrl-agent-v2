@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type AuditEntry, type AuditGroup, type AuditPage } from "../../api";
 import { Button } from "../../components/Button";
 import { Panel } from "../../components/Panel";
@@ -58,7 +59,11 @@ export function AuditTab() {
       </Panel>
     );
   }
-  if (log === null) return <p className="empty">Loading the audit log</p>;
+  if (log === null) return (
+      <Panel className="sec">
+        <Skeleton label="Loading the audit log" />
+      </Panel>
+    );
 
   const filtered = actor !== "" || group !== "";
   const people: SelectOption[] = [

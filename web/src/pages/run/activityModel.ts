@@ -14,7 +14,7 @@ const SOURCES: Record<string, { name: string; stage?: string }> = {
   extraction: { name: "Figures", stage: "extract" },
   reports: { name: "Reports", stage: "reports" },
   review: { name: "Corrections" },
-  fill: { name: "mTool file" },
+  fill: { name: "mTool workbook" },
 };
 /** The stage whose agents write rows with their own name. */
 const AGENT_STAGES: Record<string, string> = { extraction: "extract", notes: "notes", reports: "reports" };

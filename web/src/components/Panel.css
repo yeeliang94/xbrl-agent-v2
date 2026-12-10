@@ -1,3 +1,4 @@
-.panel { background: var(--panel); border-radius: var(--radius); min-height: 0; }
+/* A section of the white page: no fill and no card of its own (docs/design.md, Separating things). */
+.panel { min-height: 0; }
 .panel.pad { padding: var(--space-5); }
 .panel.sec { display: flex; flex-direction: column; gap: var(--space-4); }
