@@ -47,13 +47,17 @@ export function GuidanceEditor({ title, name = title, load, save, readOnly = fal
     setError("");
     try {
       const saved = await track(() => save(guidance.version, lines));
-      slideRows(rows.current, () => setGuidance(saved));
-      setTyped("");
+      // The controls open again with the saved version, not before it: the slide draws a moment later,
+      // and a change sent in between would carry the old version and be refused.
+      slideRows(rows.current, () => {
+        setGuidance(saved);
+        setTyped("");
+        setSaving(false);
+      });
     } catch (failure) {
       setError(errorMessage(failure));
       // Someone else saved first: show their version.
       if (failure instanceof ApiError && failure.status === 409) await reload();
-    } finally {
       setSaving(false);
     }
   }

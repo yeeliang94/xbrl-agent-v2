@@ -168,6 +168,8 @@
   border-color: transparent var(--accent) transparent transparent;
 }
 .grid tbody .lab:not(.mk):has(.row-status.found)::after { border-right-color: var(--faint); }
+/* A word that waits for the person keeps the orange mark, also on a line with no figure to carry it. */
+.grid tbody .lab:not(.mk):has(.row-status.found .attention)::after { border-right-color: var(--accent); }
 .grid tbody .lab:not(.mk):has(.row-status .failure)::after { border-right-color: var(--err); }
 .grid td.v .cell-btn { position: relative; }
 .grid:not(.wide) tbody .lab.mk, .grid:not(.wide) tbody .lab:has(.row-status.found) { position: relative; }
