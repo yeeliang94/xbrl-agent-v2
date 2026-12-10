@@ -82,7 +82,10 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
                     pass
             await asyncio.to_thread(copies.stop)   # one last copy, once the jobs have stopped
 
-    app = FastAPI(title="XBRL Agent v2", version=VERSION, lifespan=lifespan)
+    # No built-in API pages: nothing uses them, they would map the API for anyone without a login, and their
+    # scripts from a CDN are what the page policy (app/security_headers.py) refuses.
+    app = FastAPI(title="XBRL Agent v2", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
+                  openapi_url=None)
     app.middleware("http")(middleware.auth_middleware)
     app.middleware("http")(server_log.run_context)
     app.middleware("http")(security_headers.add_headers)   # outermost: refusals from the gate carry them too
