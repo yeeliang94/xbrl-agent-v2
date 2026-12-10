@@ -21,7 +21,8 @@ export async function saving<T>(work: () => Promise<T>): Promise<T> {
     if (done && from === screen) last = `Saved ${new Date().toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
     return done;
   } finally {
-    pending -= 1;
+    // A save from a screen since closed was already forgotten.
+    if (from === screen) pending -= 1;
     tell();
   }
 }
@@ -33,6 +34,7 @@ export function useSaving(): string {
 /** A screen that opens starts with nothing said. */
 export function forgetSaved() {
   screen += 1;
+  pending = 0;
   last = "";
   tell();
 }
