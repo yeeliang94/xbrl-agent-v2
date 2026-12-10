@@ -102,18 +102,18 @@ def round_comments(conn: sqlite3.Connection, round_id: int) -> list[sqlite3.Row]
 def own_figures(conn: sqlite3.Connection, comment: sqlite3.Row) -> list[int]:
     """The figures a comment points at: one figure, every period of a line, or none for a statement."""
     if comment["target_kind"] == "figure":
-        sql, params = ("SELECT id FROM figures WHERE run_id = ? AND concept_uuid = ? AND period = ? "
-                       "AND entity_scope = ? AND dimension_key = ?",
-                       (comment["run_id"], comment["concept_uuid"], comment["period"], comment["entity_scope"],
-                        comment["dimension_key"]))
+        rows = conn.execute("SELECT id FROM figures WHERE run_id = ? AND concept_uuid = ? AND period = ? "
+                            "AND entity_scope = ? AND dimension_key = ?",
+                            (comment["run_id"], comment["concept_uuid"], comment["period"],
+                             comment["entity_scope"], comment["dimension_key"]))
     elif comment["target_kind"] == "line":
-        sql, params = ("SELECT id FROM figures WHERE run_id = ? AND concept_uuid = ? AND entity_scope = ? "
-                       "AND dimension_key = ? ORDER BY period",
-                       (comment["run_id"], comment["concept_uuid"], comment["entity_scope"],
-                        comment["dimension_key"]))
+        rows = conn.execute("SELECT id FROM figures WHERE run_id = ? AND concept_uuid = ? AND entity_scope = ? "
+                            "AND dimension_key = ? ORDER BY period",
+                            (comment["run_id"], comment["concept_uuid"], comment["entity_scope"],
+                             comment["dimension_key"]))
     else:
         return []
-    return [int(r[0]) for r in conn.execute(sql, params)]
+    return [int(r[0]) for r in rows]
 
 
 class Describe:

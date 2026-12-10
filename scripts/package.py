@@ -20,8 +20,8 @@ files named `web\\dist\\index.html` (found in v1).
 `veracode` is the source code for a Veracode static scan: code and the
 dependency lists (requirements, constraints, the npm manifest and lock, which
 Veracode's dependency scan reads), with no data, templates, documents, fonts or
-images. Tests are left out unless asked for: they are not shipped and add false
-findings.
+images, and without `scripts/`: developer tools that never ship. Tests are
+left out unless asked for: they are not shipped and add false findings.
 """
 from __future__ import annotations
 
@@ -41,7 +41,8 @@ AZURE_FOLDERS = ("app/", "templates/")
 AZURE_FILES = ("server.py", "requirements.txt", "constraints.txt")
 
 # Only what git can track: ignored folders and files never reach these lists.
-VERACODE_DROPPED_FOLDERS = ("templates", "docs", "prototypes", ".claude", ".github")
+# `scripts` holds developer tools run by hand (packaging, gateway checks); none of it ships to App Service.
+VERACODE_DROPPED_FOLDERS = ("templates", "docs", "prototypes", "scripts", ".claude", ".github")
 VERACODE_DROPPED_SUFFIXES = (
     ".xlsx", ".xlsm", ".xls", ".pdf", ".docx", ".doc", ".png", ".jpg", ".jpeg", ".gif", ".ico", ".svg",
     ".ttf", ".otf", ".woff", ".woff2",
