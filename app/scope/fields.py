@@ -86,12 +86,19 @@ def label(field: str, value: str, statement: Optional[str] = None) -> str:
     return value
 
 
+# One fixed query per setup field, so no part of a query is built from a value.
+_SETUP_QUERIES = {
+    "standard": "SELECT standard FROM runs WHERE id = ?",
+    "level": "SELECT level FROM runs WHERE id = ?",
+    "unit": "SELECT unit FROM run_setup WHERE run_id = ?",
+    "year_end": "SELECT year_end FROM run_setup WHERE run_id = ?",
+}
+
+
 def setup_value(conn: sqlite3.Connection, run_id: int, field: str, statement: Optional[str] = None) -> str:
     """The run's confirmed value for a field, as a question's choice holds it."""
-    if field in ("standard", "level"):
-        return conn.execute(f"SELECT {field} FROM runs WHERE id = ?", (run_id,)).fetchone()[0] or ""
-    if field in ("unit", "year_end"):
-        row = conn.execute(f"SELECT {field} FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
+    if field in _SETUP_QUERIES:
+        row = conn.execute(_SETUP_QUERIES[field], (run_id,)).fetchone()
         return (row[0] if row else None) or ""
     row = conn.execute("SELECT variant, included FROM run_statements WHERE run_id = ? AND statement = ?",
                        (run_id, statement)).fetchone()

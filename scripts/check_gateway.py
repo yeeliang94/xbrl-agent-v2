@@ -287,7 +287,7 @@ def main() -> int:
         return 2
     headers = {"custom-llm-provider": args.provider} if args.provider else None
     client = OpenAI(base_url=url, api_key=key, default_headers=headers, timeout=180, max_retries=1)
-    print(f"Gateway: {url}")
+    print("Gateway: the address in .env")   # the address is kept out of the console, like the key
     print(f"Models:  {args.gpt_model}, {args.claude_model}\n")
 
     check_gpt(client, args.gpt_model)

@@ -200,3 +200,13 @@ def test_round_tags_and_placed_elsewhere():
             3, [5, 7], "Comment 5 asked for the catch-all.")
         assert [n["id"] for n in store.placed_elsewhere(conn, run_id, [(23, 2)])] == [note["id"]]
         assert store.placed_elsewhere(conn, run_id, [(24, 0)]) == []
+
+
+def test_a_change_of_look_keeps_every_other_field_and_counts_one_revision():
+    run_id = notes_run()
+    note = place(run_id)
+    assert note["revision"] == 1
+    styled = call(store.set_look, run_id, note["id"], bolder(note), PERSON)
+    assert styled["revision"] == 2
+    changed = {"blocks", "revision", "updated_by", "updated_at", "history_id", "format_state", "format_reason"}
+    assert {k: v for k, v in styled.items() if k not in changed} == {k: v for k, v in note.items() if k not in changed}
