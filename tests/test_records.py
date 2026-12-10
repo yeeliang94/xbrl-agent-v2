@@ -280,3 +280,19 @@ def test_env_example_no_longer_names_the_login_limits():
 
     text = (PROJECT_ROOT / ".env.example").read_text(encoding="utf-8")
     assert "AUTH_IDLE_TIMEOUT_S" not in text and "AUTH_LOGIN_MAX_ATTEMPTS" not in text
+
+
+def test_a_line_break_in_a_logged_value_cannot_fake_a_second_log_line(client):
+    logging.getLogger("app.test").warning("Signed in: %s", "a@b.com\n2026-12-10 09:00:00 INFO app run=7 forged")
+    _flush()
+    text = (output_dir() / "logs" / f"server-{date.today().isoformat()}.log").read_text(encoding="utf-8")
+    assert "a@b.com\\n2026-12-10" in text
+    assert not any(line.startswith("2026-12-10 09:00:00 INFO app run=7 forged") for line in text.splitlines())
+    assert not any("forged" in line for line in server_log.lines_for_run(7))
+
+
+def test_a_key_at_the_start_of_a_message_line_is_still_masked(client):
+    logging.getLogger("app.test").warning("Gateway said:\nsk-abcdEFGHijklMNOP1234 and\napi_key=supersecretvalue1")
+    _flush()
+    text = (output_dir() / "logs" / f"server-{date.today().isoformat()}.log").read_text(encoding="utf-8")
+    assert "EFGHijklMNOP1234" not in text and "supersecretvalue1" not in text

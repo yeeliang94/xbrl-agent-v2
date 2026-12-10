@@ -23,6 +23,19 @@ _JSON_FIELDS = {"pages": "pages_json", "blocks": "blocks_json"}
 
 EVENT_SOURCE = "notes"
 
+# The two writes as fixed text: a note's columns are named here, never built from what a caller passes.
+_INSERT = "INSERT INTO notes(run_id, blocks_json, updated_by, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+_UPDATE = (
+    "UPDATE notes SET note_number = :note_number, title = :title, pages_json = :pages, "
+    "template_id = :template_id, node_uuid = :node_uuid, part = :part, parts = :parts, position = :position, "
+    "blocks_json = :blocks, format_state = :format_state, format_reason = :format_reason, "
+    "certainty = :certainty, certainty_reason = :certainty_reason, confirmed_by = :confirmed_by, "
+    "confirmed_at = :confirmed_at, updated_by = :updated_by, updated_at = :updated_at, "
+    "revision = revision + :bump WHERE id = :id"
+)
+if any(f":{name}," not in _UPDATE + "," for name in STATE_FIELDS):   # a field added to history but not here
+    raise RuntimeError("The note update does not write every field history records.")
+
 
 @contextmanager
 def tagged(round_id: int, comment_ids: Sequence[int] = ()) -> Iterator[None]:
@@ -66,20 +79,21 @@ def write(conn: sqlite3.Connection, run_id: int, note_id: Optional[int], new: di
           actor_kind: str, actor_name: str, reason: str = "") -> tuple[int, int]:
     """Insert (note_id None) or update one note to the state `new`, and add a
     history row. Returns (note id, history id)."""
+    unknown = set(new) - set(STATE_FIELDS)
+    if unknown:   # a field a note does not have would otherwise be dropped without a word
+        raise ValueError(f"A note has no field {sorted(unknown)[0]}.")
     existing = by_id(conn, note_id) if note_id is not None else None
     before = state(existing)
     stamp = now()
-    columns = {(_JSON_FIELDS.get(k) or k): (json.dumps(v, ensure_ascii=False) if k in _JSON_FIELDS else v)
-               for k, v in new.items()}
-    columns.update(updated_by=actor_name, updated_at=stamp)
-    if existing is None:
-        columns.update(run_id=run_id, created_at=stamp)
-        cur = conn.execute(f"INSERT INTO notes({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})",
-                           list(columns.values()))
+    if existing is None:   # the table's defaults fill the rest, then the update below writes `new` over them
+        cur = conn.execute(_INSERT, (run_id, json.dumps(new["blocks"], ensure_ascii=False), actor_name, stamp,
+                                     stamp))
         note_id = int(cur.lastrowid)
-    else:
-        conn.execute(f"UPDATE notes SET {', '.join(f'{k} = ?' for k in columns)}, revision = revision + 1 "
-                     "WHERE id = ?", [*columns.values(), note_id])
+    merged = {**state(by_id(conn, note_id)), **new}
+    values = {name: (json.dumps(merged[name], ensure_ascii=False) if name in _JSON_FIELDS else merged[name])
+              for name in STATE_FIELDS}
+    conn.execute(_UPDATE, {**values, "updated_by": actor_name, "updated_at": stamp,
+                           "bump": 0 if existing is None else 1, "id": note_id})
     after = state(by_id(conn, note_id))
     tag = _TAG.get()
     cur = conn.execute(

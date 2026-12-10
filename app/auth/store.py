@@ -202,23 +202,29 @@ AUDIT_GROUPS = {
 }
 
 
-def _audit_where(before_id: Optional[int], actor: Optional[str], group: Optional[str]) -> tuple[str, list]:
-    clauses, params = [], []
-    if before_id is not None:
-        clauses.append("e.id < ?")
-        params.append(before_id)
-    if actor:
-        clauses.append("e.actor_email = ?")
-        params.append(normalize_email(actor))
-    if group:
-        prefixes = AUDIT_GROUPS.get(group, ())
-        if not prefixes:
-            clauses.append("0")
-        else:
-            clauses.append("(" + " OR ".join("substr(e.action, 1, ?) = ?" for _ in prefixes) + ")")
-            for prefix in prefixes:
-                params += [len(prefix), prefix]
-    return (" WHERE " + " AND ".join(clauses)) if clauses else "", params
+# The audit filter as fixed text: a filter left out is passed as NULL and lets every row through. A group
+# passes its prefixes in p1..p3 (unused ones NULL); a group with no prefixes matches nothing.
+_AUDIT_FILTER = (
+    " WHERE (:before IS NULL OR e.id < :before)"
+    " AND (:actor IS NULL OR e.actor_email = :actor)"
+    " AND (:all_groups OR substr(e.action, 1, length(:p1)) = :p1 OR substr(e.action, 1, length(:p2)) = :p2"
+    " OR substr(e.action, 1, length(:p3)) = :p3)"
+)
+_AUDIT_LIST = (
+    "SELECT e.*, a.name AS actor_name, t.name AS target_name FROM audit_log e "
+    "LEFT JOIN users a ON a.email = e.actor_email LEFT JOIN users t ON t.email = e.target"
+    + _AUDIT_FILTER + " ORDER BY e.id DESC LIMIT :limit OFFSET :offset"
+)
+_AUDIT_COUNT = "SELECT COUNT(*) FROM audit_log e" + _AUDIT_FILTER
+
+
+def _audit_params(before_id: Optional[int], actor: Optional[str], group: Optional[str]) -> dict:
+    prefixes = AUDIT_GROUPS.get(group, ()) if group else ()
+    if len(prefixes) > 3:
+        raise ValueError("An audit group has room for three prefixes; widen _AUDIT_FILTER for more.")
+    padded = [*prefixes, None, None, None][:3]
+    return {"before": before_id, "actor": normalize_email(actor) if actor else None,
+            "all_groups": 0 if group else 1, "p1": padded[0], "p2": padded[1], "p3": padded[2]}
 
 
 def list_audit(
@@ -226,12 +232,7 @@ def list_audit(
     actor: Optional[str] = None, group: Optional[str] = None,
 ) -> list[dict]:
     """Audit rows, newest first, optionally for one person and one group of actions."""
-    where, params = _audit_where(before_id, actor, group)
-    sql = (
-        "SELECT e.*, a.name AS actor_name, t.name AS target_name FROM audit_log e "
-        "LEFT JOIN users a ON a.email = e.actor_email LEFT JOIN users t ON t.email = e.target"
-        + where + " ORDER BY e.id DESC LIMIT ? OFFSET ?"
-    )
+    params = {**_audit_params(before_id, actor, group), "limit": limit, "offset": max(0, offset)}
     return [
         {
             "id": r["id"],
@@ -243,13 +244,12 @@ def list_audit(
             "target_name": r["target_name"] or "",
             "detail": json.loads(r["detail_json"]) if r["detail_json"] else None,
         }
-        for r in conn.execute(sql, [*params, limit, max(0, offset)])
+        for r in conn.execute(_AUDIT_LIST, params)
     ]
 
 
 def count_audit(conn: sqlite3.Connection, *, actor: Optional[str] = None, group: Optional[str] = None) -> int:
-    where, params = _audit_where(None, actor, group)
-    return int(conn.execute("SELECT COUNT(*) FROM audit_log e" + where, params).fetchone()[0])
+    return int(conn.execute(_AUDIT_COUNT, _audit_params(None, actor, group)).fetchone()[0])
 
 
 def audit_people(conn: sqlite3.Connection) -> list[dict]:

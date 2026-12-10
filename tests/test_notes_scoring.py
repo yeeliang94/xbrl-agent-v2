@@ -140,3 +140,13 @@ def test_a_v1_run_is_read_from_its_blocks_coverage_rows_and_numeric_note_evidenc
         ("1", PPE), ("1", PPE_POLICY), ("2", RECEIVABLES), ("3", SHARES_TEXT)]
     result = notes.score(KEY, placements)
     assert _status(result) == {"1": "right", "2": "right", "3": "right", "4": "not_placed"}
+
+
+def test_a_note_write_refuses_a_field_a_note_does_not_have():
+    import pytest
+    from app.notes import store_rows
+    from tests.conftest import make_run
+    run_id = make_run()
+    with db.connect(immediate=True) as conn, pytest.raises(ValueError):
+        store_rows.write(conn, run_id, None, {"title": "x", "id = 1; --": "y"}, action="add", actor_kind="person",
+                         actor_name="a")
