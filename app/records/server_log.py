@@ -33,6 +33,8 @@ KEEP_DAYS = 30
 FORMAT = "%(asctime)s %(levelname)s %(name)s run=%(run_id)s %(message)s"
 _FILE = re.compile(r"^server-(\d{4}-\d{2}-\d{2})\.log$")
 _LINE_START = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
+# FORMAT's run field: after the date, time, level and logger name, so words in a message never count.
+_RUN_FIELD = re.compile(r"^\S+ \S+ \S+ \S+ run=(\S+) ")
 _POLL_PATH = re.compile(r"^/api/runs/\d+/(?:read|events|rounds/\d+)(?:\?|$)")
 _RUN_PATH = re.compile(r"^/api/runs/(\d+)(?:/|$)")
 
@@ -61,6 +63,13 @@ class _QuietPolls(logging.Filter):
 
 
 class _MaskingFormatter(logging.Formatter):
+    def formatMessage(self, record: logging.LogRecord) -> str:
+        # A line break inside a message (an email, a file name, a model's words) would start what looks like a
+        # new log line, so it is written as \n. Secrets are masked first: the masks look for a word start,
+        # which an escaped break hides. Tracebacks are added after this and keep their lines.
+        record.message = mask(record.message).replace("\r", "\\r").replace("\n", "\\n")
+        return super().formatMessage(record)
+
     def format(self, record: logging.LogRecord) -> str:
         return mask(super().format(record))
 
@@ -143,13 +152,14 @@ def log_files() -> list[Path]:
 
 def lines_for_run(run_id: int) -> Iterator[str]:
     """Every log line carrying `run=<run_id>`, with the traceback lines that follow it."""
-    marker = f" run={int(run_id)} "
+    wanted = str(int(run_id))
     for path in log_files():
         keep = False
         with open(safe_path(path), encoding="utf-8", errors="replace") as handle:
             for line in handle:
                 if _LINE_START.match(line):
-                    keep = marker in line
+                    found = _RUN_FIELD.match(line)
+                    keep = found is not None and found.group(1) == wanted
                 if keep:
                     yield line if line.endswith("\n") else line + "\n"
 

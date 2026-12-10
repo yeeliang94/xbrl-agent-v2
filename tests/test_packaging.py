@@ -111,7 +111,7 @@ def test_the_veracode_package_holds_source_and_dependency_lists_only(project):
     out = root / "scan.zip"
     assert package.main(["veracode", "--out", str(out)]) == 0
     assert _names(out) == {
-        "server.py", "requirements.txt", "constraints.txt", "app/main.py", "scripts/package.py",
+        "server.py", "requirements.txt", "constraints.txt", "app/main.py",
         "web/package.json", "web/package-lock.json", "web/src/App.tsx", ".env.example", "README.md",
     }
 

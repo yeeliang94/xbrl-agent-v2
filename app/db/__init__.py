@@ -133,11 +133,16 @@ def _stored_sql(conn: sqlite3.Connection, table: str) -> str:
     return stored["sql"] if stored is not None else ""
 
 
+_REBUILDABLE = frozenset({"runs", "stages"})
+
+
 def _rebuild(conn: sqlite3.Connection, schema: str, table: str, columns: list[str], index_pattern, picks: dict
              ) -> None:
     """SQLite's documented procedure: new table, copy, drop, rename, with
     foreign keys off so the drop cascades nothing and other tables keep
     pointing at the table."""
+    if table not in _REBUILDABLE:   # table and column names go into the SQL, so only this file's own tables
+        raise ValueError(f"{table} is not a table this rebuild handles.")
     definition = re.search(rf"CREATE TABLE IF NOT EXISTS {table} \(.*?\n\);", schema, re.S).group(0)
     index = re.search(index_pattern, schema).group(0) if index_pattern else None
     names = ", ".join(columns)

@@ -15,7 +15,7 @@ from dotenv import load_dotenv
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse, PlainTextResponse
 
-from app import db
+from app import db, security_headers
 from app.db import copies, location
 from app.auth import admin_routes, middleware, routes as auth_routes, startup as auth_startup
 from app.catalog import loader as catalogue
@@ -85,6 +85,7 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
     app = FastAPI(title="XBRL Agent v2", version=VERSION, lifespan=lifespan)
     app.middleware("http")(middleware.auth_middleware)
     app.middleware("http")(server_log.run_context)
+    app.middleware("http")(security_headers.add_headers)   # outermost: refusals from the gate carry them too
 
     @app.get("/api/health")
     def health():
