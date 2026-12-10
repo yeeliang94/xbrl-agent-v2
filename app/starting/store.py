@@ -35,6 +35,7 @@ from pathlib import Path
 from typing import Optional
 
 from app import db
+from app.utils.words import counted
 from app.catalog.lookup import run_family
 from app.figures import store as figures
 from app.runs import events
@@ -212,7 +213,7 @@ def import_at_confirm(conn: sqlite3.Connection, run_id: int) -> Optional[dict]:
     events.insert(conn, SOURCE, "workbook_imported",
                   f"Imported {summary['prior_year']} of last year's figures (locked) and "
                   f"{summary['typed_this_year']} figures typed for this year (kept fixed) from the starting "
-                  "workbook." + (f" {len(summary['not_imported'])} cell(s) were not imported."
+                  "workbook." + (f" {counted(len(summary['not_imported']), 'cell')} {'was' if len(summary['not_imported']) == 1 else 'were'} not imported."
                                  if summary["not_imported"] else ""),
                   run_id=run_id, data={k: (len(v) if isinstance(v, list) else v) for k, v in summary.items()
                                        if k != "workbook"} | {"sha256": row["sha256"]})

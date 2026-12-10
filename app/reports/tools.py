@@ -24,6 +24,7 @@ from pydantic import BaseModel, Field
 from pydantic_ai import BinaryContent, ModelRetry, RunContext
 
 from app import db
+from app.utils.words import counted
 from app.agents import pages as page_tools
 from app.agents.pages import PageSource
 from app.catalog.reports import REPORTS, ReportField, report_fields, report_name
@@ -257,7 +258,7 @@ def finish(ctx: RunContext[ReportsDeps], report: FinishReport) -> FinishReport:
     last_step = ctx.run_step >= deps.max_steps
     if left and not deps.refused_finish and not last_step:
         deps.refused_finish = True
-        deps.event("notice", f"The finish was sent back: {len(left)} field(s) are not assessed yet.")
+        deps.event("notice", f"The finish was sent back: {counted(len(left), 'field')} not assessed yet.")
         raise ModelRetry("Not finished yet. These fields are not assessed: "
                          + ", ".join(f"{f.field_id} {f.label}" for f in left[:40])
                          + ". Save each one, or leave it empty with its reason.")

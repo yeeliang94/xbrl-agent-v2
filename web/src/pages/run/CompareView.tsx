@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type Comparison, type StatementCode, type Difference, type DifferenceKind, type FigurePlace, type FilledWorkbook, type NotAssessed, type NoteDifference, type NotesComparison, type Score } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
@@ -25,26 +26,20 @@ const nameOf = (code: string | null, layouts: Layouts) =>
 
 function Stats({ score, notes }: { score: Score; notes: NotesComparison | null }) {
   return (
-    <div className={notes ? "stats two" : "stats"}>
-      <div className="stat">
-        <b>{percent(score.complete_and_accurate)}</b>
-        <span>Complete and accurate</span>
-      </div>
-      <div className="stat">
-        <b>{percent(score.completeness)}</b>
-        <span>Completeness</span>
-      </div>
-      <div className="stat">
-        <b>{percent(score.accuracy)}</b>
-        <span>Accuracy</span>
-      </div>
+    <dl className="fill-counts">
+      <dt>Complete and accurate</dt>
+      <dd>{percent(score.complete_and_accurate)}</dd>
+      <dt>Completeness</dt>
+      <dd>{percent(score.completeness)}</dd>
+      <dt>Accuracy</dt>
+      <dd>{percent(score.accuracy)}</dd>
       {notes && (
-        <div className="stat">
-          <b>{percent(notes.score)}</b>
-          <span>Notes in the same field</span>
-        </div>
+        <>
+          <dt>Notes in the same field</dt>
+          <dd>{percent(notes.score)}</dd>
+        </>
       )}
-    </div>
+    </dl>
   );
 }
 
@@ -213,10 +208,10 @@ export function CompareView({ runId, layouts = {}, onOpen, note = null, onNote }
         <input ref={input} type="file" hidden accept=".xlsx,.xlsm" aria-label="Filled workbook" onChange={(e) => attach(e.target.files?.[0])} />
       </div>
       <div className="wb compare">
-        {workbook === undefined && <p className="empty">Loading the workbook</p>}
+        {workbook === undefined && <Skeleton label="Loading the workbook" />}
         {workbook === null && !busy && <p className="empty">No filled workbook.</p>}
-        {busy && <p className="empty">Reading the workbook</p>}
-        {workbook && !comparison && !busy && !error && <p className="empty">Loading the comparison</p>}
+        {busy && <Skeleton label="Reading the workbook" />}
+        {workbook && !comparison && !busy && !error && <Skeleton label="Loading the comparison" />}
         {comparison && !busy && (
           <>
             <Stats score={comparison.overall} notes={comparison.notes} />

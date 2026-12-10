@@ -30,8 +30,12 @@ class FillFailed(RuntimeError):
 
 
 def _done_message(counts: dict) -> str:
-    return (f"The mTool file is ready: {counts['written']} figure(s) written, {counts['not_written']} not written, "
-            f"{counts['notes']} note(s) and {counts.get('reports', 0)} report field(s) written.")
+    def many(n: int, one: str, more: str) -> str:
+        return f"{n} {one if n == 1 else more}"
+
+    return (f"The mTool workbook is filled: {many(counts['written'], 'figure', 'figures')} written, "
+            f"{counts['not_written']} not written, {many(counts['notes'], 'note', 'notes')} and "
+            f"{many(counts.get('reports', 0), 'report field', 'report fields')} written.")
 
 
 def run_fill(fill_id: int, job_id: int | None = None) -> None:
@@ -70,7 +74,7 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         _investigate_if_needed(fill_id, run_id, report)
         return
     receipts.failed(fill_id, sentence)
-    add_event(receipts.SOURCE, "failed", f"The mTool fill failed: {sentence}", run_id=run_id, job_id=job_id,
+    add_event(receipts.SOURCE, "failed", f"The mTool workbook was not filled. {sentence}", run_id=run_id, job_id=job_id,
               data={"fill_id": fill_id})
     raise FillFailed(sentence)
 

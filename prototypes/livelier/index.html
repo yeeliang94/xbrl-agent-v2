@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+<meta charset="utf-8">
+<title>Overview, livelier prototype</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="livelier.css">
+</head>
+<body>
+<main class="doc">
+  <div class="col">
+    <section>
+      <h1>A calmer, livelier look</h1>
+      <p>A proposal for the owner, 10 Dec 2026. Fewer filled labels, more white space, and every action answers. Nothing in the app has changed.</p>
+      <div class="links"><a class="btn secondary" href="review.html">Review screen</a><a class="btn secondary" href="popups.html">Pop-ups</a><a class="btn secondary" href="lists.html">Lists and settings</a></div>
+    </section>
+
+    <section>
+      <h2>A statement: a mark, not a label</h2>
+      <p class="muted">Point at a row on the right to see its word. A failure keeps its word at all times.</p>
+      <div class="pair">
+        <div>
+          <div class="now main"><div class="panel"><span class="muted">Now</span><table class="grid"><tbody>
+            <tr class="l"><td>Property, plant and equipment</td><td class="st"><span class="w">Lines empty</span></td><td class="num"><span class="fig">4,812,300</span></td></tr>
+            <tr class="l"><td>Inventories</td><td class="st"><span class="w">Differs from report</span></td><td class="num"><span class="fig">1,947,800</span></td></tr>
+            <tr class="l"><td>Other receivables</td><td class="st"><span class="w">Unsure</span></td><td class="num"><span class="fig">318,450</span></td></tr>
+            <tr class="l"><td>Total equity and liabilities</td><td class="st"><span class="w fail">Does not tally</span></td><td class="num total"><span class="fig">10,921,700</span></td></tr>
+          </tbody></table></div></div>
+        </div>
+        <div><span class="muted">Proposed</span>
+          <div class="frame"><table class="grid"><tbody>
+            <tr class="l"><td>Property, plant and equipment</td><td class="st"><span class="w">Lines empty</span></td><td class="num"><span class="fig m">4,812,300</span></td></tr>
+            <tr class="l"><td>Inventories</td><td class="st"><span class="w">Differs from report</span></td><td class="num"><span class="fig m">1,947,800</span></td></tr>
+            <tr class="l"><td>Other receivables</td><td class="st"><span class="w act">Unsure</span></td><td class="num"><span class="fig m act">318,450</span></td></tr>
+            <tr class="l"><td>Total equity and liabilities</td><td class="st"><span class="w fail">Does not tally</span></td><td class="num total"><span class="fig m fail">10,921,700</span></td></tr>
+          </tbody></table></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>A table: a plain word</h2>
+      <div class="pair">
+        <div>
+          <div class="now main"><div class="panel"><span class="muted">Now</span><div class="tbl" style="grid-template-columns: minmax(0, 1fr) 136px">
+            <div class="tr"><span>Total assets equal total equity and liabilities</span><span class="r"><span class="w fail">Check failed</span></span></div>
+            <div class="tr"><span>Printed totals agree with their lines</span><span class="r"><span class="w act">Review required</span></span></div>
+            <div class="tr"><span>Net change in cash agrees to cash balances</span><span class="r"><span class="w">Passed</span></span></div>
+            <div class="tr"><span>Closing equity agrees to financial position</span><span class="r"><span class="w">Not assessed</span></span></div>
+          </div></div></div>
+        </div>
+        <div><span class="muted">Proposed</span>
+          <div class="frame"><div class="tbl" style="grid-template-columns: minmax(0, 1fr) 136px">
+            <div class="tr"><span>Total assets equal total equity and liabilities</span><span class="r"><span class="w fail">Failed</span></span></div>
+            <div class="tr"><span>Printed totals agree with their lines</span><span class="r"><span class="w act">Review required</span></span></div>
+            <div class="tr"><span>Net change in cash agrees to cash balances</span><span class="r"><span class="w">Passed</span></span></div>
+            <div class="tr"><span>Closing equity agrees to financial position</span><span class="r"><span class="w">Not assessed</span></span></div>
+          </div></div>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2>What changes</h2>
+      <div class="ch">
+        <span class="hd">Thing</span><span class="hd">Now</span><span class="hd">Proposed</span>
+        <span>Status in a statement</span><span>A filled label on the row</span><span>A small mark on the figure. The word shows when the row is pointed at; the reason is in the hint and the side panel</span>
+        <span>Status in a table</span><span>A filled label on every row</span><span>A plain word: grey, orange when the person must act, red for a failure</span>
+        <span>Counts in the sidebar</span><span>Orange and grey chips</span><span>A plain orange number, only for what needs the person</span>
+        <span>The page</span><span>Grey page with white cards</span><span>White page, grey sidebar. Sections are set apart by space</span>
+        <span>Row heights</span><span>36 in a statement, 44 in a table</span><span>40 and 48</span>
+        <span>Pressing a button</span><span>No change</span><span>Shrinks to 97% while held</span>
+        <span>Changing tab or page</span><span>Cuts at once</span><span>Cross-fades in 0.2 seconds. The sidebar and header stay still</span>
+        <span>Dialogs and menus</span><span>Fade with a 4px rise</span><span>Grow from 96%, from where they were opened</span>
+        <span>A row added or removed</span><span>Snaps</span><span>Opens or closes its space; neighbours slide</span>
+        <span>A count that changes</span><span>Changes silently</span><span>The new number fades up</span>
+        <span>Loading</span><span>A centred sentence</span><span>The shape of the rows that are coming</span>
+        <span>Saving</span><span>Nothing shown</span><span>"Saving", then "Saved 10:32", in place</span>
+        <span>Fill mTool workbook</span><span>Three stat cards; one reason printed 132 times</span><span>Plain lines, the reason said once, and a finished moment</span>
+        <span>Empty screens</span><span>A centred sentence</span><span>The sentence on the content edge, with its action</span>
+      </div>
+    </section>
+
+    <section>
+      <h2>Decisions for the owner</h2>
+      <ol class="q">
+        <li>Must a person act on "Differs from report"? If yes, it turns orange and joins For review. If no, it stays a grey mark.</li>
+        <li>Taller rows show about a tenth fewer lines on a screen. Accept that for the calmer page?</li>
+        <li>The tick on "Workbook filled" is the one crafted moment. The design file allows icons only on icon buttons, so it needs a yes.</li>
+        <li>Press shrink and growing dialogs reverse two lines in the design file's Never list.</li>
+      </ol>
+    </section>
+  </div>
+</main>
+<script src="livelier.js"></script>
+<script>bar("index.html", false);</script>
+</body>
+</html>

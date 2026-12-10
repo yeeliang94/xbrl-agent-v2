@@ -5,7 +5,7 @@
    four gaps (8, 16, 24, 48). */
 :root {
   /* Neutrals. No black surfaces: the darkest thing on a screen is the text. */
-  --bg: #F4F5F7;          /* the page, the sidebar, a hovered row */
+  --bg: #F4F5F7;          /* the sidebar, a hovered row; the page itself is white (--panel) */
   --panel: #FFFFFF;
   --tint: #F4F5F7;
   --chosen: #E8EBEE;      /* a chosen row, segment, sidebar item or figure */
@@ -59,7 +59,7 @@
   --dialog-wide-w: 600px;
   --run-side-w: 420px;
   --header-h: 64px;       /* the page header, a panel's head and the sidebar's top row */
-  --grid-row-h: 36px;
+  --grid-row-h: 40px;     /* a statement row (owner, 10 Dec 2026: was 36) */
   --grid-head-h: 36px;
   --grid-num-w: 124px;
   --grid-num-narrow-w: 112px;
@@ -75,7 +75,7 @@
   --login-w: 400px;
   --control-h: 36px;
   --control-sm-h: 28px;
-  --row-h: 44px;
+  --row-h: 48px;          /* a records row (owner, 10 Dec 2026: was 44) */
   --status-h: 24px;
   --count-h: 24px;
   --steps-time-w: 44px;   /* the time column of an agent's steps in Activity */
@@ -160,15 +160,15 @@
   --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
   --weight-regular: 400;
   --weight-semibold: 600; /* titles only */
-  --text-sm: 12px;        /* status labels and counts only */
+  --text-sm: 12px;        /* counts only */
   --text: 14px;           /* everything else; section and dialog titles are 14 semibold */
   --text-xl: 20px;        /* the page title */
   --leading-sm: 16px;
   --leading: 22px;
   --leading-xl: 28px;
 
-  /* Motion (docs/design.md, Interaction and motion): five timings, one distance, one curve.
-     Only opacity, colour and the small rise move. */
+  /* Motion (docs/design.md, Interaction and motion): the level is quiet. Six timings, one distance, two
+     sizes, one curve. */
   --ease: cubic-bezier(.16, 1, .3, 1);
   --exit: .1s;           /* anything leaving */
   --enter: .15s;         /* anything arriving, and every hover shade */
@@ -176,5 +176,8 @@
   --pause: .4s;          /* before a hint opens on hover, and before a working sign shows */
   --changed: 1s;         /* the fade of the fill on a figure that changed under the person */
   --rise: 4px;
+  --view: .2s;           /* a tab or a page cross-fading to the next */
+  --press: .97;          /* how far a button shrinks while it is held */
+  --grow: .96;           /* the size a dialog, menu or hint grows from as it opens */
   --hint-card-w: 300px;
 }

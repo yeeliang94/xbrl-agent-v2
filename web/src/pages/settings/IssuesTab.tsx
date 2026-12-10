@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type Issue } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
@@ -59,7 +60,11 @@ export function IssuesTab() {
       </Panel>
     );
   }
-  if (issues === null) return <p className="empty">Loading issues</p>;
+  if (issues === null) return (
+      <Panel className="sec">
+        <Skeleton label="Loading issues" />
+      </Panel>
+    );
 
   const shown = issues.filter((i) => filter === "all" || i.status === filter);
   const chosen = issues.find((i) => i.id === openId);

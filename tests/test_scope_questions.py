@@ -199,7 +199,7 @@ def test_answering_with_a_change_updates_the_setup_and_clears_only_the_agents_fi
     assert _states(run_id) == ("ready", "waiting")
     assert _row("SELECT COUNT(*) FROM jobs WHERE run_id = ? AND kind = 'extract' AND status = 'queued'",
                 run_id)[0] == 1
-    assert any(e["message"].startswith("Setup changed: the standard is now MPERS; 1 figure(s)")
+    assert any(e["message"].startswith("Setup changed: the standard is now MPERS; 1 figure the agent saved was cleared")
                for e in list_events(run_id=run_id))
     deps, message = agent.build_deps(run_id, "SOFP")   # the new templates, with the answer
     assert deps.family.standard == "mpers" and "MPERS" in message

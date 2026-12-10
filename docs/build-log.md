@@ -1088,3 +1088,25 @@ later. New rules are in `docs/design.md`, "Behaviour", and the browser line in `
   the person's comments change; grid rows redraw only when their own figures, marks or selection change
   (`FigureRow.tsx`); `RunPage.tsx` split from 621 to 404 lines (`useRunScreen.ts` holds what is open and
   how it opens, `RunAction.tsx` the main action button).
+
+## A calmer, livelier look (10 December 2026)
+
+Owner approved `prototypes/livelier/`. The new rules are in `docs/design.md` (Status, What moves) and
+`AGENTS.md`. Pull request #7, branch `calmer-look`.
+
+- **Calmer look.** A status is a plain word with no fill. The page is white with no cards. A result is a
+  plain line with its number at the right. In a statement the row carries a corner mark, not a word: orange
+  when the person must act (a comment, an unsure figure or line), grey for a remark, red for a failure.
+- **Quiet motion.** Pages and tabs cross-fade (`swap.ts`). A removed row closes and its neighbours slide
+  (runs list, For review, guidance). Counts fade up. Loading shows still bars.
+- **Saving and Saved.** The page header says "Saving" then "Saved hh:mm" for figures, report fields,
+  guidance and Settings (`saving.ts`). A save still on its way when the person leaves a screen does not
+  show on the next one.
+- **Wording.** Server event messages count things in plain words and name the "mTool workbook" one way.
+- **Fixes.** The Check placements table keeps to its dialog. The guidance list takes one change at a
+  time, also from Enter, so a quick second change is not refused as out of date. An unsure line with no
+  figure keeps the orange mark, on the statement and on the note's figures.
+- **Checks:** server tests 1,152 passed; web build passed; web tests 392 passed; checked in the browser on
+  a live run with the alignment check clean on every changed screen. Reviewed by Codex, Greptile and an
+  independent agent; valid findings fixed. **Not run:** Playwright; the motion was not watched at full
+  speed; high contrast needs a Windows run.

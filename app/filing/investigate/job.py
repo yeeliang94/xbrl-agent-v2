@@ -11,6 +11,7 @@ import time
 from typing import Any, Optional
 
 from app import db
+from app.utils.words import counted
 from app.agents import loop
 from app.filing.investigate import agent, store
 from app.jobs import queue
@@ -96,7 +97,7 @@ async def run_investigation(fill_id: int, run_id: int, job_id: Optional[int] = N
         return
     _status(fill_id, "done")
     _event(run_id, job_id, "investigated",
-           f"Places proposed for {len(deps.proposed)} of {len(deps.figures)} figure(s); check them before they are "
+           f"Places proposed for {len(deps.proposed)} of {counted(len(deps.figures), 'figure')}; check them before they are "
            "saved." if deps.proposed else "No place was found in the template for the figures the fill left out.",
            {"fill_id": fill_id, "proposed": len(deps.proposed), "figures": len(deps.figures)})
 

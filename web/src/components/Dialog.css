@@ -1,5 +1,5 @@
 /* The browser's own dialog, in the app's look: white, radius 10, a line and one soft shadow, over the grey
-   scrim. It fades and rises a little as it opens and fades a little faster as it closes. */
+   scrim. It fades and grows from 96% as it opens, and leaves a little faster than it came. */
 dialog.dlg {
   width: var(--dialog-w);
   max-width: calc(100vw - 2 * var(--space-7));
@@ -13,19 +13,19 @@ dialog.dlg {
   color: var(--ink);
   box-shadow: var(--float);
   opacity: 0;
-  translate: 0 var(--rise);
-  transition: opacity var(--exit), translate var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+  scale: var(--grow);
+  transition: opacity var(--exit), scale var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
 }
 dialog.dlg[open] {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   opacity: 1;
-  translate: 0 0;
+  scale: 1;
   transition-duration: var(--enter);
   transition-timing-function: var(--ease);
 }
-@starting-style { dialog.dlg[open] { opacity: 0; translate: 0 var(--rise); } }
+@starting-style { dialog.dlg[open] { opacity: 0; scale: var(--grow); } }
 dialog.dlg::backdrop {
   background: var(--scrim);
   overflow: hidden;

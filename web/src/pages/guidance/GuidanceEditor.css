@@ -1,5 +1,8 @@
 .gl { display: flex; align-items: center; gap: var(--space-2); min-height: var(--control-h); padding: 0 var(--space-2); margin: 0 calc(-1 * var(--space-2)); background: var(--tint); border-radius: var(--radius-sm); }
 .gl span { flex: 1; }
+/* The lines sit in one box of their own, so a line that is removed can slide out of it (swap.ts). */
+.guide-rows { display: flex; flex-direction: column; gap: var(--space-4); }
+.guide-rows:empty { display: none; }
 .bar .gl-add { flex: 1; width: auto; }
 .sec.guidance { display: flex; flex-direction: column; gap: var(--space-4); }
 .sec > .line > h3 { flex: 1; }

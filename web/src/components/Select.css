@@ -43,7 +43,7 @@
 }
 .sel-in:open::picker-icon { rotate: 180deg; }
 
-/* The open list: white, radius 10, a line and the one soft shadow; it fades and rises a little. */
+/* The open list: white, radius 10, a line and the one soft shadow; it fades and grows from its field's side (the middle of it, as a list with no room below opens above). */
 .sel-in::picker(select) {
   margin-block: var(--space-2);
   padding: var(--space-2);
@@ -55,11 +55,12 @@
   color: var(--ink);
   box-shadow: var(--float);
   opacity: 0;
-  translate: 0 calc(-1 * var(--rise));
-  transition: opacity var(--exit), translate var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+  scale: var(--grow);
+  transform-origin: center left;
+  transition: opacity var(--exit), scale var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
 }
-.sel-in:open::picker(select) { opacity: 1; translate: 0 0; transition-duration: var(--enter); transition-timing-function: var(--ease); }
-@starting-style { .sel-in:open::picker(select) { opacity: 0; translate: 0 calc(-1 * var(--rise)); } }
+.sel-in:open::picker(select) { opacity: 1; scale: 1; transition-duration: var(--enter); transition-timing-function: var(--ease); }
+@starting-style { .sel-in:open::picker(select) { opacity: 0; scale: var(--grow); } }
 .sel-in option {
   display: flex;
   align-items: center;

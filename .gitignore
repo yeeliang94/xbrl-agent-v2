@@ -16,3 +16,7 @@ test-data/
 # Built by the packaging scripts
 veracode/
 version.txt
+
+# Claude Code agent copies and local backups
+.claude/worktrees/
+.claude/backups/

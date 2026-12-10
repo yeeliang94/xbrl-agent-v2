@@ -18,7 +18,7 @@
   left: calc(50% - var(--hairline) / 2);
   width: var(--hairline);
   background: transparent;
-  transition: background .15s;
+  transition: background var(--enter);
 }
 .splitter:hover::after, .splitter:focus-visible::after, body.resizing .splitter::after { background: var(--edge); }
 .splitter:focus-visible { outline: none; }

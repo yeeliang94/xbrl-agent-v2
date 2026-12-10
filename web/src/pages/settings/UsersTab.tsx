@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type AdminUser, type User } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
@@ -57,7 +58,11 @@ export function UsersTab({ me }: { me: User }) {
       </Panel>
     );
   }
-  if (users === null) return <p className="empty">Loading users</p>;
+  if (users === null) return (
+      <Panel className="sec">
+        <Skeleton label="Loading users" />
+      </Panel>
+    );
   const chosen = open?.kind === "user" ? users.find((u) => u.email === open.email) : undefined;
 
   return (
