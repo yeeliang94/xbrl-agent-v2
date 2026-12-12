@@ -48,6 +48,12 @@ def isolated(tmp_path, monkeypatch, catalogue_db):
     monkeypatch.setenv("XBRL_OUTPUT_DIR", str(tmp_path / "output"))
     # A test that sets WEBSITE_SITE_NAME opens the same database, never the machine's /tmp one.
     monkeypatch.setattr(location, "AZURE_LIVE_DIR", tmp_path / "output")
+    from app.agents import resilience
+
+    async def _no_sleep(_seconds: float) -> None:
+        return None
+
+    monkeypatch.setattr(resilience, "sleep_retry", _no_sleep)
     lockout.reset_all()
     catalog.clear_cache()
     (tmp_path / "output").mkdir()

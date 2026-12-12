@@ -105,8 +105,9 @@ export function ActivityTab({ events, busy, stages, waiting = false, questions =
         {[...shown.lines].reverse().map((e, i) => {
           const qa = e.kind === "answered" && e.question_id ? questions.find((q) => q.id === e.question_id && q.answer) : undefined;
           const now = live(shown) && !waiting && i === 0;
+          const cls = `st${e.kind === "thinking" ? " think" : ""}${now ? " cur" : ""}`;
           return (
-            <div key={e.id} className={now ? "st cur" : "st"}>
+            <div key={e.id} className={cls}>
               <span className="mono t">{clock(shown.start, e.created_at)}</span>
               {qa ? (
                 <span className="qa">

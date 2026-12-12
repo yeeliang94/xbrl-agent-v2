@@ -45,6 +45,7 @@ import { queueIndex, queueOf, ReviewQueue } from "./ReviewQueue";
 import { RunAction } from "./RunAction";
 import { isStatement, useRunScreen, useRunScreenSync } from "./useRunScreen";
 import { useNoteData } from "./useNoteData";
+import { useRunAlerts } from "./useRunAlerts";
 import { useRunData } from "./useRunData";
 import { sheetsNavOf } from "./sheets";
 import "./RunPage.css";
@@ -86,6 +87,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const placement = usePlacement(runId, notes, data.refresh);
 
   const busy = run !== null && isBusy(run);
+  useRunAlerts(run, busy, Boolean(question));
   const extracting = run !== null && isExtracting(run);
   const lastRound = rounds[rounds.length - 1];
   const roundWorking = run?.status === "correcting" && lastRound !== undefined && (lastRound.status === "sent" || lastRound.status === "working");

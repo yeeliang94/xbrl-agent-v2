@@ -32,6 +32,7 @@ finish, coverage and usage in the run's folder (all in the traces export).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -184,11 +185,15 @@ class UnitFailed(Exception):
     """One agent run failed; `str()` is its plain sentence. The next entity's agent still runs."""
 
 
-def _usage_since(run_id: int, before: dict) -> dict:
-    """This agent run's own calls, tokens and cost: the run's figures totals now, less those before it."""
-    now = model_usage.run_totals(run_id, agent.NAME)
-    return {k: (round(v - (before.get(k) or 0), 6) if isinstance(v, float) else v - (before.get(k) or 0))
-            if isinstance(v, (int, float)) and not isinstance(v, bool) else v for k, v in now.items()}
+def _own_usage(outcome: loop.AgentOutcome) -> dict:
+    """This agent run's own calls, tokens and cost (concurrency-safe when Group and Company run together)."""
+    return {
+        "calls": outcome.calls or outcome.requests,
+        "input_tokens": outcome.input_tokens,
+        "cached_tokens": outcome.cached_tokens,
+        "output_tokens": outcome.output_tokens,
+        "cost_usd": round(outcome.cost_usd, 6) if outcome.cost_usd is not None else None,
+    }
 
 
 def _record(run_id: int, statements: tuple[str, ...], entity: str, outcome: loop.AgentOutcome, deps, bench,
@@ -215,7 +220,6 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                model_id: str, model: Any, layouts=None) -> dict:
     """One agent run for one entity's statements. Raises UnitFailed, WaitingForAnswer or StoppedOnRequest."""
     started = time.monotonic()
-    before = model_usage.run_totals(run_id, agent.NAME)
     named = progress.what(statements, entity, entities, layouts)
     logger.info("Run %s: the figures agent starts on %s, %s columns, with %s.", run_id, "+".join(statements), entity,
                 model_id)
@@ -243,7 +247,7 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
     except agent.CannotStart as exc:
         raise UnitFailed(str(exc)) from exc
     seconds = time.monotonic() - started
-    usage = _usage_since(run_id, before)
+    usage = _own_usage(outcome)
     done = progress.covered(deps, outcome.status == loop.COMPLETED and deps.writes > 0)
     record = _record(run_id, statements, entity, outcome, deps, bench, seconds, usage, done)
     logger.info("Run %s: the figures agent ended %s on %s after %s steps in %.0f s, %s save calls, cost $%.4f; "
@@ -315,22 +319,37 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
     try:
         _stage(run_id, "working")
         model_id = settings.read()["models"]["extraction"]
-        for unit, entity in todo:
+
+        async def _run_unit(unit: tuple[str, ...], entity: str) -> str:
             named = progress.what(unit, entity, entities, layouts)
             try:
                 await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts)
+                return "ok"
             except UnitFailed as exc:
                 failed.append((named, str(exc)))
                 _event(run_id, job_id, "failed", f"The {named} could not be filled: {exc}",
                        {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
                 logger.warning("Run %s: the figures agent failed on %s: %s", run_id, named, exc)
-            except (WaitingForAnswer, StoppedOnRequest):
-                raise
+                return "failed"
+            except WaitingForAnswer:
+                return "waiting"
+            except StoppedOnRequest:
+                return "stopped"
             except Exception:  # noqa: BLE001 - one entity's error never stops the next
                 logger.exception("Run %s: the figures agent hit an unexpected error on %s.", run_id, named)
                 failed.append((named, "Extraction stopped on an unexpected error."))
                 _event(run_id, job_id, "failed", f"The {named} could not be filled: it stopped on an unexpected "
                        "error.", {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
+                return "failed"
+
+        if len(todo) > 1:
+            outcomes = await asyncio.gather(*(_run_unit(u, e) for u, e in todo))
+        else:
+            outcomes = [await _run_unit(*todo[0])]
+        if "waiting" in outcomes:
+            raise WaitingForAnswer()
+        if "stopped" in outcomes:
+            raise StoppedOnRequest()
     except WaitingForAnswer:
         return
     except StoppedOnRequest:

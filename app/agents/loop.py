@@ -42,12 +42,12 @@ from pydantic_ai.exceptions import (
     ModelAPIError, ModelConnectionError, ModelQuotaExceededError, ModelRateLimitError, ModelRequestTimeout, ModelRetry,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ModelMessagesTypeAdapter, NativeToolCallPart, ToolCallPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, NativeToolCallPart, ThinkingPart, ToolCallPart
 from pydantic_ai.usage import UsageLimits
 
 from app import db
 from app.models import factory, usage as model_usage
-from app.agents import budget, file_tools
+from app.agents import budget, file_tools, history, resilience
 from app.agents.pages import LOOKING, looked_row
 from app.runs.events import add_event
 from app.utils.atomic_io import write_json_atomic
@@ -60,6 +60,7 @@ DEFAULT_MAX_STEPS = 30
 MAX_STEPS_CEILING = 120
 DEFAULT_RETRIES = 3
 DEFAULT_MAX_SECONDS = 30 * 60
+STOP_POLL_SECONDS = 0.5
 
 # Outcome statuses.
 COMPLETED, STEP_LIMIT, TIME_LIMIT, STOPPED, FAILED = (
@@ -102,6 +103,7 @@ class AgentOutcome:
     error: str = ""  # the full error text of a failed run, for the transcript and log
     steps: int = 0
     requests: int = 0
+    calls: int = 0
     input_tokens: int = 0
     cached_tokens: int = 0
     output_tokens: int = 0
@@ -224,12 +226,15 @@ class _ModelCalls(AbstractCapability[Any]):
 @dataclass
 class _RequestHistory(AbstractCapability[Any]):
     """Runs the history processor on each request's own copy of the
-    conversation. Unlike PydanticAI's ProcessHistory, nothing is written back
-    to the stored conversation, so the transcript keeps every message whole."""
-    processor: Callable[[list], list]
+    conversation, then hoists any tool-result pictures into a trailing user
+    part to preserve OpenAI's prompt cache. The stored transcript stays whole."""
+    processor: Optional[Callable[[list], list]] = None
 
     async def before_model_request(self, ctx, request_context):
-        request_context.messages = list(self.processor(list(request_context.messages)))
+        msgs = list(request_context.messages)
+        if self.processor is not None:
+            msgs = list(self.processor(msgs))
+        request_context.messages = history.pictures_after_results(msgs)
         return request_context
 
 
@@ -247,9 +252,29 @@ def _code_step(part: NativeToolCallPart) -> dict:
     return data
 
 
+_HEADING_RE = re.compile(r"\*\*([^*]{3,120})\*\*")
+
+
+def _thinking_heading(text: str) -> Optional[str]:
+    """Extract the first short bold heading from a reasoning summary, if any."""
+    if not text:
+        return None
+    m = _HEADING_RE.search(text)
+    if m:
+        return " ".join(m.group(1).split())
+    first = text.strip().splitlines()[0].strip() if text.strip() else ""
+    if 3 <= len(first) <= 120:
+        return first
+    return None
+
+
 async def _record_tools(node: Any, outcome: AgentOutcome, rec: _Recorder) -> None:
     for part in node.model_response.parts:
-        if isinstance(part, NativeToolCallPart):
+        if isinstance(part, ThinkingPart):
+            heading = _thinking_heading(part.content)
+            if heading:
+                await rec.event("thinking", heading)
+        elif isinstance(part, NativeToolCallPart):
             outcome.code_tool_used = True
             await rec.event("code", "Ran a code step in the sandbox.", _code_step(part))
         elif isinstance(part, ToolCallPart):
@@ -260,17 +285,37 @@ async def _record_tools(node: Any, outcome: AgentOutcome, rec: _Recorder) -> Non
                 await rec.event("looked", message, {"tool": part.tool_name}, pages)
 
 
+_SAFE_ARG_KEYS = ("field_id", "id", "note_id", "page", "pages", "statement", "period", "section", "sheet")
+
+
+def _safe_arg_summary(args: Any) -> str:
+    """Compact summary of safe identifying arguments for tool error feedback."""
+    if not isinstance(args, dict) or not args:
+        return ""
+    bits = []
+    for k in _SAFE_ARG_KEYS:
+        if k in args and args[k] is not None:
+            val = args[k]
+            if isinstance(val, (int, float, bool)) or (isinstance(val, str) and len(val) <= 40):
+                bits.append(f"{k}={val!r}")
+            elif isinstance(val, list) and len(val) <= 8 and all(isinstance(x, (int, str)) for x in val):
+                bits.append(f"{k}={val!r}")
+    return f" ({', '.join(bits)})" if bits else ""
+
+
 def _tool_error_hook(spec: AgentSpec, tool_errors: list[str]) -> Hooks:
     """Turns an unexpected exception inside any tool into a retry the agent
-    sees as one plain sentence. The full error goes to the log and the
-    transcript. A tool's own `ModelRetry` refusal passes through untouched."""
+    sees as one plain sentence naming the tool and identifying arguments.
+    The full error goes to the log and the transcript. A tool's own
+    `ModelRetry` refusal passes through untouched."""
 
     def on_error(ctx, /, *, call, tool_def, args, error: Exception):
         detail = f"{call.tool_name}: {type(error).__name__}: {error}"
         tool_errors.append(detail)
         logger.warning("Tool error in %s: %s", spec.name, detail, exc_info=error)
+        where = _safe_arg_summary(args)
         raise ModelRetry(
-            f"The {call.tool_name} tool hit an unexpected problem and did not finish; "
+            f"The {call.tool_name} tool{where} hit an unexpected problem and did not finish; "
             "try again, or take another approach."
         ) from error
 
@@ -278,7 +323,11 @@ def _tool_error_hook(spec: AgentSpec, tool_errors: list[str]) -> Hooks:
 
 
 def build_agent(
-    spec: AgentSpec, model: Any = None, tool_errors: Optional[list[str]] = None
+    spec: AgentSpec,
+    model: Any = None,
+    tool_errors: Optional[list[str]] = None,
+    *,
+    cache_key: Optional[str] = None,
 ) -> tuple[Agent, bool]:
     """The PydanticAI agent for `spec`, and whether it carries the code tool.
     Unexpected tool errors are appended to `tool_errors` when given. Model
@@ -287,15 +336,26 @@ def build_agent(
     capabilities: list[Any] = [_ModelCalls(), _tool_error_hook(spec, tool_errors if tool_errors is not None else [])]
     if use_code_tool:
         capabilities.append(NativeTool(CodeExecutionTool()))
-    if spec.history_processor is not None:
-        capabilities.append(_RequestHistory(spec.history_processor))
+    capabilities.append(_RequestHistory(spec.history_processor))
+    base_model = model if model is not None else factory.build_model(spec.model_id)
+
+    def _record_retry_error(duration_ms: int, error: str) -> None:
+        log = _CALL_LOG.get()
+        if log is not None:
+            log.record(duration_ms, None, error)
+
+    wrapped_model = (
+        base_model
+        if isinstance(base_model, resilience.ResilientModel)
+        else resilience.ResilientModel(base_model, on_retry_error=_record_retry_error)
+    )
     agent = Agent(
-        model if model is not None else factory.build_model(spec.model_id),
+        wrapped_model,
         instructions=spec.instructions,
         tools=list(spec.tools),
         output_type=spec.output_type,
         model_settings=factory.model_settings(
-            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool),
+            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool, cache_key=cache_key),
         capabilities=capabilities,
         retries=spec.retries,
         end_strategy="early",
@@ -329,6 +389,23 @@ def failure_sentence(exc: Exception, *, during_setup: bool) -> str:
 
 class _OutOfTime(Exception):
     """Ends `agent.iter` at the time limit, so PydanticAI cancels the request in flight."""
+
+
+class _StoppedInFlight(Exception):
+    """Ends `agent.iter` when a stop request arrives mid-model-call."""
+
+    def __init__(self, reason: Any) -> None:
+        self.reason = reason
+
+
+async def _watch_stop(should_stop: Callable[[], Any], poll: Optional[float] = None) -> Any:
+    """Wait until `should_stop()` becomes truthy. Sleeps first so fast turns make zero extra calls."""
+    interval = STOP_POLL_SECONDS if poll is None else poll
+    while True:
+        await asyncio.sleep(interval)
+        val = await asyncio.to_thread(should_stop)
+        if val:
+            return val
 
 
 def _duration(seconds: float) -> str:
@@ -370,11 +447,12 @@ async def run_agent(
     calls = CallLog(run_id, spec.name, spec.model_id, agent=spec.label or spec.agent)
     await rec.event("started", f"Started {spec.name} with {spec.model_id}.")
     try:
-        agent, use_code_tool = build_agent(spec, model, outcome.tool_errors)
+        cache_key = f"run-{run_id}-{spec.name}" if run_id is not None else None
+        agent, use_code_tool = build_agent(spec, model, outcome.tool_errors, cache_key=cache_key)
         during_setup = False
         if spec.code_tool and not use_code_tool:
             await rec.event("notice", "The code workbench is not available for this model here.")
-        with recording(calls), budget.timed(spec.max_seconds), suppress(_OutOfTime):
+        with recording(calls), budget.timed(spec.max_seconds), suppress(_OutOfTime, _StoppedInFlight):
             async with agent.iter(
                 prompt, deps=deps, usage_limits=library_usage_limits(spec.max_steps)
             ) as agent_run:
@@ -385,7 +463,8 @@ async def run_agent(
                         outcome.status = STOPPED
                         outcome.message = stop if isinstance(stop, str) else "Stopped on request."
                         break
-                    if Agent.is_model_request_node(node):
+                    is_model_turn = Agent.is_model_request_node(node)
+                    if is_model_turn:
                         if outcome.steps >= spec.max_steps:
                             outcome.status = STEP_LIMIT
                             outcome.message = f"Stopped at the step limit of {spec.max_steps} before finishing."
@@ -400,8 +479,31 @@ async def run_agent(
                         break
                     timer = asyncio.timeout(remaining)
                     try:
-                        async with timer:
-                            node = await agent_run.next(node)
+                        if is_model_turn:
+                            next_task = asyncio.create_task(agent_run.next(node))
+                            watch_task = asyncio.create_task(_watch_stop(should_stop))
+                            try:
+                                async with timer:
+                                    done, pending = await asyncio.wait(
+                                        {next_task, watch_task}, return_when=asyncio.FIRST_COMPLETED
+                                    )
+                            except BaseException:
+                                for t in (next_task, watch_task):
+                                    t.cancel()
+                                await asyncio.gather(next_task, watch_task, return_exceptions=True)
+                                raise
+                            for p in pending:
+                                p.cancel()
+                            await asyncio.gather(*pending, return_exceptions=True)
+                            if watch_task in done and not watch_task.cancelled():
+                                reason = watch_task.result()
+                                outcome.status = STOPPED
+                                outcome.message = reason if isinstance(reason, str) else "Stopped on request."
+                                raise _StoppedInFlight(reason)
+                            node = next_task.result()
+                        else:
+                            async with timer:
+                                node = await agent_run.next(node)
                     except TimeoutError:
                         if not timer.expired():
                             raise
@@ -418,6 +520,7 @@ async def run_agent(
         logger.warning("Agent %s failed: %s", spec.name, outcome.error, exc_info=exc)
     finally:
         outcome.cost_usd = calls.cost_usd
+        outcome.calls = len(calls.calls)
         if agent_run is not None:
             messages = agent_run.all_messages()
             usage = agent_run.usage

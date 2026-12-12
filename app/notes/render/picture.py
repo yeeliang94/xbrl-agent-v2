@@ -134,7 +134,8 @@ def draw(html: str) -> tuple[list[bytes], float]:
                     continue
                 clip = fitz.Rect(0, 0, PAGE_WIDTH_PT + overflow,
                                  min(PAGE_HEIGHT_PT, filled.y1 + MARGIN_PT))
-                images.append(page.get_pixmap(dpi=RENDER_DPI, clip=clip).tobytes("png"))
+                # Grayscale PNG keeps crisp text and thin table rules while cutting payload ~60%.
+                images.append(page.get_pixmap(dpi=RENDER_DPI, clip=clip, colorspace=fitz.csGRAY).tobytes("png"))
     return images, overflow
 
 
