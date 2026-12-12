@@ -71,12 +71,77 @@ describe("CommentBox draft persistence", () => {
 
     const { getByLabelText, getByText } = render(<Wrapper />);
     fireEvent.change(getByLabelText("Comment for the agent"), { target: { value: "Wrong sign" } });
-    expect(sessionStorage.getItem("test-comment-draft")).toBe("Wrong sign");
+    expect(sessionStorage.getItem("test-comment-draft")).toContain("Wrong sign");
 
     fireEvent.click(getByText("Add comment"));
     await waitFor(() => expect(sessionStorage.getItem("test-comment-draft")).toBeNull());
 
     fireEvent.click(getByText("Reopen"));
     expect((getByLabelText("Comment for the agent") as HTMLTextAreaElement).value).toBe("");
+  });
+
+  it("preserves scope alongside text when switching targets and returning", async () => {
+    const submitted: Array<[string, string]> = [];
+
+    function Wrapper() {
+      const [target, setTarget] = useState("line-a");
+      return (
+        <>
+          <button type="button" onClick={() => setTarget("line-a")}>Line A</button>
+          <button type="button" onClick={() => setTarget("line-b")}>Line B</button>
+          <CommentBox
+            scoped
+            draftKey={`draft:${target}`}
+            onAdd={async (text, scope) => {
+              submitted.push([text, scope]);
+            }}
+          />
+        </>
+      );
+    }
+
+    const { getByLabelText, getByText } = render(<Wrapper />);
+    fireEvent.change(getByLabelText("Comment for the agent"), { target: { value: "Applies to company" } });
+    fireEvent.click(getByText("Company"));
+
+    fireEvent.click(getByText("Line B"));
+    expect((getByLabelText("Comment for the agent") as HTMLTextAreaElement).value).toBe("");
+
+    fireEvent.click(getByText("Line A"));
+    expect((getByLabelText("Comment for the agent") as HTMLTextAreaElement).value).toBe("Applies to company");
+
+    fireEvent.click(getByText("Add comment"));
+    await waitFor(() => expect(submitted).toEqual([["Applies to company", "company"]]));
+  });
+
+  it("does not erase another target's draft if an earlier submission finishes after switching", async () => {
+    let finishFirst: (() => void) | undefined;
+
+    function Wrapper() {
+      const [target, setTarget] = useState("line-a");
+      return (
+        <>
+          <button type="button" onClick={() => setTarget("line-b")}>Line B</button>
+          <CommentBox
+            draftKey={`draft:${target}`}
+            onAdd={() => new Promise<void>((resolve) => { finishFirst = resolve; })}
+          />
+        </>
+      );
+    }
+
+    sessionStorage.setItem("draft:line-b", JSON.stringify({ text: "Keep line B draft", scope: "figure" }));
+
+    const { getByLabelText, getByText } = render(<Wrapper />);
+    fireEvent.change(getByLabelText("Comment for the agent"), { target: { value: "Submit line A" } });
+    fireEvent.click(getByText("Add comment"));
+
+    fireEvent.click(getByText("Line B"));
+    expect((getByLabelText("Comment for the agent") as HTMLTextAreaElement).value).toBe("Keep line B draft");
+
+    finishFirst?.();
+    await waitFor(() => expect(sessionStorage.getItem("draft:line-a")).toBeNull());
+    expect((getByLabelText("Comment for the agent") as HTMLTextAreaElement).value).toBe("Keep line B draft");
+    expect(sessionStorage.getItem("draft:line-b")).toContain("Keep line B draft");
   });
 });

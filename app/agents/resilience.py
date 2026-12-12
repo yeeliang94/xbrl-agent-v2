@@ -135,11 +135,13 @@ class ResilientModel(WrapperModel):
         self,
         wrapped: Any,
         *,
-        on_retry_error: Optional[Callable[[int, str], None]] = None,
+        on_attempt: Optional[Callable[[int, Any, Optional[str]], None]] = None,
+        cut_off_error: str = "Request cut off before the model replied.",
     ) -> None:
         super().__init__(wrapped)
         self._cache_key_dropped = False
-        self._on_retry_error = on_retry_error
+        self._on_attempt = on_attempt
+        self._cut_off_error = cut_off_error
 
     async def request(self, messages, model_settings, model_request_parameters):
         attempt = 0
@@ -149,24 +151,29 @@ class ResilientModel(WrapperModel):
                 settings = strip_cache_key(settings)
             started = time.monotonic()
             try:
-                return await self.wrapped.request(messages, settings, model_request_parameters)
+                response = await self.wrapped.request(messages, settings, model_request_parameters)
             except asyncio.CancelledError:
+                elapsed_ms = int((time.monotonic() - started) * 1000)
+                if self._on_attempt is not None:
+                    self._on_attempt(elapsed_ms, None, self._cut_off_error)  # no await: task is being cancelled
                 raise
             except Exception as exc:
                 elapsed_ms = int((time.monotonic() - started) * 1000)
+                if self._on_attempt is not None:
+                    await asyncio.to_thread(self._on_attempt, elapsed_ms, None, f"{type(exc).__name__}: {exc}")
                 if not self._cache_key_dropped and cache_key_refused(exc, settings):
-                    if self._on_retry_error is not None:
-                        await asyncio.to_thread(self._on_retry_error, elapsed_ms, f"{type(exc).__name__}: {exc}")
                     self._cache_key_dropped = True
                     settings = strip_cache_key(settings)
                     logger.warning("Gateway refused prompt_cache_key; retrying without it.")
                     continue
                 if attempt < len(RETRY_WAITS) and is_retryable(exc):
-                    if self._on_retry_error is not None:
-                        await asyncio.to_thread(self._on_retry_error, elapsed_ms, f"{type(exc).__name__}: {exc}")
                     delay = retry_delay(exc, attempt)
                     logger.warning("Transient model error (%s); retrying in %.1fs.", type(exc).__name__, delay)
                     attempt += 1
                     await sleep_retry(delay)
                     continue
                 raise
+            elapsed_ms = int((time.monotonic() - started) * 1000)
+            if self._on_attempt is not None:
+                await asyncio.to_thread(self._on_attempt, elapsed_ms, response, None)
+            return response

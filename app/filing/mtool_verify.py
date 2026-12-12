@@ -17,6 +17,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from app.utils.paths import operator_path, safe_path
+
 logger = logging.getLogger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 60.0
@@ -35,7 +37,7 @@ class VerifyResult:
 
 def locate() -> Optional[Path]:
     """Return the local Mac `mtool-check` executable path when present, else None."""
-    default = Path.home() / "Desktop" / "mtool-check" / "mtool-check"
+    default = operator_path(Path.home() / "Desktop" / "mtool-check" / "mtool-check")
     return default if default.is_file() else None
 
 
@@ -50,14 +52,19 @@ def verify_fill(
     timeout: float = DEFAULT_TIMEOUT_SECONDS,
 ) -> VerifyResult:
     """Run `mtool-check check --json` without a shell. Never raises on tool errors."""
-    exe = executable if executable is not None else locate()
-    if exe is None or not exe.is_file():
+    exe_raw = executable if executable is not None else locate()
+    if exe_raw is None:
         return VerifyResult(available=False)
-    cmd = [str(exe), "check", str(filled_path), "--blank", str(blank_path), "--json"]
+    exe = operator_path(exe_raw)
+    if not exe.is_file():
+        return VerifyResult(available=False)
+    safe_filled = safe_path(filled_path)
+    safe_blank = safe_path(blank_path)
+    cmd = [str(exe), "check", str(safe_filled), "--blank", str(safe_blank), "--json"]
     if record_json is not None:
-        cmd += ["--record", str(record_json)]
+        cmd += ["--record", str(safe_path(record_json))]
     elif db_path is not None and fill_id is not None:
-        cmd += ["--record", str(db_path), "--fill", str(int(fill_id))]
+        cmd += ["--record", str(safe_path(db_path)), "--fill", str(int(fill_id))]
     try:
         proc = subprocess.run(
             cmd,
@@ -71,12 +78,15 @@ def verify_fill(
         return VerifyResult(available=True, ok=False, error=f"mtool-check could not run: {exc}")
 
     if proc.returncode not in (0, 1):
-        msg = (proc.stderr or proc.stdout or f"exit code {proc.returncode}").strip().splitlines()[0]
+        detail = (proc.stderr or "").strip() or (proc.stdout or "").strip()
+        msg = detail.splitlines()[0] if detail else f"exit code {proc.returncode}"
         return VerifyResult(available=True, ok=False, error=f"mtool-check failed: {msg}")
     try:
         payload = json.loads(proc.stdout)
     except json.JSONDecodeError as exc:
         return VerifyResult(available=True, ok=False, error=f"mtool-check returned unreadable JSON: {exc}")
+    if not isinstance(payload, dict):
+        return VerifyResult(available=True, ok=False, error="mtool-check returned JSON that is not an object.")
 
     problems = _as_list(payload.get("problems"))
     looks = _as_list(payload.get("looks") or payload.get("look"))
@@ -87,7 +97,7 @@ def verify_fill(
         problems=problems,
         looks=looks,
         not_checked=not_checked,
-        raw=payload if isinstance(payload, dict) else {},
+        raw=payload,
     )
 
 

@@ -11,9 +11,13 @@ import json
 import sys
 from pathlib import Path
 
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
 from app import db
 from app.filing import mtool_verify
-from app.utils.paths import output_dir
+from app.utils.paths import UnsafePathError, output_dir, safe_path
 
 
 def main() -> int:
@@ -39,6 +43,12 @@ def main() -> int:
         blank = root / blank
     if filled is not None and not filled.is_absolute():
         filled = root / filled
+    try:
+        blank = safe_path(blank) if blank is not None else None
+        filled = safe_path(filled) if filled is not None else None
+    except UnsafePathError as exc:
+        print(f"Fill {args.fill} points outside approved folders: {exc}", file=sys.stderr)
+        return 2
     if not blank or not blank.is_file() or not filled or not filled.is_file():
         print(f"Fill {args.fill} is missing its blank or filled workbook on disk.", file=sys.stderr)
         return 2

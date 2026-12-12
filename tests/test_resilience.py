@@ -221,3 +221,41 @@ async def test_instant_stop_cancels_inflight_model_request(monkeypatch):
     assert elapsed < 2.0
 
 
+async def test_retry_attempt_durations_do_not_include_earlier_attempts_or_waits(monkeypatch):
+    import asyncio
+    from app import db
+    from tests.conftest import make_run
+
+    async def slow_sleep(_seconds: float) -> None:
+        await asyncio.sleep(0.25)
+
+    monkeypatch.setattr(resilience, "sleep_retry", slow_sleep)
+    attempts = 0
+
+    def flaky(messages, info: AgentInfo) -> ModelResponse:
+        nonlocal attempts
+        attempts += 1
+        if attempts == 1:
+            raise ModelHTTPError(503, "gpt-6-luna", body={"error": "busy"})
+        return ModelResponse(parts=[TextPart("Recovered.")])
+
+    run_id = make_run()
+    spec = loop.AgentSpec(name="test", model_id="gpt-6-luna", instructions="Be brief.")
+    outcome = await loop.run_agent(spec, "Go.", run_id=run_id, model=FunctionModel(flaky))
+    assert outcome.status == loop.COMPLETED
+
+    with db.connect() as conn:
+        rows = [
+            dict(r)
+            for r in conn.execute(
+                "SELECT duration_ms, error FROM model_calls WHERE run_id = ? ORDER BY id",
+                (run_id,),
+            )
+        ]
+    assert len(rows) == 2
+    assert rows[0]["error"] is not None
+    assert rows[1]["error"] is None
+    # The final successful call took milliseconds, not the 250ms retry sleep.
+    assert rows[1]["duration_ms"] < 200
+
+
