@@ -10,7 +10,7 @@
 - Honours a stop request, checked before every step.
 - An unexpected error inside a tool goes back to the agent as one plain
   sentence it can act on. Only a model or connection failure ends a run.
-- Records every model call one way (`CallLog`, through `_ModelCalls`): its
+- Records every model call one way (`CallLog`, through `ResilientModel`): its
   tokens (input, cached, output), an estimated cost, its duration and, for
   a failed or cut-off call, the error, in `model_calls`. Every agent built
   here records through it, the transcription agent too.
@@ -198,32 +198,6 @@ def recording(log: CallLog) -> Iterator[CallLog]:
 
 
 @dataclass
-class _ModelCalls(AbstractCapability[Any]):
-    """Times every model request and records it, failed and cut-off ones too."""
-
-    async def wrap_model_request(self, ctx, *, request_context, handler):
-        log = _CALL_LOG.get()
-        started = time.monotonic()
-
-        def elapsed_ms() -> int:
-            return int((time.monotonic() - started) * 1000)
-
-        try:
-            response = await handler(request_context)
-        except asyncio.CancelledError:
-            if log is not None:
-                log.record(elapsed_ms(), None, CUT_OFF)   # no await: the task is being cancelled
-            raise
-        except Exception as exc:
-            if log is not None:
-                await asyncio.to_thread(log.record, elapsed_ms(), None, f"{type(exc).__name__}: {exc}")
-            raise
-        if log is not None:
-            await asyncio.to_thread(log.record, elapsed_ms(), response, None)
-        return response
-
-
-@dataclass
 class _RequestHistory(AbstractCapability[Any]):
     """Runs the history processor on each request's own copy of the
     conversation, then hoists any tool-result pictures into a trailing user
@@ -333,21 +307,22 @@ def build_agent(
     Unexpected tool errors are appended to `tool_errors` when given. Model
     calls are recorded to the `CallLog` of the `recording` block around a run."""
     use_code_tool = spec.code_tool and factory.code_tool_supported(spec.model_id)
-    capabilities: list[Any] = [_ModelCalls(), _tool_error_hook(spec, tool_errors if tool_errors is not None else [])]
+    capabilities: list[Any] = [_tool_error_hook(spec, tool_errors if tool_errors is not None else [])]
     if use_code_tool:
         capabilities.append(NativeTool(CodeExecutionTool()))
     capabilities.append(_RequestHistory(spec.history_processor))
     base_model = model if model is not None else factory.build_model(spec.model_id)
 
-    def _record_retry_error(duration_ms: int, error: str) -> None:
+    def _record_attempt(duration_ms: int, response: Any, error: Optional[str]) -> None:
         log = _CALL_LOG.get()
         if log is not None:
-            log.record(duration_ms, None, error)
+            log.record(duration_ms, response, error)
 
-    wrapped_model = (
-        base_model
-        if isinstance(base_model, resilience.ResilientModel)
-        else resilience.ResilientModel(base_model, on_retry_error=_record_retry_error)
+    inner_model = base_model.wrapped if isinstance(base_model, resilience.ResilientModel) else base_model
+    wrapped_model = resilience.ResilientModel(
+        inner_model,
+        on_attempt=_record_attempt,
+        cut_off_error=CUT_OFF,
     )
     agent = Agent(
         wrapped_model,

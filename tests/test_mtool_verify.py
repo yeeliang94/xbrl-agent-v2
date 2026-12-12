@@ -58,3 +58,48 @@ def test_verify_fill_reports_clean_pass(tmp_path, monkeypatch):
 
     failed_empty = mtool_verify.VerifyResult(available=True, ok=False, problems=[])
     assert "failure" in mtool_verify.format_findings(failed_empty)
+
+
+def test_verify_fill_rejects_paths_outside_approved_folders(tmp_path):
+    import pytest
+    from app.utils.paths import UnsafePathError
+
+    fake_exe = tmp_path / "mtool-check"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+    outside = Path("/etc/hosts")
+    with pytest.raises(UnsafePathError):
+        mtool_verify.verify_fill(outside, tmp_path / "blank.xlsx", executable=fake_exe)
+    with pytest.raises(UnsafePathError):
+        mtool_verify.verify_fill(tmp_path / "filled.xlsx", tmp_path / "blank.xlsx", db_path=outside, fill_id=1, executable=fake_exe)
+
+
+def test_verify_fill_handles_non_object_json_and_blank_error_output(tmp_path, monkeypatch):
+    fake_exe = tmp_path / "mtool-check"
+    fake_exe.write_text("#!/bin/sh\n", encoding="utf-8")
+
+    for raw in ("null", "[]"):
+        monkeypatch.setattr(
+            mtool_verify.subprocess,
+            "run",
+            lambda cmd, raw=raw, **k: SimpleNamespace(returncode=0, stdout=raw, stderr=""),
+        )
+        res = mtool_verify.verify_fill(tmp_path / "filled.xlsx", tmp_path / "blank.xlsx", executable=fake_exe)
+        assert res.available is True and res.ok is False and res.error is not None
+
+    monkeypatch.setattr(
+        mtool_verify.subprocess,
+        "run",
+        lambda cmd, **k: SimpleNamespace(returncode=2, stdout="   \n", stderr="\n  "),
+    )
+    res = mtool_verify.verify_fill(tmp_path / "filled.xlsx", tmp_path / "blank.xlsx", executable=fake_exe)
+    assert res.available is True and res.ok is False and "exit code 2" in (res.error or "")
+
+
+def test_check_fill_mtool_script_starts_from_repo_root():
+    import subprocess
+    import sys
+
+    script = Path(__file__).resolve().parents[1] / "scripts" / "check_fill_mtool.py"
+    proc = subprocess.run([sys.executable, str(script), "--help"], capture_output=True, text=True, check=False)
+    assert proc.returncode == 0, proc.stderr
+    assert "--fill" in proc.stdout
