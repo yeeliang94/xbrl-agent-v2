@@ -331,10 +331,14 @@ button.nyi:hover { background: var(--tint); }
 .steps h3 { font-weight: var(--weight-semibold); }
 /* Steps off screen are not laid out until scrolled to (content-visibility), so a long transcript opens fast. */
 .steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); content-visibility: auto; contain-intrinsic-size: auto var(--leading); }
-/* A new step fades in at the top. */
-.steps .st { transition: opacity var(--enter); }
-@starting-style { .steps .st.cur { opacity: 0; } }
+/* A new step fades and glides in at the top. */
+.steps .st { transition: opacity var(--enter) var(--ease), transform var(--enter) var(--ease); }
+@starting-style { .steps .st.cur { opacity: 0; transform: translateY(var(--rise)); } }
 .steps .st.cur { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .steps .st { transition: none; }
+  @starting-style { .steps .st.cur { opacity: 1; transform: none; } }
+}
 .steps .t { color: var(--faint); }
 .steps .tx { overflow-wrap: anywhere; }
 .steps .qa { display: flex; flex-direction: column; gap: var(--space-2); }

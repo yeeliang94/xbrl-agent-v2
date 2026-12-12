@@ -82,12 +82,22 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
     outside, read = (p.content for p in tool_results(last, "read_pages"))
     assert outside == "Page 9 is outside the document, which has 4 pages."
     assert "=== PDF page 2 (printed folio 4, statement)" in read and "<td>Trade payables</td>" in read
+    def hoisted_pictures(messages, tool_name):
+        """Pictures from `tool_name`, hoisted into the trailing user-prompt part to keep the prompt cache."""
+        pics = []
+        for m in messages:
+            if any(getattr(p, "tool_name", None) == tool_name for p in getattr(m, "parts", [])):
+                for p in m.parts:
+                    if getattr(p, "part_kind", None) == "user-prompt" and isinstance(p.content, list):
+                        pics += [item for item in p.content if isinstance(item, BinaryContent)]
+        return pics
+
     before_save = tool_results(seen[6], "view_pages")[0].content   # the request that carries the first save
-    assert any(isinstance(item, BinaryContent) for item in before_save)
+    assert hoisted_pictures(seen[6], "view_pages")
     assert "PDF page 2 (printed folio 4)" in before_save[0]
     # Once saved, older pictures make way; the latest (the zoom) stays.
-    assert not any(isinstance(item, BinaryContent) for item in tool_results(last, "view_pages")[0].content)
-    assert any(isinstance(item, BinaryContent) for item in tool_results(last, "zoom_page")[0].content)
+    assert not hoisted_pictures(last, "view_pages")
+    assert hoisted_pictures(last, "zoom_page")
     assert "2 page(s) hold 'trade payables'" in tool_results(last, "search_pages")[0].content
     saves = tool_results(last, "save_map")
     assert "Page 52 for SOFP is outside the document" in str(saves[0].content)

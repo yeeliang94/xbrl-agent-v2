@@ -408,6 +408,8 @@ printed line must be an ordinary number." or "Keep each printed label to
   100. To page forward, pass `last_id` as the next `after_id`; `has_more`
   says whether more rows are waiting. While a run works, the browser asks
   with the last `last_id` about once a second.
+- Reasoning summaries emitted by an agent are recorded as `kind: "thinking"`
+  with a short plain heading in `message`.
 - `Event` is `{"id","job_id","source","kind","message","created_at","has_data"}`.
   The data payload is left out of the list. `EventDetail` adds `"data"`.
 

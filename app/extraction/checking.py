@@ -84,9 +84,10 @@ def comparatives(deps: FiguresDeps) -> tuple[list[str], list[str]]:
     if not mine:
         return [], []
     todo = [f"{f.id} {f.name}" for f, i in mine if i["report_value"] is None]
+    more = f" ... and {len(todo) - 10} more" if len(todo) > 10 else ""
     action = [] if not todo else [
         f"Last year's figures kept from the workbook: {len(todo)} of {len(mine)} are not compared with the report "
-        f"yet ({', '.join(todo[:10])}{', …' if len(todo) > 10 else ''}). Save last year's amount as printed for "
+        f"yet ({', '.join(todo[:10])}{more}). Save last year's amount as printed for "
         "each; when the report does not show one, say so in unresolved."]
     by_id = {i["id"]: f for f, i in mine}
     differences = [
@@ -198,8 +199,8 @@ def shared_face_fields(deps: FiguresDeps, lines: list[CoverageLine], saved: dict
         if len(set(labels)) > 1:
             face = deps.outline.get(face_id)
             beside = _empty_beside(deps, face, saved)
-            options = (f" Face fields beside it that hold nothing: {', '.join(beside[:8])}"
-                       f"{', …' if len(beside) > 8 else ''}." if beside else "")
+            more = f" ... and {len(beside) - 8} more" if len(beside) > 8 else ""
+            options = (f" Face fields beside it that hold nothing: {', '.join(beside[:8])}{more}." if beside else "")
             out.append(f"{', '.join(repr(x) for x in dict.fromkeys(labels))} are printed as separate face lines but "
                        f"all end up in {face.id} {face.name}{_amounts(face, saved)}. That is right only when no face "
                        f"field covers one of them.{options} Check what the notes say each line is against those "

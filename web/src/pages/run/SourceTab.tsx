@@ -133,7 +133,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
           )}
           <SourceLine kind={kind} place={sourcePlace(kind, line, line.page)} />
           <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
-          {!busy && <CommentBox chips scoped={line.kind === "line"} onAdd={comment} />}
+          {!busy && <CommentBox chips scoped={line.kind === "line"} draftKey={`xbrl-comment:${runId}:line:${line.concept_uuid}`} onAdd={comment} />}
         </div>
         <SourceView runId={runId} kind={kind} row={line.page !== null ? line : fallback} page={line.page ?? firstPage} opened={`${line.concept_uuid}|line`} />
       </>
@@ -146,7 +146,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
       {!busy && (
         <div className="det">
           <SourceLine kind={kind} place={firstRow?.source ? firstRow.source.sheet : sourcePlace(kind, null, firstPage)} />
-          <CommentBox onAdd={comment} />
+          <CommentBox draftKey={`xbrl-comment:${runId}:stmt:${statement?.statement ?? "run"}`} onAdd={comment} />
         </div>
       )}
       <SourceView runId={runId} kind={kind} row={fallback} page={firstPage} />

@@ -17,6 +17,10 @@ from typing import Optional, Tuple
 import pymupdf
 
 DEFAULT_DPI = 200
+JPEG_QUALITY = 85
+# Pixels darker than this (0..255) count as page content (matches transcribe._DARK_BELOW).
+_TRIM_INK_BELOW = 225
+_TRIM_MARGIN_PX = 24
 # No picture is drawn bigger than this many pixels (about 120 MB in memory);
 # a larger page or region is drawn at a lower resolution instead.
 MAX_PIXELS = 40_000_000
@@ -108,13 +112,8 @@ def upright_clip_to_page(clip: Clip, rotate: int) -> Clip:
     return clip
 
 
-def render_page_png(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
-                    rotate: int = 0) -> bytes:
-    """One 1-based page as PNG bytes, optionally cropped to `clip` (page
-    fractions) and turned `rotate` degrees clockwise (0, 90, 180, 270; the
-    clip is then given on the turned page). A crop keeps the page's pixel
-    density; it covers less of it. The picture never passes MAX_PIXELS.
-    Pure: caching is `page_cache`'s job."""
+def _pixmap(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
+            rotate: int = 0) -> pymupdf.Pixmap:
     rect = validate_clip(clip)
     if rotate not in (0, 90, 180, 270):
         raise ValueError("A page turns by 0, 90, 180 or 270 degrees.")
@@ -134,6 +133,121 @@ def render_page_png(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: O
         matrix = pymupdf.Matrix(zoom, zoom)
         if rotate:
             matrix = matrix.prerotate(rotate)
-        return page.get_pixmap(matrix=matrix, clip=clip_rect).tobytes("png")
+        return page.get_pixmap(matrix=matrix, clip=clip_rect)
+    finally:
+        doc.close()
+
+
+def trim_whitespace(pix: pymupdf.Pixmap, *, ink_below: int = _TRIM_INK_BELOW,
+                    margin: int = _TRIM_MARGIN_PX) -> pymupdf.Pixmap:
+    """Crop uniform white outer margins from a rendered page so printed text
+    fills more of the model's vision budget. Returns `pix` unchanged if blank
+    or already tight."""
+    w, h = pix.width, pix.height
+    if w < margin * 2 + 10 or h < margin * 2 + 10:
+        return pix
+    gray = pymupdf.Pixmap(pymupdf.csGRAY, pix) if pix.n != 1 else pix
+    raw = memoryview(gray.samples)
+    # Fast binary threshold: 1 for ink, 0 for paper.
+    table = bytes(1 if v < ink_below else 0 for v in range(256))
+    mask = bytes(raw).translate(table)
+    if b"\x01" not in mask:
+        return pix
+    top = 0
+    while top < h and b"\x01" not in mask[top * w:(top + 1) * w]:
+        top += 1
+    bottom = h - 1
+    while bottom > top and b"\x01" not in mask[bottom * w:(bottom + 1) * w]:
+        bottom -= 1
+    # Scan columns within [top, bottom] in 2px steps for speed.
+    left, right = w, -1
+    for y in range(top, bottom + 1):
+        row = mask[y * w:(y + 1) * w]
+        first = row.find(b"\x01")
+        if first != -1:
+            if first < left:
+                left = first
+            last = row.rfind(b"\x01")
+            if last > right:
+                right = last
+    if left > right:
+        return pix
+    x0 = max(0, left - margin)
+    y0 = max(0, top - margin)
+    x1 = min(w, right + 1 + margin)
+    y1 = min(h, bottom + 1 + margin)
+    if x0 == 0 and y0 == 0 and x1 == w and y1 == h:
+        return pix
+    # Rotated PyMuPDF pixmaps carry negative (pix.x, pix.y) origins; normalise to (0, 0) before cropping.
+    pix.set_origin(0, 0)
+    rect = pymupdf.IRect(x0, y0, x1, y1)
+    crop = pymupdf.Pixmap(pix.colorspace, rect, pix.alpha)
+    crop.copy(pix, rect)
+    crop.set_origin(0, 0)
+    return crop
+
+
+def render_page_png(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
+                    rotate: int = 0) -> bytes:
+    """One 1-based page as PNG bytes, optionally cropped to `clip` (page
+    fractions) and turned `rotate` degrees clockwise (0, 90, 180, 270; the
+    clip is then given on the turned page). A crop keeps the page's pixel
+    density; it covers less of it. The picture never passes MAX_PIXELS.
+    Pure: caching is `page_cache`'s job."""
+    return _pixmap(path, page_num, cap=cap, clip=clip, rotate=rotate).tobytes("png")
+
+
+def render_page_jpeg(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
+                     rotate: int = 0, trim: bool = False, quality: int = JPEG_QUALITY) -> bytes:
+    """One 1-based page as JPEG bytes (~35% smaller than PNG over proxies,
+    same vision token count). When `trim=True`, blank outer margins are cut off
+    so small financial figures appear larger."""
+    pix = _pixmap(path, page_num, cap=cap, clip=clip, rotate=rotate)
+    if trim:
+        pix = trim_whitespace(pix)
+    if pix.alpha:
+        pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
+    return pix.tobytes("jpeg", jpg_quality=quality)
+
+
+def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:
+    """The PDF page's native embedded text layer, if any (empty for pure scans)."""
+    doc = pymupdf.open(path)
+    try:
+        if page_num < 1 or page_num > len(doc):
+            raise NoSuchPage(f"This document has no page {page_num}.")
+        return _extract_text(doc[page_num - 1], max_chars=max_chars)
+    finally:
+        doc.close()
+
+
+def _extract_text(page: "pymupdf.Page", *, max_chars: int = 8000) -> str:
+    text = (page.get_text("text") or "").strip()
+    if len(text) > max_chars:
+        return text[:max_chars] + "\n[text layer truncated]"
+    return text
+
+
+def render_page_for_reading(
+    path: str, page_num: int, *, cap: int = DEFAULT_DPI, quality: int = JPEG_QUALITY, max_chars: int = 8000
+) -> tuple[bool, bytes, str]:
+    """Open the PDF once to detect blank pages, trim margins, encode JPEG, and extract text.
+    Returns `(is_blank, jpeg_bytes, text_layer)`."""
+    doc = pymupdf.open(path)
+    try:
+        if page_num < 1 or page_num > len(doc):
+            raise NoSuchPage(f"This document has no page {page_num}.")
+        page = doc[page_num - 1]
+        zoom = render_zoom(page, cap, None)
+        pix = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom))
+        gray = pymupdf.Pixmap(pymupdf.csGRAY, pix) if pix.n != 1 else pix
+        table = bytes(1 if v < _TRIM_INK_BELOW else 0 for v in range(256))
+        if b"\x01" not in bytes(memoryview(gray.samples)).translate(table):
+            return True, b"", ""
+        trimmed = trim_whitespace(pix)
+        if trimmed.alpha:
+            trimmed = pymupdf.Pixmap(pymupdf.csRGB, trimmed)
+        jpg = trimmed.tobytes("jpeg", jpg_quality=quality)
+        return False, jpg, _extract_text(page, max_chars=max_chars)
     finally:
         doc.close()

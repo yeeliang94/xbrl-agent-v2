@@ -19,16 +19,45 @@ export interface CommentBoxProps {
   focus?: boolean;
   /** A note's "Redo from source", left of Add comment. */
   onRedo?: () => Promise<void>;
+  /** Optional sessionStorage key so an unsaved draft survives switching tabs. */
+  draftKey?: string;
   onAdd: (text: string, scope: CommentScope) => Promise<void>;
 }
 
+function readDraft(key?: string): string {
+  if (!key) return "";
+  try {
+    return sessionStorage.getItem(key) ?? "";
+  } catch {
+    return "";
+  }
+}
+
+function writeDraft(key: string | undefined, value: string): void {
+  if (!key) return;
+  try {
+    if (value) sessionStorage.setItem(key, value);
+    else sessionStorage.removeItem(key);
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
 /** The box a person writes a comment for the agent in. */
-export function CommentBox({ chips = false, scoped = false, focus = false, onRedo, onAdd }: CommentBoxProps) {
-  const [text, setText] = useState("");
+export function CommentBox({ chips = false, scoped = false, focus = false, onRedo, draftKey, onAdd }: CommentBoxProps) {
+  const [text, setText] = useState(() => readDraft(draftKey));
   const [scope, setScope] = useState<CommentScope>("figure");
   const [error, setError] = useState("");
   const [adding, setAdding] = useState(false);
   const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    setText(readDraft(draftKey));
+  }, [draftKey]);
+
+  useEffect(() => {
+    writeDraft(draftKey, text);
+  }, [draftKey, text]);
 
   useEffect(() => {
     if (focus) box.current?.focus();
@@ -55,6 +84,8 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
     if (!text.trim()) return;
     void run(async () => {
       await onAdd(text.trim(), scoped ? scope : "figure");
+      // Clear persisted draft synchronously before parent callbacks unmount this box.
+      writeDraft(draftKey, "");
       setText("");
       setScope("figure");
     });
@@ -71,7 +102,19 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
           ))}
         </div>
       )}
-      <TextArea ref={box} aria-label="Comment for the agent" placeholder="Comment for the agent" value={text} onChange={(e) => setText(e.target.value)} />
+      <TextArea
+        ref={box}
+        aria-label="Comment for the agent"
+        placeholder="Comment for the agent"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && text.trim() && !adding) {
+            e.preventDefault();
+            add();
+          }
+        }}
+      />
       {scoped && (
         <div className="frow">
           <span>Apply to</span>

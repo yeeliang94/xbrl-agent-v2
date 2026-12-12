@@ -47,7 +47,7 @@ from app.utils.paths import output_dir
 logger = logging.getLogger(__name__)
 
 SOURCE = "transcription"
-CONCURRENCY = 4
+CONCURRENCY = 8
 PAGE_TIMEOUT_SECONDS = 180.0
 THINKING = "low"
 
@@ -111,6 +111,10 @@ upright page, and do not transcribe them as text. Printed names and dates beside
 Scans can be hard to read. Where a word or number is unclear, write your best reading in the block \
 and record it in uncertain with what you saw. When no reading is plausible, write [unreadable] in the \
 block and record it. Never guess a number silently.
+
+Where a table prints a total or subtotal, check whether the figures you read add up to it. Never alter \
+a printed figure to make a total balance; if they disagree, look closely at each figure again and record \
+any remaining disagreement in uncertain.
 
 kind is what the page mainly holds: cover, contents, directors_report, statement_by_directors, \
 statutory_declaration, auditors_report, statement (a primary statement: financial position, profit or \
@@ -180,11 +184,11 @@ def is_blank(png: bytes) -> bool:
     return gray.samples.translate(_DARK_PIXEL_MAP).count(b"\x01") == 0
 
 
-async def drained(func: Callable[..., Any], *args: Any) -> Any:
-    """`func(*args)` in a worker thread. When the caller is cancelled
+async def drained(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """`func(*args, **kwargs)` in a worker thread. When the caller is cancelled
     meanwhile, wait for the thread to finish before passing the cancellation
     on, so no write is still running once the stage is marked failed."""
-    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    future = asyncio.ensure_future(asyncio.to_thread(func, *args, **kwargs))
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
@@ -256,6 +260,13 @@ async def _check_turn(agent, model_id: str, pdf_path: str, page: int, total: int
         return turn
 
 
+_WITH_TEXT_LAYER = (
+    "\n\nThis page also has an embedded PDF text layer below. Take exact words and figures from it where it is "
+    "clear; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, "
+    "layout, rules). Record any disagreement between text and picture in uncertain.\n----\n{text}\n----"
+)
+
+
 async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total: int, *,
                           run_id: Optional[int] = None) -> PageResult:
     """Read one page. Every failure of this page's own work comes back as a
@@ -265,12 +276,14 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
     log = loop.CallLog(run_id, SOURCE, model_id, page=page)
     with loop.recording(log), capture_run_messages() as messages:
         try:
-            png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page)
-            if await asyncio.to_thread(is_blank, png):
+            blank, jpg, text_layer = await asyncio.to_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
+            if blank:
                 logger.info("Run %s page %s: blank, no model call.", run_id, page)
                 return PageResult(page, content=blank_page(), blank=True)
-            prompt = [f"PDF page {page} of {total}.", BinaryContent(png, media_type="image/png",
-                                                                     vendor_metadata={"detail": "high"})]
+            header = f"PDF page {page} of {total}."
+            if text_layer:
+                header += _WITH_TEXT_LAYER.format(text=text_layer)
+            prompt = [header, BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
             run = await asyncio.wait_for(agent.run(prompt), timeout=PAGE_TIMEOUT_SECONDS)
             content = run.output.model_dump()
             if content["rotation"]:
