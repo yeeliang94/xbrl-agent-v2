@@ -81,6 +81,9 @@ class AgentSpec:
     max_seconds: float = DEFAULT_MAX_SECONDS
     thinking: Optional[str] = None
     code_tool: bool = False
+    # Whether Claude caches the conversation as it grows. Off for a one-call agent (a page's
+    # reading), where the cache would be written at a premium and never read back.
+    cache_history: bool = True
     # Shapes what each model request sends, e.g. to trim old tool results.
     # It gets a copy of the conversation and returns the messages to send; it
     # must not change the messages it is given (build new ones). The stored
@@ -330,7 +333,8 @@ def build_agent(
         tools=list(spec.tools),
         output_type=spec.output_type,
         model_settings=factory.model_settings(
-            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool, cache_key=cache_key),
+            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool, cache_key=cache_key,
+            cache_history=spec.cache_history),
         capabilities=capabilities,
         retries=spec.retries,
         end_strategy="early",

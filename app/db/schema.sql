@@ -198,7 +198,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     duration_ms   INTEGER,                               -- how long the call took, when measured
     error         TEXT,                                  -- the full error of a failed call (never shown to people)
     created_at    TEXT NOT NULL,
-    agent         TEXT                                   -- the agent run as a person names it, e.g. "Placing the notes" (run cost)
+    agent         TEXT,                                  -- the agent run as a person names it, e.g. "Placing the notes" (run cost)
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0        -- input written to Claude's cache (priced higher)
 );
 CREATE INDEX IF NOT EXISTS ix_model_calls_run ON model_calls(run_id);
 

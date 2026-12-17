@@ -251,9 +251,11 @@ def model_settings(
     thinking: str | None = None,
     code_tool: bool = False,
     cache_key: Optional[str] = None,
+    cache_history: bool = True,
 ) -> dict:
     """The request settings for `model_id` on the current set-up. With no
-    thinking level, none is sent and the provider's default holds."""
+    thinking level, none is sent and the provider's default holds.
+    `cache_history` False: a one-call agent, whose conversation is never sent again."""
     from pydantic_ai.models.anthropic import AnthropicModelSettings
     from pydantic_ai.models.openai import OpenAIChatModelSettings, OpenAIResponsesModelSettings
 
@@ -265,14 +267,13 @@ def model_settings(
         if family in ("luna", "terra"):
             settings["openai_reasoning_summary"] = "auto"
             settings["extra_body"] = {"prompt_cache_options": {"ttl": CACHE_OPTIONS_TTL}}
-            if current_setup() == "direct":
-                # GPT-6 caches at explicit breakpoints: one after the fixed
-                # instructions lets every page's call reuse them (measured on
-                # Doc 3: no cached tokens without it). Not sent through the
-                # gateway until a run there shows it is accepted.
-                settings["openai_cache_instructions"] = True
-                if cache_key:
-                    settings["openai_prompt_cache_key"] = cache_key
+            # GPT-6 caches at explicit breakpoints: one after the fixed instructions
+            # lets every page's call reuse them (measured on Doc 3: no cached tokens
+            # without it). Sent on the gateway too: if the gateway refuses either
+            # setting, app/agents/resilience.py drops both and the call goes on.
+            settings["openai_cache_instructions"] = True
+            if cache_key:
+                settings["openai_prompt_cache_key"] = cache_key
             if level:
                 settings["openai_reasoning_effort"] = level
         if code_tool:
@@ -280,7 +281,12 @@ def model_settings(
         return OpenAIResponsesModelSettings(**settings)
 
     if provider == "anthropic" and current_setup() == "direct":
+        # The fixed instructions and tools, and the conversation so far: Claude moves the
+        # last breakpoint forward each step, so an agent's history is paid for once, not
+        # on every step (Doc 1-3 baseline, 17 Dec 2026: 17% of input cached without it).
         settings = {"anthropic_cache_instructions": True, "anthropic_cache_tool_definitions": True}
+        if cache_history:
+            settings["anthropic_cache"] = True
         if level:
             # "none" is not a PydanticAI level; PydanticAI spells "off" as False.
             settings["thinking"] = False if level == "none" else level

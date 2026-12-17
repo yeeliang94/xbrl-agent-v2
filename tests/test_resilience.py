@@ -23,14 +23,38 @@ def test_factory_builds_split_timeout_and_zero_sdk_retries(monkeypatch):
     assert client.max_retries == 0
 
 
-def test_factory_passes_cache_key_on_direct_only(monkeypatch):
-    monkeypatch.setenv("LLM_PROXY_URL", "")
-    direct = factory.model_settings("gpt-6-luna", cache_key="run-42-figures")
-    assert direct["openai_prompt_cache_key"] == "run-42-figures"
+def test_factory_sends_cache_settings_on_both_setups(monkeypatch):
+    for url in ("", "https://gateway.example/v1"):
+        monkeypatch.setenv("LLM_PROXY_URL", url)
+        settings = factory.model_settings("gpt-6-luna", cache_key="run-42-figures")
+        assert settings["openai_prompt_cache_key"] == "run-42-figures"
+        assert settings["openai_cache_instructions"] is True
 
-    monkeypatch.setenv("LLM_PROXY_URL", "https://gateway.example/v1")
-    gw = factory.model_settings("gpt-6-luna", cache_key="run-42-figures")
-    assert "openai_prompt_cache_key" not in gw
+
+def test_claude_direct_caches_a_conversation_but_not_a_one_call_agent(monkeypatch):
+    monkeypatch.setenv("LLM_PROXY_URL", "")
+    settings = factory.model_settings("claude-haiku-5-5", thinking="medium")
+    assert settings["anthropic_cache"] is True
+    assert settings["anthropic_cache_instructions"] is True
+    one_call = factory.model_settings("claude-haiku-5-5", cache_history=False)
+    assert "anthropic_cache" not in one_call and one_call["anthropic_cache_instructions"] is True
+
+
+def test_page_reading_is_a_one_call_agent(monkeypatch):
+    from app.reading import transcribe
+    seen = {}
+    real = factory.model_settings
+    monkeypatch.setattr(factory, "model_settings", lambda *a, **k: seen.update(k) or real(*a, **k))
+    transcribe.build_agent("claude-haiku-5-5", FunctionModel(lambda m, i: ModelResponse(parts=[TextPart("x")])),
+                           run_id=7)
+    assert seen["cache_history"] is False and seen["cache_key"] == "run-7-transcription"
+
+
+def test_claude_cache_writes_cost_a_quarter_more_and_openai_writes_nothing():
+    from app.models import usage
+    base = usage.cost_usd("claude-haiku-5-5", 1_000_000, 0, 0)
+    assert usage.cost_usd("claude-haiku-5-5", 1_000_000, 0, 0, 1_000_000) == pytest.approx(base * 1.25)
+    assert usage.cost_usd("gpt-6-luna", 1_000_000, 0, 0, 1_000_000) == usage.cost_usd("gpt-6-luna", 1_000_000, 0, 0)
 
 
 def test_retryable_status_codes_and_retry_after():
@@ -82,26 +106,64 @@ async def test_loop_retries_transient_error_and_succeeds(monkeypatch):
     assert 8.0 <= sleeps[1] <= 12.0
 
 
-async def test_loop_drops_cache_key_when_gateway_refuses_it():
-    seen_keys: list[object] = []
+@pytest.mark.parametrize("refused", ["prompt_cache_key", "prompt_cache_breakpoint"])
+async def test_a_refused_cache_setting_is_dropped_for_every_later_agent(refused):
+    seen: list[tuple] = []
 
-    def refuse_cache_key(messages, info: AgentInfo) -> ModelResponse:
-        key = (info.model_settings or {}).get("openai_prompt_cache_key")
-        seen_keys.append(key)
-        if key:
-            raise ModelHTTPError(400, "gpt-6-luna", body={"error": "Unsupported parameter: prompt_cache_key"})
+    def gateway(messages, info: AgentInfo) -> ModelResponse:
+        settings = info.model_settings or {}
+        sent = (settings.get("openai_prompt_cache_key"), settings.get("openai_cache_instructions"))
+        seen.append(sent)
+        if any(sent):
+            raise ModelHTTPError(400, "gpt-6-luna", body={"error": f"Unrecognized request argument: {refused}"})
         return ModelResponse(parts=[TextPart("OK")])
 
     spec = loop.AgentSpec(name="test", model_id="gpt-6-luna", instructions="Be brief.")
-    outcome = await loop.run_agent(spec, "Go.", model=FunctionModel(refuse_cache_key), run_id=None)
-    # Without run_id, cache_key is None, so call directly with build_agent + cache_key:
-    assert outcome.status == loop.COMPLETED
+    agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
+    assert (await agent.run("Go.")).output == "OK"
+    assert seen == [("run-9-test", True), (None, None)]
 
-    seen_keys.clear()
-    agent, _ = loop.build_agent(spec, model=FunctionModel(refuse_cache_key), cache_key="run-9-test")
-    res = await agent.run("Go.")
-    assert res.output == "OK"
-    assert seen_keys == ["run-9-test", None]
+    seen.clear()   # a second agent never sends them: one refused call per server start, not per agent
+    agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-other")
+    assert (await agent.run("Go.")).output == "OK"
+    assert seen == [(None, None)]
+
+
+@pytest.mark.parametrize("message", ["Input is too long.", "Unsupported value: prompt_cache_options.ttl"])
+async def test_other_bad_requests_are_not_mistaken_for_a_cache_refusal(message):
+    def gateway(messages, info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(400, "gpt-6-luna", body={"error": message})
+
+    spec = loop.AgentSpec(name="test", model_id="gpt-6-luna", instructions="Be brief.")
+    agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
+    with pytest.raises(ModelHTTPError):
+        await agent.run("Go.")
+    assert resilience._cache_settings_refused is False
+
+
+async def test_a_refusal_is_remembered_only_once_a_call_without_the_settings_works(caplog):
+    def gateway(messages, info: AgentInfo) -> ModelResponse:
+        raise ModelHTTPError(400, "gpt-6-luna", body={"error": "Unknown prompt_cache_key; echoed: Revenue 1,284,300"})
+
+    spec = loop.AgentSpec(name="test", model_id="gpt-6-luna", instructions="Be brief.")
+    agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
+    with pytest.raises(ModelHTTPError):
+        await agent.run("Go.")
+    assert resilience._cache_settings_refused is False
+
+
+async def test_the_refusal_warning_never_quotes_the_gateway(caplog):
+    def gateway(messages, info: AgentInfo) -> ModelResponse:
+        if (info.model_settings or {}).get("openai_prompt_cache_key"):
+            raise ModelHTTPError(400, "gpt-6-luna", body={"error": "Unknown prompt_cache_key; echoed: Revenue 1,284,300"})
+        return ModelResponse(parts=[TextPart("OK")])
+
+    spec = loop.AgentSpec(name="test", model_id="gpt-6-luna", instructions="Be brief.")
+    agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
+    with caplog.at_level("WARNING"):
+        assert (await agent.run("Go.")).output == "OK"
+    assert "refused the prompt cache settings (HTTP 400)" in caplog.text
+    assert "Revenue" not in caplog.text
 
 
 async def test_tool_error_feedback_names_tool_and_safe_args():

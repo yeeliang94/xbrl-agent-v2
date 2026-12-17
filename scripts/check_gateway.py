@@ -14,6 +14,9 @@ Steps:
   1  one GPT call (Responses interface)
   1b one GPT call with the extra settings the app sends for Luna and Terra
      (reasoning summary and prompt cache options)
+  1c the same call with the app's two cache settings: a prompt cache key and a
+     cache breakpoint after the instructions. The app works without them (it drops
+     both if the gateway refuses), but pages and agent steps cost more
   2  one Claude call (OpenAI-style chat)
   A  a sandbox the app creates: create, upload, run code, list, download, delete
   B  an automatic sandbox: upload through the Files interface, run code with
@@ -34,6 +37,7 @@ from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESULTS: list[tuple[str, bool | None, str]] = []  # ok is None: not tried
+CACHE_REFUSAL_HANDLED: list[bool] = []
 SAMPLE = b"label,value\nsample,41\n"  # made up; no document data
 EXPECTED = "42"
 # Copied on purpose from app/models/factory.py (Luna and Terra settings): this script travels alone.
@@ -138,6 +142,32 @@ def check_gpt_app_settings(client: OpenAI, model: str) -> None:
         record(step, bool(text), "answered" if text else "empty answer")
     except Exception as error:  # noqa: BLE001
         failed(step, error)
+
+
+def check_gpt_cache_settings(client: OpenAI, model: str) -> None:
+    step = f"1c GPT call with the cache key and instruction breakpoint ({model})"
+    try:
+        response = client.responses.create(
+            model=model, store=False, prompt_cache_key="check-gateway", **APP_GPT_EXTRAS,
+            input=[{"role": "system", "content": [{"type": "input_text", "text": "Answer in one word.",
+                                                     "prompt_cache_breakpoint": {"mode": "explicit"}}]},
+                   {"role": "user", "content": "Reply with the single word: ready"}],
+        )
+        text = (response.output_text or "").strip()
+        record(step, bool(text), "accepted" if text else "empty answer")
+    except Exception as error:  # noqa: BLE001
+        failed(step, error)
+        CACHE_REFUSAL_HANDLED.append(app_recovers(error))
+
+
+def app_recovers(error: Exception) -> bool:
+    """Whether the app's fallback (app/agents/resilience.py) would see this as a refusal and carry on."""
+    sys.path.insert(0, str(PROJECT_ROOT))
+    try:
+        from app.agents.resilience import _CACHE_FIELD_RE
+    except Exception:  # noqa: BLE001 - this script may travel without the app
+        return False
+    return getattr(error, "status_code", None) in (400, 422) and bool(_CACHE_FIELD_RE.search(str(error)))
 
 
 def check_claude(client: OpenAI, model: str) -> None:
@@ -256,6 +286,10 @@ def summary() -> int:
     print("\nSummary")
     print(f"  GPT call:                      {'works' if '1' in passed else 'does not work'}")
     print(f"  GPT call with app settings:    {'works' if '1b' in passed else 'does not work'}")
+    cache = ("accepted" if "1c" in passed else
+             "refused: the app drops them and carries on" if CACHE_REFUSAL_HANDLED == [True] else
+             "failed in a way the app does not recover from: send this line back")
+    print(f"  GPT cache settings:            {cache}")
     print(f"  Claude call:                   {'works' if '2' in passed else 'does not work'}")
     app_creates = {"A1", "A2", "A3", "A4", "A5"} <= passed
     print(f"  Sandbox, the app creates it:   {'works' if app_creates else 'does not work'}")
@@ -292,6 +326,7 @@ def main() -> int:
 
     check_gpt(client, args.gpt_model)
     check_gpt_app_settings(client, args.gpt_model)
+    check_gpt_cache_settings(client, args.gpt_model)
     check_claude(client, args.claude_model)
     print("\nSandbox, the app creates it")
     part_a(client, args.gpt_model, args.model_on_create)

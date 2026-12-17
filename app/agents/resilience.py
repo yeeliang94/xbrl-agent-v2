@@ -7,7 +7,8 @@ Ported from Document Agent's proxy speed-ups (Dec 2026):
   and honours numeric Retry-After headers (capped at 60 s).
 - Resets the failure count automatically on every new model request (so earlier
   transient drops never count against later steps that made progress).
-- Strips `openai_prompt_cache_key` for the rest of the run if a gateway refuses it.
+- Drops the OpenAI cache settings (`openai_prompt_cache_key`, `openai_cache_instructions`)
+  for the rest of the server's life if a gateway refuses either, and retries at once.
 """
 from __future__ import annotations
 
@@ -33,7 +34,11 @@ logger = logging.getLogger(__name__)
 RETRY_WAITS: tuple[float, ...] = (2.0, 10.0, 30.0)
 MAX_RETRY_AFTER = 60.0
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
-_CACHE_KEY_RE = re.compile(r"prompt_cache_key|cache_key|cache.?key", re.IGNORECASE)
+# The two fields the fallback removes, as a gateway names them when it refuses one.
+_CACHE_FIELD_RE = re.compile(r"prompt_cache_key|prompt_cache_breakpoint|cache_breakpoint", re.IGNORECASE)
+CACHE_SETTINGS = ("openai_prompt_cache_key", "openai_cache_instructions")
+# Once a call without them succeeds after a refusal, every later agent skips them too.
+_cache_settings_refused = False
 
 
 def status_code_of(exc: BaseException) -> Optional[int]:
@@ -99,23 +104,30 @@ def retry_delay(exc: BaseException, attempt: int, waits: tuple[float, ...] = RET
     return round(base * random.uniform(0.8, 1.2), 2)
 
 
-def cache_key_refused(exc: BaseException, model_settings: Any) -> bool:
-    """True when the gateway refused `openai_prompt_cache_key` on a 400/422."""
-    if not isinstance(model_settings, dict) or not model_settings.get("openai_prompt_cache_key"):
+def cache_settings_refused(exc: BaseException, model_settings: Any) -> bool:
+    """True when a gateway refused one of the OpenAI cache settings with a 400 or 422 naming it."""
+    if not isinstance(model_settings, dict) or not any(model_settings.get(k) for k in CACHE_SETTINGS):
         return False
-    code = status_code_of(exc)
-    if code not in (400, 422):
+    if status_code_of(exc) not in (400, 422):
         return False
-    return bool(_CACHE_KEY_RE.search(str(exc)))
+    return bool(_CACHE_FIELD_RE.search(str(exc)))
 
 
-def strip_cache_key(model_settings: Any) -> Any:
-    """Return a shallow copy of `model_settings` without `openai_prompt_cache_key`."""
-    if not isinstance(model_settings, dict) or "openai_prompt_cache_key" not in model_settings:
+def strip_cache_settings(model_settings: Any) -> Any:
+    """A shallow copy of `model_settings` without the OpenAI cache settings."""
+    if not isinstance(model_settings, dict) or not any(k in model_settings for k in CACHE_SETTINGS):
         return model_settings
-    out = dict(model_settings)
-    out.pop("openai_prompt_cache_key", None)
-    return out
+    return {k: v for k, v in model_settings.items() if k not in CACHE_SETTINGS}
+
+
+def _remember_cache_refusal(status: Optional[int]) -> None:
+    """Called once a call without the cache settings succeeded. The log names the status only:
+    a gateway's error body can echo the request, and document text never goes in the log."""
+    global _cache_settings_refused
+    if not _cache_settings_refused:
+        _cache_settings_refused = True
+        logger.warning("The gateway refused the prompt cache settings (HTTP %s) and accepted the call without "
+                       "them; sending calls without them until the server restarts.", status)
 
 
 async def sleep_retry(seconds: float) -> None:
@@ -124,8 +136,8 @@ async def sleep_retry(seconds: float) -> None:
 
 
 class ResilientModel(WrapperModel):
-    """Wraps a PydanticAI model to own transient retries (with Retry-After) and
-    gateway `openai_prompt_cache_key` fallback.
+    """Wraps a PydanticAI model to own transient retries (with Retry-After) and the
+    gateway fallback for refused cache settings.
 
     PydanticAI's `wrap_model_request` capability only allows calling its handler
     once per request, so retries live here on the model boundary instead.
@@ -139,16 +151,16 @@ class ResilientModel(WrapperModel):
         cut_off_error: str = "Request cut off before the model replied.",
     ) -> None:
         super().__init__(wrapped)
-        self._cache_key_dropped = False
         self._on_attempt = on_attempt
         self._cut_off_error = cut_off_error
 
     async def request(self, messages, model_settings, model_request_parameters):
         attempt = 0
         settings = model_settings
+        refused_status: Optional[int] = None
         while True:
-            if self._cache_key_dropped:
-                settings = strip_cache_key(settings)
+            if _cache_settings_refused:
+                settings = strip_cache_settings(settings)
             started = time.monotonic()
             try:
                 response = await self.wrapped.request(messages, settings, model_request_parameters)
@@ -161,10 +173,9 @@ class ResilientModel(WrapperModel):
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 if self._on_attempt is not None:
                     await asyncio.to_thread(self._on_attempt, elapsed_ms, None, f"{type(exc).__name__}: {exc}")
-                if not self._cache_key_dropped and cache_key_refused(exc, settings):
-                    self._cache_key_dropped = True
-                    settings = strip_cache_key(settings)
-                    logger.warning("Gateway refused prompt_cache_key; retrying without it.")
+                if refused_status is None and cache_settings_refused(exc, settings):
+                    refused_status = status_code_of(exc)
+                    settings = strip_cache_settings(settings)
                     continue
                 if attempt < len(RETRY_WAITS) and is_retryable(exc):
                     delay = retry_delay(exc, attempt)
@@ -174,6 +185,8 @@ class ResilientModel(WrapperModel):
                     continue
                 raise
             elapsed_ms = int((time.monotonic() - started) * 1000)
+            if refused_status is not None:
+                _remember_cache_refusal(refused_status)
             if self._on_attempt is not None:
                 await asyncio.to_thread(self._on_attempt, elapsed_ms, response, None)
             return response

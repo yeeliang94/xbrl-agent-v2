@@ -108,7 +108,7 @@ def test_gpt_settings_for_luna_and_terra_match(monkeypatch):
         assert luna["openai_reasoning_effort"] == "high"
         assert luna["openai_include_code_execution_outputs"] is True
         assert luna["extra_body"] == {"prompt_cache_options": {"ttl": "30m"}}
-        assert luna.get("openai_cache_instructions") is (True if not setup_url else None)
+        assert luna["openai_cache_instructions"] is True
 
 
 def test_thinking_levels_per_family():

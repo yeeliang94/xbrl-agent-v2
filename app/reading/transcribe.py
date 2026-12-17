@@ -141,7 +141,7 @@ async def _checked_turn(agent, model_id: str, pdf_path: str, page: int, total: i
     upright. Called only for a page the transcription says is turned. The
     check's own messages go into `kept`, failed or not, for the page's record."""
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=CHECK_INSTRUCTIONS, output_type=UprightCheck,
-                          retries=1, thinking=THINKING)
+                          retries=1, thinking=THINKING, cache_history=False)
     checker, _ = loop.build_agent(spec, agent.model)
     png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
     with capture_run_messages() as messages:   # its own context: the page's keeps only the transcription
@@ -196,11 +196,13 @@ async def drained(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
         raise
 
 
-def build_agent(model_id: str, model: Any = None):
-    """Raises ValueError (one plain sentence) when no model can be built."""
+def build_agent(model_id: str, model: Any = None, *, run_id: Optional[int] = None):
+    """Raises ValueError (one plain sentence) when no model can be built. Every page of a run
+    shares one cache key, so OpenAI sends the pages to the server that holds the instructions."""
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=INSTRUCTIONS, output_type=PageContent,
-                          retries=1, thinking=THINKING)
-    agent, _ = loop.build_agent(spec, model if model is not None else factory.build_model(model_id))
+                          retries=1, thinking=THINKING, cache_history=False)
+    agent, _ = loop.build_agent(spec, model if model is not None else factory.build_model(model_id),
+                                cache_key=f"run-{run_id}-{SOURCE}" if run_id is not None else None)
     return agent
 
 

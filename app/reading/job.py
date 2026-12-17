@@ -104,7 +104,7 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
                                  {"page": result.page, "calls": result.calls, "done": done, "of": len(waiting)})
 
     try:
-        agent = transcribe.build_agent(model_id, model)
+        agent = transcribe.build_agent(model_id, model, run_id=run_id)
     except ValueError as exc:   # the model could not be built, e.g. a missing key
         raise _fail(run_id, job_id, str(exc)) from exc
     summary = await transcribe.transcribe_pages(agent, model_id, str(path), waiting, total, run_id=run_id,

@@ -98,6 +98,7 @@ _ADDED_COLUMNS = (
     ("documents", "source_path", "TEXT"),
     ("documents", "source_json", "TEXT"),
     ("run_setup", "version", "INTEGER NOT NULL DEFAULT 1"),
+    ("model_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 
