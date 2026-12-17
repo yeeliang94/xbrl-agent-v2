@@ -68,6 +68,6 @@ def run_cost(conn: sqlite3.Connection, run_id: int) -> dict:
               for (_, name), group in sorted(groups.items(), key=lambda item: (item[0][0], item[1]["first"]))]
     priced = [a["cost_usd"] for a in agents if a["cost_usd"] is not None]
     return {"agents": agents,
-            "total": {"seconds": sum(a["seconds"] for a in agents), "calls": sum(a["calls"] for a in agents),
+            "total": {"seconds": _seconds([span for group in groups.values() for span in group["spans"]]), "calls": sum(a["calls"] for a in agents),
                       "cost_usd": round(sum(priced), 4) if priced else None,
                       "unpriced": sum(a["unpriced"] for a in agents)}}

@@ -91,7 +91,7 @@ async def test_a_database_error_while_saving_the_outcome_is_retried(monkeypatch,
     _CALLS.clear()
     monkeypatch.setattr(worker, "SAVE_RETRY_SECONDS", 0)
     real = getattr(queue, save)
-    errors = [sqlite3.OperationalError("database is locked")]
+    errors = [sqlite3.OperationalError("database is locked") for _ in range(5)]
 
     def flaky(*args, **kwargs):
         if errors:

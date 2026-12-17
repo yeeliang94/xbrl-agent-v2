@@ -85,6 +85,7 @@ def build_deps(run_id: int, *, job_id: Optional[int] = None, max_steps: Optional
         others = other_sections(conn, run_id)
         deps = ReportsDeps(run_id=run_id, pdf_path=str(path), page_count=total,
                            contents=reading.page_contents(conn, run_id), standard=run["standard"].lower(),
+                           setup_key=(run["standard"], run["level"], run["year_end"]),
                            job_id=job_id, max_steps=max_steps or MAX_STEPS)
     fields = []
     for report in REPORTS:

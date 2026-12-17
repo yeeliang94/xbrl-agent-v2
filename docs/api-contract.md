@@ -3182,7 +3182,7 @@ All routes need a session. A run this person may not open answers 404.
   session ("Placing the notes"). Calls recorded before the agent's name was
   kept fall back to "Figures" or "Notes".
 - `seconds` is the time the agent spent waiting on the model; calls made
-  side by side count once. The total adds the rows.
+  side by side count once. The total counts overlapping time once across all agents.
 - `cost_usd` is the estimate recorded with each call. It is null when none
   of the calls has a known price; `unpriced` counts the calls with none.
   The screen leaves a null cost blank and shows a partly priced one as
@@ -3201,3 +3201,35 @@ used, the next tool result ends with one sentence, such as "[Time: 21 of 30
 minutes used, about 9 minutes left. …]", as it already did for steps. The
 Reader's tool results now carry both notes too. Nothing is refused and the
 limits are unchanged.
+
+### Performance and recovery
+
+API responses include `Server-Timing` with `app;dur` in milliseconds. This measures
+server work until the response is ready, including confirmation of Azure saves.
+Browser rendering, network travel and streaming the response body are outside this time.
+
+On Azure a successful write request waits for a database copy on shared storage
+when the database has changed. During handover or when the copy cannot be confirmed,
+the server returns HTTP 503. Reload and check the saved state before retrying.
+The local transaction may already have committed. Background work still uses
+periodic copies. A replacement that sees the published copies change during startup
+must restart and restore again.
+
+Figure comparisons include `agreement_including_extras` alongside existing scores.
+Divide agreeing cells by reference cells with a value plus extra cells filled only
+by the app. The result is null when there are no reference values.
+
+The run export includes `performance.json`. The workflow still controls access to
+review. The separate processing outcome flags incomplete coverage, agent limits
+and unresolved points in the latest job per stage. A complete outcome covers
+automated stages only. Check workbook placement and filing validation separately.
+
+Run `venv/bin/python scripts/performance.py` to read the local database without
+calling models. Repeat `--run ID` to select runs. The report adds the latest
+saved fill, which may predate edits, and scores the current run against an attached
+reference when available. A stale reference needs a refresh in the app.
+Specialist elapsed time spans the first queued Figures, Notes or Reports job
+through the last finish, including pauses and repeat jobs. The median includes
+all timed outcomes. For retries, work time covers only the recorded attempt.
+History rows count changes, and answer wait times count each answered question.
+Neither measures active reviewer time.

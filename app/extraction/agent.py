@@ -47,10 +47,15 @@ NAMES = fields.STATEMENT_WORDS
 
 
 ASKED_STOP = "Stopped to ask a person about the scope."
+SETUP_CHANGED_STOP = "Stopped because the run's setup changed while this agent was working."
 
 
 class CannotStart(ValueError):
     """The run has nothing this agent can fill. `str()` is one plain sentence."""
+
+
+class StaleSetup(RuntimeError):
+    """The run's setup moved past the version this extraction job planned for."""
 
 
 def limits(count: int) -> tuple[int, int]:
@@ -62,13 +67,16 @@ def limits(count: int) -> tuple[int, int]:
 
 def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = COMPANY, filled: Sequence[str] = (),
                job_id: Optional[int] = None, max_steps: Optional[int] = None,
-               kept: Sequence[int] = ()) -> tuple[FiguresDeps, str]:
+               kept: Sequence[int] = (), expected_version: Optional[int] = None) -> tuple[FiguresDeps, str]:
     """The tools' shared state and the opening message, from the confirmed setup. `statements` is one
     statement or several for one agent; `filled` the statements finished before this run (`progress.finished`),
     whose checks across statements this run then sees; `kept` the ids of the figures a person chose to keep
     through a redo (`app/runs/redo.py`), which the tools leave as they are."""
     wanted = (statements,) if isinstance(statements, str) else tuple(dict.fromkeys(statements))
     with db.connect() as conn:
+        version = fields.setup_version(conn, run_id)
+        if expected_version is not None and version != expected_version:
+            raise StaleSetup("The run's setup changed before this agent started.")
         family = run_family(conn, run_id)
         missing = [s for s in wanted if family is None or StatementType(s) not in family.template_ids]
         if missing or not wanted:
@@ -92,7 +100,8 @@ def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = CO
                            statement_pages=sorted({p for s in wanted for p in pages_of[s]}),
                            pages_of=pages_of, entity=entity,
                            filled=tuple(s for s in filled if s not in wanted),
-                           max_steps=max_steps or limits(len(wanted))[0], job_id=job_id)
+                           max_steps=max_steps or limits(len(wanted))[0], job_id=job_id,
+                           setup_version=version)
         existing = store.current_figures(conn, run_id, deps.entity)
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],
                     "setup_changed": bool(r["setup_changed"])} for r in _answers(conn, run_id)]
@@ -148,6 +157,14 @@ def _open_question(run_id: int) -> bool:
                             (run_id,)).fetchone() is not None
 
 
+def setup_stale(run_id: int, version: Optional[int]) -> bool:
+    """True once the run's confirmed setup moved past the version this agent started on."""
+    if version is None:
+        return False
+    with db.connect() as conn:
+        return fields.setup_version(conn, run_id) != version
+
+
 def spec(model_id: str, bench: workbench.Workbench, deps: FiguresDeps, max_steps: Optional[int] = None,
          guidance: str = "", label: Optional[str] = None, agent: Optional[str] = None) -> loop.AgentSpec:
     """A fresh spec per run: its history trimmer remembers what it cut. Page
@@ -167,12 +184,13 @@ def spec(model_id: str, bench: workbench.Workbench, deps: FiguresDeps, max_steps
 async def run_figures(run_id: int, statement: str | Sequence[str], model_id: str, *, job_id: Optional[int] = None,
                       model: Any = None, max_steps: Optional[int] = None, entity: str = COMPANY,
                       filled: Sequence[str] = (), should_stop: Callable[[], bool] = lambda: False,
-                      kept: Sequence[int] = (), label: Optional[str] = None, agent: Optional[str] = None
+                      kept: Sequence[int] = (), label: Optional[str] = None, agent: Optional[str] = None,
+                      expected_version: Optional[int] = None
                       ) -> tuple[loop.AgentOutcome, FiguresDeps, workbench.Workbench]:
     """`label` names this agent run in the run's cost, such as "Statement of financial position"; `agent`
     names it on its Activity lines, such as "Figures, Group"."""
     deps, message = build_deps(run_id, statement, entity=entity, filled=filled, job_id=job_id, max_steps=max_steps,
-                               kept=kept)
+                               kept=kept, expected_version=expected_version)
     deps.agent = agent
     bench = workbench.decide(model_id)
     deps.event("workbench", bench.why, {"on": bench.on})
@@ -180,6 +198,7 @@ async def run_figures(run_id: int, statement: str | Sequence[str], model_id: str
     outcome = await loop.run_agent(spec(model_id, bench, deps, deps.max_steps, guidance, label, agent), message, deps=deps,
                                    run_id=run_id, job_id=job_id, model=model, readable=deps.outline.readable,
                                    should_stop=lambda: (
-                                       ASKED_STOP if deps.asked is not None or _open_question(run_id)
+                                       SETUP_CHANGED_STOP if deps.stale or setup_stale(run_id, deps.setup_version)
+                                       else ASKED_STOP if deps.asked is not None or _open_question(run_id)
                                        else should_stop()))
     return outcome, deps, bench

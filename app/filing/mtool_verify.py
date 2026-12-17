@@ -88,8 +88,13 @@ def verify_fill(
     if not isinstance(payload, dict):
         return VerifyResult(available=True, ok=False, error="mtool-check returned JSON that is not an object.")
 
-    problems = _as_list(payload.get("problems"))
-    looks = _as_list(payload.get("looks") or payload.get("look"))
+    if isinstance(payload.get("findings"), list):
+        findings = payload["findings"]
+        problems = [item for item in findings if isinstance(item, dict) and item.get("level") == "problem"]
+        looks = [item for item in findings if isinstance(item, dict) and item.get("level") == "look"]
+    else:
+        problems = _as_list(payload.get("problems"))
+        looks = _as_list(payload.get("looks") or payload.get("look"))
     not_checked = [str(x) for x in _as_list(payload.get("not_checked"))]
     return VerifyResult(
         available=True,
@@ -105,8 +110,16 @@ def _as_list(val: Any) -> list:
     return list(val) if isinstance(val, list) else []
 
 
+def _format_item(item: Any) -> str:
+    if not isinstance(item, dict):
+        return f"- {item}"
+    where = str(item.get("where") or f"{item.get('sheet') or ''} {item.get('cell') or ''}").strip()
+    msg = item.get("message") or item.get("detail") or item.get("kind") or str(item)
+    return f"- {where + ': ' if where else ''}{msg}"
+
+
 def format_findings(result: VerifyResult, *, limit: int = 12) -> str:
-    """Plain-English summary of `mtool-check` problems for logs, receipts, or agent feedback."""
+    """Plain-English summary of `mtool-check` problems and items to look at."""
     if not result.available:
         return "mtool-check is not installed on this machine; workbook formulas were not checked."
     if result.error:
@@ -114,17 +127,17 @@ def format_findings(result: VerifyResult, *, limit: int = 12) -> str:
     if not result.problems:
         if not result.ok:
             return "mtool-check exited with a failure and listed no problems."
-        return f"mtool-check passed with no problems ({len(result.looks)} item(s) to look at)."
+        head = f"mtool-check passed with no problems ({len(result.looks)} item(s) to look at)."
+        if not result.looks:
+            return head
+        lines = [head, *(_format_item(item) for item in result.looks[:limit])]
+        if len(result.looks) > limit:
+            lines.append(f"... and {len(result.looks) - limit} more.")
+        return "\n".join(lines)
     lines = [f"mtool-check found {len(result.problems)} problem(s) in the filled workbook:"]
-    for item in result.problems[:limit]:
-        if isinstance(item, dict):
-            sheet = item.get("sheet") or ""
-            cell = item.get("cell") or ""
-            where = f"{sheet} {cell}".strip()
-            msg = item.get("message") or item.get("detail") or item.get("kind") or str(item)
-            lines.append(f"- {where + ': ' if where else ''}{msg}")
-        else:
-            lines.append(f"- {item}")
+    lines.extend(_format_item(item) for item in result.problems[:limit])
     if len(result.problems) > limit:
         lines.append(f"... and {len(result.problems) - limit} more.")
+    if result.looks:
+        lines.append(f"Also {len(result.looks)} item(s) to look at.")
     return "\n".join(lines)

@@ -240,7 +240,9 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
                 written.append(arcname)
 
             put("version.txt", version_text())   # which build made these records
+            from app.runs.performance import summary
             put("run.json", _run_record(conn, run_id))
+            put("performance.json", summary(conn, run_id))
             put("events.json", [_parsed(e, "data_json") for e in _rows(
                 conn, "SELECT * FROM events WHERE run_id = ? ORDER BY id", (run_id,))])
             calls = _rows(conn, "SELECT * FROM model_calls WHERE run_id = ? ORDER BY id", (run_id,))

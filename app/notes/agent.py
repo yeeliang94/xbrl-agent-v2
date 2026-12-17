@@ -31,7 +31,7 @@ from app.notes import briefing, coverage, figure_tools, instructions, last_year,
 from app.notes.state import NAME, PROSE_STATEMENT, NotesDeps, notes_outline
 from app.reading import store as reading
 from app.review import leave
-from app.scope import ask
+from app.scope import ask, fields
 
 SESSIONS = ("placing", "numeric", "look")
 MAX_STEPS = {"placing": 60, "numeric": 40, "look": 30}
@@ -126,6 +126,7 @@ def build_deps(run_id: int, session: str, *, job_id: Optional[int] = None, previ
                                                     "WHERE run_id = ? ORDER BY position", (run_id,))]
         outline = notes_outline(outline_mod.build_numeric_notes(conn, family), run_note_fields(conn, run_id))
         deps = NotesDeps(run_id=run_id, pdf_path=str(path), page_count=total,
+                         setup_version=fields.setup_version(conn, run_id),
                          contents=reading.page_contents(conn, run_id), family=family, outline=outline,
                          session=session, name=name or session, label=label, max_steps=max_steps or MAX_STEPS[session],
                          job_id=job_id, notes_list=notes_list, group=frozenset(group),

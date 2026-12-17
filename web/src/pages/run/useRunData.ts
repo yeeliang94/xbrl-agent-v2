@@ -20,6 +20,8 @@ import { isBusy } from "./runModel";
 export const POLL_MS = 1000;
 /** While extraction waits for a person's answer, nothing moves until someone answers: ask rarely. */
 export const WAITING_POLL_MS = 15000;
+/** In a hidden tab, poll run status rarely so completion and scope-question alerts still fire. */
+export const HIDDEN_POLL_MS = 15000;
 /** The most events one read asks for. */
 const EVENT_PAGE = 500;
 /** Every so many polls the run itself is read again, in case an end event was missed. */
@@ -176,44 +178,81 @@ export function useRunData(runId: number, code: StatementCode | null, order: "re
   }, [code, order, loadStatement]);
 
   // While an agent works, ask for news about once a second; while it waits for an answer, rarely.
-  // A hidden tab asks for nothing until it is shown again.
+  // A hidden tab checks run status lightly so background-tab alerts still fire, and refreshes immediately on return.
   const busy = run !== null && isBusy(run);
   const waiting = run?.status === "needs_answer";
   useEffect(() => {
     if (!busy) return;
     let live = true;
     let tick = 0;
+    let inFlight = false;
+    let wakeAfter = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
     const every = waiting ? WAITING_POLL_MS : POLL_MS;
-    async function poll() {
-      if (document.hidden) {
-        timer = setTimeout(poll, every);
+    async function poll(onReturn = false) {
+      if (inFlight) {
+        wakeAfter = true;
         return;
       }
-      tick += 1;
+      inFlight = true;
+      let finished = false;
       try {
-        const fresh = await loadEvents();
-        if (!live) return;
-        if (fresh.some((e) => FIGURE_KINDS.has(e.kind))) await loadStatement();
-        if (waiting || fresh.some((e) => END_KINDS.has(e.kind)) || tick % RUN_EVERY === 0) {
+        if (document.hidden) {
           const now = await api.run(runId);
           if (!live) return;
+          // Another tab can answer while this one sleeps. Refresh both sides of that transition.
+          if (isBusy(now) && (waiting || now.status === "needs_answer")) await loadQuestions();
+          if (!live) return;
           startTransition(() => setRun(now));
-          await loadQuestions();
           if (!isBusy(now)) {
-            // The closing lines of the stage arrive with the last read.
             await Promise.all([loadStatement(), loadReview(), loadRounds(), loadEvents()]);
-            return;
+            finished = true;
+          }
+        } else {
+          tick += 1;
+          const fresh = await loadEvents();
+          if (!live) return;
+          if (fresh.some((e) => FIGURE_KINDS.has(e.kind))) await loadStatement();
+          if (onReturn || waiting || fresh.some((e) => END_KINDS.has(e.kind)) || tick % RUN_EVERY === 0) {
+            const now = await api.run(runId);
+            if (!live) return;
+            startTransition(() => setRun(now));
+            await loadQuestions();
+            if (!isBusy(now)) {
+              // The closing lines of the stage arrive with the last read.
+              await Promise.all([loadStatement(), loadReview(), loadRounds(), loadEvents()]);
+              finished = true;
+            }
           }
         }
       } catch (failure) {
         if (live) setError(errorMessage(failure));
+      } finally {
+        inFlight = false;
       }
-      if (live) timer = setTimeout(poll, every);
+      if (!live || finished) return;
+      if (wakeAfter && !document.hidden) {
+        wakeAfter = false;
+        void poll(true);
+        return;
+      }
+      wakeAfter = false;
+      timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : every);
     }
-    timer = setTimeout(poll, every);
+    const onVisibility = () => {
+      if (!document.hidden && live) {
+        if (timer) {
+          clearTimeout(timer);
+          timer = undefined;
+        }
+        void poll(true);
+      }
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    timer = setTimeout(poll, document.hidden ? HIDDEN_POLL_MS : every);
     return () => {
       live = false;
+      document.removeEventListener("visibilitychange", onVisibility);
       if (timer) clearTimeout(timer);
     };
   }, [busy, waiting, runId, loadEvents, loadStatement, loadReview, loadRounds, loadQuestions]);

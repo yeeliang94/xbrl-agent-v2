@@ -154,6 +154,7 @@ def test_traces_hold_everything_recorded_for_the_run(signed_in):
         "Note 3 is not in the list; find it or say why it is absent."]
     assert json.loads(zf.read("pages.json"))[0]["content"]["title"] == "Contents"
     assert json.loads(zf.read("run.json"))["stages"][0]["name"] == "upload"
+    assert json.loads(zf.read("performance.json"))["run_id"] == run_id
     calls = list(csv.DictReader(io.StringIO(zf.read("model_calls.csv").decode())))
     assert calls[0]["error"] == "Timeout" and calls[0]["source"] == "reader"
     assert "a stage ended" in zf.read("server-log.txt").decode()

@@ -130,7 +130,11 @@ def _score(counts: dict[str, int]) -> dict:
     both = person_filled - counts["missing"]
     completeness = both / person_filled if person_filled else None
     accuracy = counts["agree"] / both if both else None
-    return {"person_filled": person_filled, "both_filled": both, "agree": counts["agree"],
+    # Keep the established measures comparable. The additional score treats an
+    # unexpected entry as an error too. No reference values means no baseline.
+    agreement = counts["agree"] / (person_filled + counts["extra"]) if person_filled else None
+    return {"agreement_including_extras": round(agreement, 4) if agreement is not None else None,
+            "person_filled": person_filled, "both_filled": both, "agree": counts["agree"],
             "completeness": None if completeness is None else round(completeness, 4),
             "accuracy": None if accuracy is None else round(accuracy, 4),
             "complete_and_accurate": None if completeness is None or accuracy is None

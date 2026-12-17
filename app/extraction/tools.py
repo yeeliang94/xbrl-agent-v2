@@ -20,7 +20,7 @@ from app import db
 from app.utils.words import counted
 from app.agents import pages
 from app.runs.events import clean_note
-from app.scope.fields import statement_words
+from app.scope.fields import STALE_SETUP, setup_changed, statement_words
 from app.catalog import definitions
 from app.extraction import feedback, outline_text
 from app.extraction.grid import Column, Row
@@ -37,6 +37,13 @@ def _actor(deps: FiguresDeps) -> store.Actor:
     return store.Actor("agent", deps.actor_name)
 MAX_QUERIES = 12
 MAX_MATCHES = 6
+
+
+def _stale(conn, deps: FiguresDeps) -> bool:
+    if setup_changed(conn, deps.run_id, deps.setup_version):
+        deps.stale = True
+        return True
+    return False
 
 
 def _saved(deps: FiguresDeps, entity: Optional[str] = None) -> dict[tuple[str, str], dict]:
@@ -297,6 +304,8 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
         held = [p for p in planned if entity == deps.entity and (p[2].concept_uuid, p[1]) in deps.kept_by_person]
         planned = [p for p in planned if p not in held]
         with db.connect(immediate=True) as conn:
+            if _stale(conn, deps):
+                return STALE_SETUP
             results = store.save_figures(conn, deps.run_id, [w for _, _, w in planned], _actor(deps)) if planned \
                 else []
             compared = [comparatives.compare(conn, deps.run_id, current[(w.concept_uuid, "PY")], w.value, w.lines,
@@ -381,6 +390,8 @@ def clear_for(deps: FiguresDeps, figures: list[FigureClear], note: Optional[str]
     saved = _saved(deps, entity)
     out, cleared = [], 0
     with db.connect(immediate=True) as conn:
+        if _stale(conn, deps):
+            return STALE_SETUP
         for entry in figures:
             f = deps.outline.get(entry.field)
             if not deps.owns(f):

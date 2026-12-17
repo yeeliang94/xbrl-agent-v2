@@ -41,7 +41,8 @@ def test_cost_and_time_are_given_per_agent_in_working_order_with_a_total(signed_
         {"agent": "Notes", "seconds": 90, "calls": 1, "cost_usd": None, "unpriced": 1},
         {"agent": "Corrections", "seconds": 45, "calls": 1, "cost_usd": 0.25, "unpriced": 0},
     ]
-    assert cost["total"] == {"seconds": 365, "calls": 7, "cost_usd": 0.9, "unpriced": 2}
+    # The last minute of Figures overlaps Notes. Count it once across the whole filing.
+    assert cost["total"] == {"seconds": 305, "calls": 7, "cost_usd": 0.9, "unpriced": 2}
 
 
 def test_a_run_with_no_model_calls_has_an_empty_cost_and_a_missing_run_is_not_found(signed_in, client):

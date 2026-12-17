@@ -1,17 +1,24 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, setUnauthorizedHandler, type User } from "./api";
+import { api, errorMessage, setUnauthorizedHandler, type User } from "./api";
 import { AppShell } from "./components/AppShell";
+import { Button } from "./components/Button";
 import { ToastProvider } from "./components/Toast";
+import { AuthLayout } from "./pages/AuthLayout";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { LoginPage } from "./pages/LoginPage";
 import { NewRunPage } from "./pages/NewRunPage";
 import { RunsPage } from "./pages/RunsPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import { clearCommentDrafts, DraftUser } from "./pages/run/CommentBox";
 import { RunPage } from "./pages/run/RunPage";
 import { SetupPage } from "./pages/setup/SetupPage";
 import { hrefFor, useRoute } from "./router";
 
-type Session = { state: "loading" } | { state: "out" } | { state: "in"; user: User };
+type Session =
+  | { state: "loading" }
+  | { state: "out" }
+  | { state: "in"; user: User }
+  | { state: "logout_failed"; user: User; error: string; busy: boolean };
 
 export function App() {
   const [session, setSession] = useState<Session>({ state: "loading" });
@@ -19,7 +26,10 @@ export function App() {
   const route = useRoute();
 
   useEffect(() => {
-    setUnauthorizedHandler(() => setSession({ state: "out" }));
+    setUnauthorizedHandler(() => {
+      clearCommentDrafts();
+      setSession({ state: "out" });
+    });
     api
       .me()
       .then((user) => setSession({ state: "in", user }))
@@ -32,16 +42,40 @@ export function App() {
   }, []);
 
   const logout = useCallback(async () => {
+    setSession((cur) => (cur.state === "logout_failed" ? { ...cur, busy: true } : cur));
     try {
       await api.logout();
-    } catch {
-      // The session is ended on this side either way.
+      clearCommentDrafts();
+      setSession({ state: "out" });
+    } catch (failure) {
+      setSession((cur) =>
+        cur.state === "in" || cur.state === "logout_failed"
+          ? { state: "logout_failed", user: cur.user, error: errorMessage(failure), busy: false }
+          : { state: "out" },
+      );
     }
-    setSession({ state: "out" });
   }, []);
 
   if (session.state === "loading") return null;
   if (session.state === "out") return <LoginPage onSignedIn={(user) => setSession({ state: "in", user })} />;
+  if (session.state === "logout_failed") {
+    return (
+      <AuthLayout
+        title="Could not log out"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void logout();
+        }}
+      >
+        <p className="error" role="alert">
+          {session.error || "The server did not confirm log out, so your session may still be active."}
+        </p>
+        <Button type="submit" variant="primary" disabled={session.busy}>
+          Try again
+        </Button>
+      </AuthLayout>
+    );
+  }
 
   const { user } = session;
   if (user.must_change_password) {
@@ -49,23 +83,25 @@ export function App() {
   }
 
   return (
-    <ToastProvider>
-      <AppShell
-        user={user}
-        onLogout={logout}
-        runId={route.name === "run" || route.name === "setup" ? route.runId : null}
-        version={version}
-        nav={[
-          { href: hrefFor({ name: "runs" }), label: "Runs", active: route.name !== "settings" && route.name !== "run" },
-          { href: hrefFor({ name: "settings" }), label: "Settings", active: route.name === "settings" },
-        ]}
-      >
-        {route.name === "settings" && <SettingsPage user={user} section={route.tab} />}
-        {route.name === "runs" && <RunsPage user={user} />}
-        {route.name === "new-run" && <NewRunPage />}
-        {route.name === "setup" && <SetupPage key={route.runId} runId={route.runId} />}
-        {route.name === "run" && <RunPage key={route.runId} runId={route.runId} view={route.view ?? null} user={user} />}
-      </AppShell>
-    </ToastProvider>
+    <DraftUser.Provider value={user.email}>
+      <ToastProvider>
+        <AppShell
+          user={user}
+          onLogout={logout}
+          runId={route.name === "run" || route.name === "setup" ? route.runId : null}
+          version={version}
+          nav={[
+            { href: hrefFor({ name: "runs" }), label: "Runs", active: route.name !== "settings" && route.name !== "run" },
+            { href: hrefFor({ name: "settings" }), label: "Settings", active: route.name === "settings" },
+          ]}
+        >
+          {route.name === "settings" && <SettingsPage user={user} section={route.tab} />}
+          {route.name === "runs" && <RunsPage user={user} />}
+          {route.name === "new-run" && <NewRunPage />}
+          {route.name === "setup" && <SetupPage key={route.runId} runId={route.runId} />}
+          {route.name === "run" && <RunPage key={route.runId} runId={route.runId} view={route.view ?? null} user={user} />}
+        </AppShell>
+      </ToastProvider>
+    </DraftUser.Provider>
   );
 }

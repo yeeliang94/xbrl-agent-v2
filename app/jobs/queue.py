@@ -139,8 +139,16 @@ def fail(job_id: int, error: str, *, retry_delay: float = RETRY_DELAY_SECONDS) -
 def recover_after_restart() -> int:
     """Put every job left `working` by a previous process back for retry. The
     interrupted attempt is not a failed one, so it is not counted against the
-    job. Returns how many were found."""
+    job. Returns how many were handed back for retry."""
     with db.connect(immediate=True) as conn:
+        # An answer can queue a replacement while the old attempt is still winding down.
+        # A newer attempt owns this stage, even if it has since been stopped by the user.
+        conn.execute(
+            "UPDATE jobs AS old SET status = 'done', finished_at = ?, last_error = ? "
+            "WHERE old.status = 'working' AND old.kind IN ('notes', 'extract', 'reports') AND EXISTS ("
+            "SELECT 1 FROM jobs AS newer WHERE newer.run_id = old.run_id AND newer.kind = old.kind "
+            "AND newer.stage_id = old.stage_id AND newer.id > old.id)",
+            (db.now(), "A newer job replaced this attempt before the restart."))
         cur = conn.execute(
             "UPDATE jobs SET status = 'retry', attempts = MAX(attempts - 1, 0), last_error = ?, "
             "run_after = ?, finished_at = NULL WHERE status = 'working'",

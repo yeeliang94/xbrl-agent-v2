@@ -35,6 +35,8 @@ class FiguresDeps(PageSource):
     filled: tuple[str, ...] = ()          # statements finished before this run, for the checks across them
     max_steps: int = 60
     job_id: Optional[int] = None
+    setup_version: Optional[int] = None   # run_setup.version when this agent started; writes check it
+    stale: bool = False                   # True once a setup change invalidates this agent's snapshot
     writes: int = 0                       # save or clear calls that changed something
     checked_at: int = -1                  # `writes` when the checks last ran
     checks_open: list[str] = field(default_factory=list)   # action required at the last run_checks

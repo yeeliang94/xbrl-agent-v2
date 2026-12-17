@@ -58,6 +58,8 @@ def test_a_workbook_filled_from_the_runs_own_figures_scores_full_marks(client, d
     assert workbook["layout"] == "template" and workbook["not_assessed"] == 0 and workbook["cells_read"] > 0
     comparison = _comparison(client, demo)
     overall = comparison["overall"]
+    with db.connect() as conn:
+        assert attached.current_score(conn, demo)["overall"] == overall
     assert overall["person_filled"] > 0
     assert (overall["completeness"], overall["accuracy"], overall["complete_and_accurate"]) == (1.0, 1.0, 1.0)
     assert comparison["differences"] == [] and comparison["not_assessed"] == []

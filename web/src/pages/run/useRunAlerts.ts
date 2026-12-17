@@ -6,16 +6,19 @@ import type { RunDetail } from "../../api";
  * or pauses for a scope question while the user is in another browser tab.
  * Prefixes `document.title` until the user returns (`visibilitychange`).
  */
-export function useRunAlerts(run: RunDetail | null, busy: boolean, waitingQuestion: boolean): void {
+export function useRunAlerts(run: RunDetail | null, busy: boolean, waitingQuestion: boolean, baseTitle?: string): void {
   const prevBusy = useRef(busy);
   const prevQuestion = useRef(waitingQuestion);
+  const prevStatus = useRef(run?.status);
   const savedTitle = useRef<string | null>(null);
+  const activePrefix = useRef<string | null>(null);
 
   useEffect(() => {
     const clear = () => {
       if (!document.hidden && savedTitle.current !== null) {
         document.title = savedTitle.current;
         savedTitle.current = null;
+        activePrefix.current = null;
       }
     };
     document.addEventListener("visibilitychange", clear);
@@ -24,35 +27,47 @@ export function useRunAlerts(run: RunDetail | null, busy: boolean, waitingQuesti
       if (savedTitle.current !== null) {
         document.title = savedTitle.current;
         savedTitle.current = null;
+        activePrefix.current = null;
       }
     };
   }, []);
 
   useEffect(() => {
-    const becameQuestion = !prevQuestion.current && waitingQuestion;
+    const becameQuestion = (!prevQuestion.current && waitingQuestion) || (prevStatus.current !== "needs_answer" && run?.status === "needs_answer");
+    const answered = (prevQuestion.current || prevStatus.current === "needs_answer")
+      && !waitingQuestion && run?.status !== "needs_answer";
     const finishedWork = prevBusy.current && !busy;
     prevBusy.current = busy;
     prevQuestion.current = waitingQuestion;
+    prevStatus.current = run?.status;
 
     if (!run || !document.hidden) return;
-    if (!becameQuestion && !finishedWork) return;
-
-    let prefix = "";
-    if (becameQuestion || run.status === "needs_answer") {
-      prefix = "Review required - ";
-    } else if (run.status === "failed") {
-      prefix = "Failed - ";
-    } else if (run.status === "stopped") {
-      prefix = "Stopped - ";
-    } else {
-      prefix = "In review - ";
+    if (answered && busy) {
+      if (savedTitle.current !== null) document.title = baseTitle ?? savedTitle.current;
+      savedTitle.current = null;
+      activePrefix.current = null;
     }
+    if (becameQuestion || finishedWork) {
+      if (becameQuestion || run.status === "needs_answer") {
+        activePrefix.current = "Review required - ";
+      } else if (run.status === "failed") {
+        activePrefix.current = "Failed - ";
+      } else if (run.status === "stopped") {
+        activePrefix.current = "Stopped - ";
+      } else {
+        activePrefix.current = "In review - ";
+      }
+    }
+    if (!activePrefix.current) return;
 
-    if (savedTitle.current === null) {
+    if (baseTitle) {
+      savedTitle.current = baseTitle;
+    } else if (savedTitle.current === null) {
       savedTitle.current = document.title;
     }
-    if (!document.title.startsWith(prefix)) {
-      document.title = `${prefix}${savedTitle.current}`;
+    const desired = `${activePrefix.current}${savedTitle.current}`;
+    if (document.title !== desired) {
+      document.title = desired;
     }
-  }, [run, busy, waitingQuestion]);
+  }, [run, busy, waitingQuestion, baseTitle]);
 }

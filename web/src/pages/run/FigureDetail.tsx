@@ -286,7 +286,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
           chips
           scoped={row.kind === "line"}
           focus={verdict === "wrong"}
-          draftKey={`xbrl-comment:${runId}:fig:${row.concept_uuid}:${cell?.figure_id ?? ""}`}
+          draftKey={`xbrl-comment:${runId}:fig:${row.concept_uuid}:${column.key}`}
           onAdd={async (text, scope) => {
             await onComment(text, scope);
             setVerdict("");

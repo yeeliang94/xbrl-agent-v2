@@ -2,11 +2,12 @@
 `app/runs/extraction.start_extraction` when a person confirms the setup.
 
 One figures agent per entity fills every included statement it has not
-finished (SOFP, SOPL, SOCI, SOCIE, SOCF); on a Group run the Group's agent
-runs first, then the Company's, each told which columns it fills (step 7;
-the live comparison chose one agent for all of an entity's statements over
-one per statement). Each agent sees the checks across its statements and
-the statements finished before it.
+finished (SOFP, SOPL, SOCI, SOCIE, SOCF); on a Group run the Group and Company
+agents run side by side, each told which columns it fills (step 7; the live
+comparison chose one agent for all of an entity's statements over one per
+statement). Each agent sees the checks across its statements and the
+statements finished before it. Each attempt carries the setup version it
+started on, so saves and completion marks from an outdated setup are discarded.
 
 `progress` owns "finished": a statement is finished when the agent's
 accepted finish covers it. A retry, a restart or a scope answer fills only
@@ -54,7 +55,7 @@ from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
 from app.extraction import progress
-from app.scope.fields import ORDER
+from app.scope.fields import ORDER, setup_version
 from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
@@ -97,6 +98,10 @@ def _stopped(run_id: int, job_id: Optional[int]) -> None:
 
 class WaitingForAnswer(Exception):
     """The agent asked a scope question: the stage waits for a person's answer (`app/scope/`)."""
+
+
+class SetupChanged(Exception):
+    """The run's setup changed while this agent was working; its late completion is discarded."""
 
 
 def _waiting(run_id: int) -> bool:
@@ -161,9 +166,11 @@ def start(conn, run_id: int, only: Optional[tuple[str, ...]] = None) -> Optional
                             stage_id=stage_id)
 
 
-def _stage(run_id: int, status: str, error: Optional[str] = None) -> None:
+def _stage(run_id: int, status: str, error: Optional[str] = None, *, expected_version: Optional[int] = None) -> bool:
     stamp = db.now()
     with db.connect(immediate=True) as conn:
+        if expected_version is not None and setup_version(conn, run_id) != expected_version:
+            return False
         if status == "working":
             conn.execute("UPDATE stages SET status = 'working', started_at = ?, finished_at = NULL, error = NULL "
                          "WHERE run_id = ? AND name = ?", (stamp, run_id, STAGE))
@@ -172,6 +179,7 @@ def _stage(run_id: int, status: str, error: Optional[str] = None) -> None:
             conn.execute("UPDATE stages SET status = ?, finished_at = ?, error = ?, working_on = NULL "
                          "WHERE run_id = ? AND name = ?", (status, stamp, error, run_id, STAGE))
             (run_status.extraction_done if status == "done" else run_status.extraction_failed)(conn, run_id)
+    return True
 
 
 def _fail(run_id: int, job_id: Optional[int], sentence: str) -> ExtractionFailed:
@@ -217,7 +225,7 @@ def _record(run_id: int, statements: tuple[str, ...], entity: str, outcome: loop
 
 
 async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], entity: str, entities,
-               model_id: str, model: Any, layouts=None) -> dict:
+               model_id: str, model: Any, layouts=None, *, expected_version: Optional[int] = None) -> dict:
     """One agent run for one entity's statements. Raises UnitFailed, WaitingForAnswer or StoppedOnRequest."""
     started = time.monotonic()
     named = progress.what(statements, entity, entities, layouts)
@@ -243,8 +251,13 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                                                        entity=entity, filled=filled,
                                                        kept=kept,
                                                        label=label, agent=name,
+                                                       expected_version=expected_version,
                                                        should_stop=lambda: stop_requested(run_id))
+    except agent.StaleSetup as exc:
+        raise SetupChanged() from exc
     except agent.CannotStart as exc:
+        if expected_version is not None and agent.setup_stale(run_id, expected_version):
+            raise SetupChanged() from exc
         raise UnitFailed(str(exc)) from exc
     seconds = time.monotonic() - started
     usage = _own_usage(outcome)
@@ -255,8 +268,12 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                 usage["cost_usd"] or 0.0, ", ".join(done) or "none")
     if outcome.error:
         logger.warning("Run %s: the figures agent's error: %s", run_id, outcome.error)
-    if deps.asked is None and outcome.status == loop.STOPPED and _waiting(run_id):
-        logger.info("Run %s: the extract stage stopped for the notes agent's scope question.", run_id)
+    if deps.stale or agent.setup_stale(run_id, deps.setup_version):
+        logger.info("Run %s: discarding late %s extraction result because the setup changed.", run_id, entity)
+        raise SetupChanged()
+    if deps.asked is None and outcome.status == loop.STOPPED and (outcome.message == agent.ASKED_STOP or _waiting(run_id)):
+        _waiting(run_id)
+        logger.info("Run %s: the extract stage stopped for a scope question.", run_id)
         raise WaitingForAnswer()
     if deps.asked is not None:
         logger.info("Run %s: the extract stage waits for the answer to scope question %s.", run_id, deps.asked)
@@ -275,6 +292,9 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
         message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redo else 'filled'}"
                    + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
         with db.connect(immediate=True) as conn:
+            if deps.setup_version is not None and setup_version(conn, run_id) != deps.setup_version:
+                logger.info("Run %s: discarding late %s finish mark because the setup changed.", run_id, entity)
+                raise SetupChanged()
             progress.mark(conn, run_id, job_id, done, entity, message, details)
     left = tuple(s for s in statements if s not in done)
     if left:
@@ -300,6 +320,7 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
         _stopped(run_id, job_id)
         return
     with db.connect() as conn:   # the setup may have changed since the job was queued (a scope answer)
+        version = setup_version(conn, run_id)
         current = targets(conn, run_id)
         family = run_family(conn, run_id)
         done = progress.finished(conn, run_id)
@@ -308,7 +329,8 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
     layouts = family.variants if family is not None else {}
     todo = progress.todo(statements, entities, done)
     if not todo:
-        _stage(run_id, "done")
+        if not _stage(run_id, "done", expected_version=version):
+            return
         _event(run_id, job_id, "notice", NOTHING if not statements else
                "Nothing is left to extract: every statement is already filled.")
         logger.info("Run %s: the extract stage has nothing left to extract.", run_id)
@@ -317,13 +339,15 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
                 "; ".join(f"{'+'.join(s)} {e}" for s, e in todo))
     failed: list[tuple[str, str]] = []
     try:
-        _stage(run_id, "working")
+        if not _stage(run_id, "working", expected_version=version):
+            return
         model_id = settings.read()["models"]["extraction"]
 
         async def _run_unit(unit: tuple[str, ...], entity: str) -> str:
             named = progress.what(unit, entity, entities, layouts)
             try:
-                await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts)
+                await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts,
+                           expected_version=version)
                 return "ok"
             except UnitFailed as exc:
                 failed.append((named, str(exc)))
@@ -333,6 +357,8 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
                 return "failed"
             except WaitingForAnswer:
                 return "waiting"
+            except SetupChanged:
+                return "stale"
             except StoppedOnRequest:
                 return "stopped"
             except Exception:  # noqa: BLE001 - one entity's error never stops the next
@@ -346,7 +372,7 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
             outcomes = await asyncio.gather(*(_run_unit(u, e) for u, e in todo))
         else:
             outcomes = [await _run_unit(*todo[0])]
-        if "waiting" in outcomes:
+        if "waiting" in outcomes or "stale" in outcomes:
             raise WaitingForAnswer()
         if "stopped" in outcomes:
             raise StoppedOnRequest()
@@ -359,8 +385,11 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
         logger.exception("Run %s: the extract stage hit an unexpected error.", run_id)
         raise _fail(run_id, job_id, "Extraction stopped on an unexpected error.") from exc
     if failed:
+        if agent.setup_stale(run_id, version):
+            return
         raise _fail(run_id, job_id, _failed_sentence(failed))
-    _stage(run_id, "done")
+    if not _stage(run_id, "done", expected_version=version):
+        return
     totals = model_usage.run_totals(run_id)
     with db.connect() as conn:
         ready = conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()["status"] == "in_review"

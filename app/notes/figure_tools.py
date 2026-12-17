@@ -24,6 +24,7 @@ from app.extraction.outline import HEADING
 from app.extraction.tools import PrintedLine
 from app.figures import store
 from app.figures.sums import fmt_amount, money
+from app.scope.fields import STALE_SETUP, setup_changed
 from app.notes.state import NotesDeps
 from app.notes.tools import actor
 from app.runs.events import clean_note
@@ -118,6 +119,8 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
     saved = 0
     if planned:
         with db.connect(immediate=True) as conn:
+            if setup_changed(conn, deps.run_id, deps.setup_version):
+                return STALE_SETUP
             results = store.save_figures(conn, deps.run_id, [w for *_, w in planned], actor(deps))
         for (f, category, period, write), result in zip(planned, results):
             where = f"{f.id} {f.name}" + (f" ({category})" if category else "")
@@ -148,6 +151,8 @@ def clear_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigureClear]) ->
         return "Name at least one field."
     out, cleared = [], 0
     with db.connect(immediate=True) as conn:
+        if setup_changed(conn, deps.run_id, deps.setup_version):
+            return STALE_SETUP
         for entry in figures:
             f, problem = _field(deps, entry.field)
             dims, bad = _dimensions(deps, f, entry.category) if f else (None, None)

@@ -97,6 +97,7 @@ _ADDED_COLUMNS = (
     ("documents", "kind", "TEXT NOT NULL DEFAULT 'pdf' CHECK (kind IN ('pdf', 'word', 'excel'))"),
     ("documents", "source_path", "TEXT"),
     ("documents", "source_json", "TEXT"),
+    ("run_setup", "version", "INTEGER NOT NULL DEFAULT 1"),
 )
 
 

@@ -87,7 +87,6 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const placement = usePlacement(runId, notes, data.refresh);
 
   const busy = run !== null && isBusy(run);
-  useRunAlerts(run, busy, Boolean(question));
   const extracting = run !== null && isExtracting(run);
   const lastRound = rounds[rounds.length - 1];
   const roundWorking = run?.status === "correcting" && lastRound !== undefined && (lastRound.status === "sent" || lastRound.status === "working");
@@ -103,7 +102,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const screenName = section === null ? "" : isStatement(section) ? statementName(section, layouts[section]) : section === "notes" ? notes.notes.find((n) => noteView?.kind === "note" && n.id === noteView.id)?.title ?? "Notes" : isReport(section) ? reports.data?.reports.find((r) => r.report === section)?.name ?? "" : ({ checks: "Checks", guidance: "Guidance", compare: "Compare", placement: "Placement map" } as Record<string, string>)[section] ?? "";
   useRunScreenSync(screen, { runId, run, statements, statement, view });
   // The browser tab names the screen and the run.
+  const pageTitle = [screenName, run?.company ?? run?.filename, "XBRL Agent"].filter(Boolean).join(" - ");
   usePageTitle(screenName, run?.company ?? run?.filename);
+  useRunAlerts(run, busy, Boolean(question), pageTitle);
 
   // A run whose reading a person stopped has no run screen yet: reading is tried again from the setup page.
   const readStopped = run?.status === "stopped" && (run.stages ?? []).some((s) => s.name === "read" && s.status === "stopped");

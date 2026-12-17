@@ -42,6 +42,7 @@ MAX_FIELDS = 30
 @dataclass
 class ReportsDeps(PageSource):
     standard: str = "mfrs"
+    setup_key: tuple = ()
     job_id: Optional[int] = None
     max_steps: int = 40
     opened: set = field(default_factory=set)        # PDF pages read, listed or seen in this run
@@ -231,6 +232,8 @@ def save_narrative(ctx: RunContext[ReportsDeps], report: Literal["DIRECTORS_REPO
 def _save(deps: ReportsDeps, f: ReportField, write: store.FieldWrite) -> str:
     try:
         with db.connect(immediate=True) as conn:
+            if store.replaced(conn, deps.run_id, deps.job_id, deps.setup_key):
+                return "The report setup changed, so nothing was saved. Stop now."
             saved = store.save_field(conn, deps.run_id, f.report, f.element_id, write, AGENT)
     except store.Refused as exc:
         return f"{f.field_id}: not saved. {exc}"

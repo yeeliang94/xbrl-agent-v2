@@ -2,6 +2,8 @@
 
 Operating contract for every coding agent in this repository.
 
+**Taste:** before any building, writing, design, architecture, agent-prompt or analysis work, read `~/.agents/taste/README.md` and the file it names for that work. It holds the owner's principles; this project's own files win where they are more specific. If that folder is not on this machine, say so and continue with this project's files.
+
 ## Read first
 
 An orchestrating session reads `docs/HANDOFF.md` before anything else.

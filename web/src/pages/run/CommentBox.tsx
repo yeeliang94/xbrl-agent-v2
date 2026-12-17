@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { errorMessage, type CommentScope } from "../../api";
 import { Button } from "../../components/Button";
 import { Segmented } from "../../components/Segmented";
@@ -54,6 +54,15 @@ function readDraft(key?: string): CommentDraft {
   }
 }
 
+function hasStoredDraft(key?: string): boolean {
+  if (!key) return false;
+  try {
+    return sessionStorage.getItem(key) !== null;
+  } catch {
+    return false;
+  }
+}
+
 function writeDraft(key: string | undefined, text: string, scope: CommentScope): void {
   if (!key) return;
   try {
@@ -67,34 +76,62 @@ function writeDraft(key: string | undefined, text: string, scope: CommentScope):
   }
 }
 
+const DRAFT_PREFIX = "xbrl-comment:";
+
+/** Signed-in user email so saved drafts never leak across accounts in a shared tab. */
+export const DraftUser = createContext<string>("");
+
+/** Remove every saved comment draft from this tab's sessionStorage (called on log out). */
+export function clearCommentDrafts(): void {
+  try {
+    const keys: string[] = [];
+    for (let i = 0; i < sessionStorage.length; i += 1) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith(DRAFT_PREFIX)) keys.push(k);
+    }
+    for (const k of keys) sessionStorage.removeItem(k);
+  } catch {
+    // Ignore storage errors.
+  }
+}
+
 /** The box a person writes a comment for the agent in. */
 export function CommentBox({ chips = false, scoped = false, focus = false, onRedo, draftKey, onAdd }: CommentBoxProps) {
-  const initial = readDraft(draftKey);
+  const user = useContext(DraftUser);
+  const storageKey = draftKey ? (user ? `${DRAFT_PREFIX}u:${user}:${draftKey}` : draftKey) : undefined;
+  const initial = readDraft(storageKey);
   const [text, setText] = useState(initial.text);
   const [scope, setScope] = useState<CommentScope>(initial.scope);
   const [error, setError] = useState("");
   const [pendingByKey, setPendingByKey] = useState<Record<string, number>>({});
-  const activeKeyRef = useRef<string | undefined>(draftKey);
-  activeKeyRef.current = draftKey;
+  const activeKeyRef = useRef<string | undefined>(storageKey);
+  activeKeyRef.current = storageKey;
+  const revByKeyRef = useRef<Record<string, number>>({});
   const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
-    const draft = readDraft(draftKey);
+    const draft = readDraft(storageKey);
     setText(draft.text);
     setScope(draft.scope);
     setError("");
-  }, [draftKey]);
+  }, [storageKey]);
 
   useEffect(() => {
     if (focus) box.current?.focus();
   }, [focus]);
 
-  const adding = (pendingByKey[draftKey ?? ""] ?? 0) > 0;
+  const adding = (pendingByKey[storageKey ?? ""] ?? 0) > 0;
+
+  function bumpRev(key: string | undefined): void {
+    const bucket = key ?? "";
+    revByKeyRef.current[bucket] = (revByKeyRef.current[bucket] ?? 0) + 1;
+  }
 
   function chip(word: string) {
     const next = text.trim() ? `${text.trim()}. ${word}` : word;
+    bumpRev(storageKey);
     setText(next);
-    writeDraft(draftKey, next, scope);
+    writeDraft(storageKey, next, scope);
     box.current?.focus();
   }
 
@@ -120,15 +157,24 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
   function add() {
     const trimmed = text.trim();
     if (!trimmed) return;
-    const submittedKey = draftKey;
+    const submittedKey = storageKey;
+    const submittedBucket = submittedKey ?? "";
+    const submittedRev = revByKeyRef.current[submittedBucket] ?? 0;
+    const submittedRawText = text;
+    const submittedRawScope = scope;
     const submittedScope = scoped ? scope : "figure";
     void run(submittedKey, async () => {
       await onAdd(trimmed, submittedScope);
-      // Clear persisted draft synchronously before parent callbacks unmount this box.
-      writeDraft(submittedKey, "", "figure");
-      if (activeKeyRef.current === submittedKey) {
-        setText("");
-        setScope("figure");
+      // Clear only when the person has not edited this draft while the save was in flight.
+      const revUnchanged = (revByKeyRef.current[submittedBucket] ?? 0) === submittedRev;
+      const stored = readDraft(submittedKey);
+      const draftUnchanged = !hasStoredDraft(submittedKey) || (stored.text === submittedRawText && stored.scope === submittedRawScope);
+      if (revUnchanged && draftUnchanged) {
+        writeDraft(submittedKey, "", "figure");
+        if (activeKeyRef.current === submittedKey) {
+          setText("");
+          setScope("figure");
+        }
       }
     });
   }
@@ -151,8 +197,9 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
         value={text}
         onChange={(e) => {
           const next = e.target.value;
+          bumpRev(storageKey);
           setText(next);
-          writeDraft(draftKey, next, scope);
+          writeDraft(storageKey, next, scope);
         }}
         onKeyDown={(e) => {
           if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && text.trim() && !adding) {
@@ -169,15 +216,16 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
             options={SCOPES}
             value={scope}
             onChange={(nextScope) => {
+              bumpRev(storageKey);
               setScope(nextScope);
-              writeDraft(draftKey, text, nextScope);
+              writeDraft(storageKey, text, nextScope);
             }}
           />
         </div>
       )}
       <div className="bar">
         {onRedo && (
-          <Button disabled={adding} onClick={() => run(draftKey, onRedo)}>
+          <Button disabled={adding} onClick={() => run(storageKey, onRedo)}>
             Redo from source
           </Button>
         )}

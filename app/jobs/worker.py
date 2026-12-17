@@ -4,8 +4,8 @@ A handler is a named function registered in code with `@handler("name")`. It
 receives the claimed `Job`. It may be a plain or an async function. Raising
 any exception counts as a failed attempt.
 
-The worker runs at most two jobs at once, never two of the same kind, so the
-figures agent and the notes agent work side by side (decision record 4,
+The worker runs up to three jobs at once, never two of the same kind, so the
+figures, notes and reports agents work side by side (decision record 4,
 item 6). Each job's writes stay short; the note renderer draws one picture
 at a time behind its own lock.
 """
@@ -29,9 +29,8 @@ _HANDLERS: dict[str, Handler] = {}
 POLL_SECONDS = 0.5
 # Allow extract, notes, and reports jobs to run side by side without queuing behind each other.
 MAX_AT_ONCE = 3
-# Saving a job's outcome is retried this often, this far apart, before the
-# job is left for start-up recovery. The handler is never run again for it.
-SAVE_ATTEMPTS = 3
+# Retry the outcome only, never the paid work. Cancellation still hands off to recovery.
+MAX_SAVE_DELAY = 30.0
 SAVE_RETRY_SECONDS = 0.5
 
 
@@ -45,18 +44,20 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
 
 
 async def _save_outcome(job: queue.Job, save: Callable[..., object], *args, **kwargs) -> None:
-    for attempt in range(1, SAVE_ATTEMPTS + 1):
+    delay = SAVE_RETRY_SECONDS
+    attempt = 0
+    while True:
         try:
             await asyncio.to_thread(save, *args, **kwargs)
+            if attempt:
+                logger.info("Job %s (%s) outcome saved after %s retries.", job.id, job.kind, attempt)
             return
-        except sqlite3.Error as exc:
-            if attempt == SAVE_ATTEMPTS:
-                logger.error(
-                    "Could not save the outcome of job %s (%s) after %s attempts: %s. "
-                    "It stays working until start-up recovery.", job.id, job.kind, attempt, exc)
-                return
-            logger.warning("Saving the outcome of job %s failed, trying again: %s", job.id, exc)
-            await asyncio.sleep(SAVE_RETRY_SECONDS)
+        except sqlite3.OperationalError:
+            attempt += 1
+            logger.exception("Job %s (%s) outcome could not be saved (attempt %s). Retrying in %.1fs.",
+                             job.id, job.kind, attempt, delay)
+            await asyncio.sleep(delay)
+            delay = min(MAX_SAVE_DELAY, delay * 2)
 
 
 async def run_once(*, retry_delay: float = queue.RETRY_DELAY_SECONDS, busy_kinds=()) -> bool:
