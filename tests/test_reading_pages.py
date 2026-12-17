@@ -19,11 +19,12 @@ from tests import reading_fakes as fakes
 from tests.conftest import OWNER, make_user
 
 
-def make_reading_run(data: bytes | None = None) -> int:
-    make_user(OWNER)
+def make_reading_run(data: bytes | None = None, owner: str = OWNER) -> int:
+    if owner == OWNER:
+        make_user(OWNER)
     data = data or fakes.build_pdf()
     with db.connect(immediate=True) as conn:
-        return documents.create_run_from_pdf(conn, data, inspect_pdf(data), filename="t.pdf", owner_email=OWNER)
+        return documents.create_run_from_pdf(conn, data, inspect_pdf(data), filename="t.pdf", owner_email=owner)
 
 
 def stored_pages(run_id: int) -> dict[int, tuple]:
@@ -195,7 +196,8 @@ async def test_a_page_that_cannot_be_drawn_fails_alone(monkeypatch):
 
 
 async def test_an_unexpected_error_stops_every_page_before_the_stage_fails(monkeypatch):
-    run_id = make_reading_run()
+    # No blank page: it saves without a model call, and would fail before any page is under way.
+    run_id = make_reading_run(fakes.build_pdf(blank_last=False))
     started: list[int] = []
 
     async def answer(messages, info):
@@ -254,3 +256,97 @@ async def test_a_page_records_error_is_kept_with_secrets_masked(monkeypatch):
     with db.connect() as conn:
         errors = {r[0] for r in conn.execute("SELECT error FROM model_calls WHERE run_id = ?", (run_id,))}
     assert errors == {"RuntimeError: POST [masked]/responses refused"}
+
+
+# A closer look at unsure pages ----------------------------------------------
+
+def test_a_closer_look_turns_every_disagreement_into_a_doubt_and_never_changes_a_figure():
+    from app.reading import closer_look
+    content = {"blocks": [{"type": "paragraph", "text": "Revenue 1,284,300 Cost (45,200) Tax 3,100 Note 8"}],
+               "uncertain": [{"seen": "45,?00", "reading": "45,200"}]}
+    checked = closer_look.compare(dict(content), "Revenue 1,284,300\nCost (45,800) Tax (3,100) Note 8")
+    assert checked["blocks"] == content["blocks"]
+    # A changed digit and a changed sign are both doubts.
+    assert checked["closer_look"] == {"only_first": ["(45,200)", "3,100"], "only_second": ["(3,100)", "(45,800)"]}
+    assert checked["uncertain"][0] == {"seen": "45,?00", "reading": "45,200"}
+    assert {"seen": "(45,200) (a closer look did not find this figure)", "reading": "(45,200)"} in checked["uncertain"]
+    assert {"seen": "(45,800) (seen only on a closer look)", "reading": ""} in checked["uncertain"]
+
+
+def test_readings_that_agree_add_no_doubt():
+    from app.reading import closer_look
+    content = {"blocks": [{"type": "paragraph", "text": "Total 1,200 and (RM 300) and ( 450 ) at RM2,500"}],
+               "uncertain": [{"seen": "1?"}]}
+    checked = closer_look.compare(dict(content), "Total 1200.00 and (300) and -RM450 at RM 2,500")
+    assert checked["uncertain"] == [{"seen": "1?"}] and checked["closer_look"]["only_first"] == []
+
+
+def test_only_a_doubt_about_a_figure_calls_for_a_closer_look():
+    from app.reading import closer_look
+    assert closer_look.needed({"uncertain": [{"seen": "4?,200", "reading": "45,200"}]})
+    assert not closer_look.needed({"uncertain": [{"seen": "Cos?", "reading": "Cost"}]})
+    assert not closer_look.needed({"uncertain": []})
+
+
+async def test_a_failed_closer_look_keeps_the_first_reading_and_is_tried_again_next_time():
+    calls = {"closer": 0}
+
+    def answer(messages, info):
+        if not info.output_tools:
+            calls["closer"] += 1
+            raise RuntimeError("the gateway dropped the call")
+        return fakes.transcriber().function(messages, info)
+
+    run_id = make_reading_run()
+    await transcribe_only(run_id, fakes.FunctionModel(answer))
+    with db.connect() as conn:
+        keys = dict(conn.execute("SELECT page, reading_key FROM pages p JOIN documents d ON d.id = p.document_id "
+                                 "WHERE d.run_id = ?", (run_id,)).fetchall())
+    assert stored_pages(run_id)[3][0]["closer_look"]["error"].startswith("RuntimeError")
+    assert keys[3] is None and keys[2] is not None
+    again = make_reading_run()
+    await transcribe_only(again, fakes.FunctionModel(answer))
+    assert calls["closer"] == 2
+
+
+async def test_a_page_past_the_filings_closer_look_cap_is_kept_unreused(monkeypatch):
+    monkeypatch.setattr(transcribe, "MAX_CLOSER_LOOKS", 0)
+    run_id = make_reading_run()
+    await transcribe_only(run_id, fakes.transcriber())
+    with db.connect() as conn:
+        keys = dict(conn.execute("SELECT page, reading_key FROM pages p JOIN documents d ON d.id = p.document_id "
+                                 "WHERE d.run_id = ?", (run_id,)).fetchall())
+        sources = {r[0] for r in conn.execute("SELECT source FROM model_calls WHERE run_id = ?", (run_id,))}
+    assert "closer_look" not in stored_pages(run_id)[3][0] and sources == {"transcription"}
+    assert keys[3] is None and keys[2] is not None
+
+
+async def test_only_an_unsure_page_gets_a_closer_look_and_its_call_is_recorded():
+    run_id = make_reading_run()
+    await transcribe_only(run_id, fakes.transcriber())
+    pages = stored_pages(run_id)
+    assert "closer_look" in pages[3][0] and "closer_look" not in pages[2][0]
+    with db.connect() as conn:
+        calls = conn.execute("SELECT page, COUNT(*) FROM model_calls WHERE run_id = ? GROUP BY page",
+                             (run_id,)).fetchall()
+    assert dict(map(tuple, calls)) == {1: 1, 2: 1, 3: 2}
+    with db.connect() as conn:
+        sources = {r[0] for r in conn.execute("SELECT source FROM model_calls WHERE run_id = ? AND page = 3", (run_id,))}
+    assert sources == {"transcription", "closer_look"}
+    from app.reading.transcribe import records_dir
+    record = json.loads(next(records_dir(run_id).glob("page-003-*.json")).read_text(encoding="utf-8"))
+    assert record["closer_look"]["messages"]
+
+
+async def test_a_reading_is_reused_only_in_the_same_owners_runs():
+    calls: list[int] = []
+    first = make_reading_run()
+    await transcribe_only(first, fakes.transcriber())
+    make_user("ben@firm.com")
+    other = make_reading_run(owner="ben@firm.com")
+    await transcribe_only(other, fakes.transcriber(calls=calls))
+    assert sorted(calls) == [1, 2, 3]          # another owner's readings are never used
+    calls.clear()
+    mine = make_reading_run()
+    await transcribe_only(mine, fakes.transcriber(calls=calls))
+    assert calls == []

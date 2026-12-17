@@ -17,8 +17,10 @@ TITLES = {1: "Contents", 2: "Statement of financial position", 3: "Notes to the 
 def build_pdf(blank_last: bool = True) -> bytes:
     """Three text pages and, by default, a blank fourth page."""
     doc = pymupdf.open()
-    for _ in range(3):
+    for number in range(1, 4):
         pdf_samples.add_text_page(doc)
+        # Each page prints its own number, as real pages do, so no two read the same.
+        doc[-1].insert_text((60, 820), f"Page {number}", fontsize=8)
     if blank_last:
         doc.new_page(width=595, height=842)
     data = doc.tobytes()
@@ -51,11 +53,16 @@ def good_page(page: int) -> dict:
     return {"folio": str(page + 2) if page > 1 else None, "rotation": 0,
             "kind": {1: "contents", 2: "statement", 3: "notes"}.get(page, "other"),
             "title": TITLES.get(page, ""), "blocks": blocks, "running_text": ["TEST SDN. BHD."],
-            "uncertain": [{"seen": "Cos?", "reading": "Cost"}] if page == 3 else [], "marks": []}
+            "uncertain": [{"seen": "Cos?", "reading": "Cost"}, {"seen": "1,2?0", "reading": "1,200"}]
+                          if page == 3 else [], "marks": []}
 
 
 BAD_PAGE = {"folio": None, "rotation": 0, "kind": "notes", "title": "",
             "blocks": [{"type": "table", "html": "<table><td>loose</td></table>"}]}
+
+
+# What a closer look at an unsure page reads: the same figures as the first reading.
+CLOSER_LOOK = "Plant and equipment 1,200\nTrade payables (300)"
 
 
 def transcriber(*, malformed_once: set[int] = frozenset(), always_bad: set[int] = frozenset(),
@@ -63,6 +70,8 @@ def transcriber(*, malformed_once: set[int] = frozenset(), always_bad: set[int] 
     """A transcription model. `malformed_once` pages answer badly first and
     are fixed on the retry; `always_bad` pages never answer well."""
     def answer(messages, info: AgentInfo) -> ModelResponse:
+        if not info.output_tools:    # a closer look at an unsure page answers in plain text
+            return ModelResponse(parts=[TextPart(CLOSER_LOOK)])
         page = page_of(messages)
         if calls is not None:
             calls.append(page)

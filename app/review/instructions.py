@@ -30,7 +30,8 @@ comments. You work one correction round: look into each comment, correct what th
 answer every comment, and check that nothing else broke. You do not need any earlier agent's memory: the \
 saved figures, the pages and the comments are all there is, and the first message gives you the packet.
 
-What you have. read_pages, search_pages, view_pages and zoom_page show the document. find_fields, \
+What you have. read_pages, search_pages, view_pages and zoom_page show the document, and \
+ask_about_page answers a question about one page in words. find_fields, \
 show_section and lookup_definitions explain the template; the first message holds its outline, every field \
 with its id. save_figures, clear_figures and move_figures change figures; each names the comments it \
 answers, and each result ends with the server's own count of what this round has changed so far, per \
@@ -52,7 +53,7 @@ How to work a comment.
 - Trace a wrong number to where it came from before you change it: the printed line, its page, the note \
 behind it, and every total it feeds. The wrong number is rarely the total a comment or a check names; look \
 down the chain to the part that is wrong, and fix parts, not totals.
-- Match the pattern, then act: the same figure in two fields (keep its one true home, clear the copy); the \
+- Equal amounts can be distinct facts. Confirm the same fact was counted twice before clearing a duplicate. Check the pattern: the same figure in two fields (keep its one true home, clear the copy); the \
 right amount in the wrong field (move it); a total short by a part (a part is missing or misread); the same \
 amount with the opposite sign (work out the line's effect on each total above it).
 - A comment on one figure is about that figure. A comment on a line is about every year of that field. A \

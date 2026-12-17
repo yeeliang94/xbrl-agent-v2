@@ -19,7 +19,7 @@ from typing import Any, Callable, Optional
 from pydantic_ai import RunContext
 
 from app import db
-from app.agents import history, loop, pages, workbench
+from app.agents import history, loop, page_question, pages, workbench
 from app.catalog.lookup import run_family
 from app.catalog.note_fields import run_note_fields
 from app.documents import store as documents
@@ -39,7 +39,7 @@ MAX_SECONDS = 30 * 60
 THINKING = {"placing": "medium", "numeric": "medium", "look": "low"}   # judging the look needs less
 PICTURE_BUDGET = 12
 ASKED_STOP = "Stopped to ask a person about the scope."
-TEXT_TOOLS = frozenset({"read_pages", "search_pages", "show_note_source", "find_note_fields", "show_note_fields",
+TEXT_TOOLS = history.PAGE_TEXT_TOOLS | frozenset({"show_note_source", "find_note_fields", "show_note_fields",
                         "lookup_definitions", "list_notes"})
 PICTURE_TOOLS = history.PICTURE_TOOLS | {"preview_note"}
 
@@ -71,7 +71,7 @@ def leave_comment(ctx: RunContext[NotesDeps], comments: list[leave.AgentComment]
     return "\n".join(out) or "Give at least one comment."
 
 
-_COMMON = (*pages.PAGE_TOOLS, tools.list_notes, tools.show_note_source, coverage.report_gap, leave_comment,
+_COMMON = (*pages.PAGE_TOOLS, page_question.ask_about_page, tools.list_notes, tools.show_note_source, coverage.report_gap, leave_comment,
            ask.ask_scope)
 TOOLS = {
     "placing": (*_COMMON, tools.find_note_fields, tools.show_note_fields, tools.lookup_definitions,

@@ -62,9 +62,18 @@ def init_db() -> None:
     schema = SCHEMA_FILE.read_text(encoding="utf-8")
     conn = _open()
     try:
+        fresh = not conn.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='runs'").fetchone()
         conn.executescript(schema)
+        if fresh:
+            from app.guidance import filing, store
+            conn.execute("BEGIN IMMEDIATE")
+            if not store.latest_row(conn, None):
+                store.save(conn, None, {"based_on": 0, "lines": filing.DEFAULTS}, "Installation")
+            conn.commit()
         _rebuild_runs_if_stale(conn, schema)
         _add_missing_columns(conn)
+        # After the columns: an older database gains reading_key above.
+        conn.execute("CREATE INDEX IF NOT EXISTS ix_pages_reading_key ON pages(reading_key)")
     finally:
         conn.close()
 
@@ -99,6 +108,7 @@ _ADDED_COLUMNS = (
     ("documents", "source_json", "TEXT"),
     ("run_setup", "version", "INTEGER NOT NULL DEFAULT 1"),
     ("model_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
+    ("pages", "reading_key", "TEXT"),
 )
 
 

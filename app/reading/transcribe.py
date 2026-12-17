@@ -23,6 +23,7 @@ gets one line per page with its timing and never the document's text.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -39,6 +40,7 @@ from app.documents import pdf_viewer
 from app.models import factory, usage as model_usage
 from pydantic import BaseModel, Field
 
+from app.reading import closer_look
 from app.reading.content import TURN_FOR_TEXT_TOP, PageContent, TextTop, blank_page
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
@@ -47,8 +49,13 @@ from app.utils.paths import output_dir
 logger = logging.getLogger(__name__)
 
 SOURCE = "transcription"
+# Part of every page's reading key: raise it when reading changes in a way the instructions do not show.
+READING_VERSION = 1
 CONCURRENCY = 8
 PAGE_TIMEOUT_SECONDS = 180.0
+# Closer looks per filing: each holds a reading slot for up to three minutes, so a poor scan with doubts on
+# every page cannot stall the reading; pages past the cap are left for a later run.
+MAX_CLOSER_LOOKS = 16
 THINKING = "low"
 
 # Copied from v1 `ingest/pdf_sidecar.py`: a scan's background is never pure
@@ -163,8 +170,11 @@ class PageResult:
     error_detail: Optional[str] = None   # the full error, for the records
     blank: bool = False
     calls: int = 0
+    reading_key: Optional[str] = None   # how this page was read; matching pages reuse the reading
+    reused_from: Optional[dict] = None  # {"run", "page"} of the earlier reading taken, with no model call
     check_messages: list = field(default_factory=list)   # the turn check's own conversation
     check_error: Optional[str] = None                     # the turn check failed; the first turn was kept
+    closer_messages: list = field(default_factory=list)   # the closer look's own conversation
 
 
 @dataclass
@@ -239,6 +249,9 @@ def _keep_records(run_id: Optional[int], model_id: str, result: "PageResult", me
               "messages": _dumped(messages)}
     if result.check_messages or result.check_error:
         record["turn_check"] = {"error": result.check_error, "messages": _dumped(result.check_messages)}
+    closer = (result.content or {}).get("closer_look")
+    if result.closer_messages or closer:
+        record["closer_look"] = {**(closer or {}), "messages": _dumped(result.closer_messages)}
     stamp = time.strftime("%Y%m%d-%H%M%S")
     try:
         write_json_atomic(records_dir(run_id) / f"page-{result.page:03d}-{stamp}-{time.time_ns() % 10**6}.json",
@@ -269,10 +282,22 @@ _WITH_TEXT_LAYER = (
 )
 
 
+def reading_key(model_id: str, jpg: bytes, text_layer: str) -> str:
+    """What a page's reading depends on: the picture, its text layer and how it is read."""
+    digest = hashlib.sha256(f"{READING_VERSION}|{model_id}|{THINKING}|{INSTRUCTIONS}|{CHECK_INSTRUCTIONS}|"
+                            f"{closer_look.fingerprint()}".encode())
+    digest.update(jpg)
+    digest.update((text_layer or "").encode())
+    return digest.hexdigest()
+
+
 async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total: int, *,
-                          run_id: Optional[int] = None) -> PageResult:
-    """Read one page. Every failure of this page's own work comes back as a
-    failed result; only a cancellation is raised, after the page's record is kept."""
+                          run_id: Optional[int] = None,
+                          reuse: Optional[Callable[[str], Optional[tuple]]] = None,
+                          closer_allowed: Callable[[], bool] = lambda: True) -> PageResult:
+    """Read one page. A page read before the same way, in another of the owner's runs, is reused with no model call
+    (`reuse` looks it up). `closer_allowed` says whether the filing's cap leaves room for a closer look. Every failure of this page's own work comes back as a failed result;
+    only a cancellation is raised, after the page's record is kept."""
     started = time.monotonic()
     result = PageResult(page)
     log = loop.CallLog(run_id, SOURCE, model_id, page=page)
@@ -282,6 +307,14 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
             if blank:
                 logger.info("Run %s page %s: blank, no model call.", run_id, page)
                 return PageResult(page, content=blank_page(), blank=True)
+            result.reading_key = reading_key(model_id, jpg, text_layer)
+            earlier = await asyncio.to_thread(reuse, result.reading_key) if reuse else None
+            if earlier is not None:
+                result.content, source_run, source_page = earlier
+                result.reused_from = {"run": source_run, "page": source_page}
+                logger.info("Run %s page %s: reused run %s page %s's reading of the same page, no model call.",
+                            run_id, page, source_run, source_page)
+                return result
             header = f"PDF page {page} of {total}."
             if text_layer:
                 header += _WITH_TEXT_LAYER.format(text=text_layer)
@@ -297,7 +330,17 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
                     content["turn_corrected_from"] = content["rotation"]
                 content["rotation"] = turn
                 content["text_top"] = next(k for k, v in TURN_FOR_TEXT_TOP.items() if v == turn)
+            if closer_look.needed(content):
+                if closer_allowed():
+                    content = await closer_look.recheck(model_id, agent.model, pdf_path, page, content, run_id,
+                                                        result.closer_messages)
+                else:
+                    result.reading_key = None   # not reused, so a later run gives the page its closer look
+                    logger.info("Run %s page %s: no closer look; the filing's %s are taken.", run_id, page,
+                                MAX_CLOSER_LOOKS)
             result.content = content
+            if result.check_error or (content.get("closer_look") or {}).get("error"):
+                result.reading_key = None   # a check that failed is tried again next time, not reused
         except asyncio.TimeoutError:
             result.error = "The model took too long to read this page."
             result.error_detail = f"No answer within {PAGE_TIMEOUT_SECONDS:g} seconds."
@@ -325,6 +368,7 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
 
 async def transcribe_pages(agent, model_id: str, pdf_path: str, pages: list[int], total: int, *,
                            run_id: Optional[int] = None,
+                           reuse: Optional[Callable[[str], Optional[tuple]]] = None,
                            on_page: Callable[[PageResult], Awaitable[None]],
                            concurrency: int = CONCURRENCY,
                            should_stop: Callable[[], bool] = lambda: False) -> TranscriptionSummary:
@@ -336,13 +380,19 @@ async def transcribe_pages(agent, model_id: str, pdf_path: str, pages: list[int]
     the rest are counted in `summary.skipped`."""
     gate = asyncio.Semaphore(concurrency)
     summary = TranscriptionSummary()
+    closer_left = [MAX_CLOSER_LOOKS]
+
+    def closer_allowed() -> bool:
+        closer_left[0] -= 1
+        return closer_left[0] >= 0
 
     async def one(page: int) -> None:
         async with gate:
             if should_stop():
                 summary.skipped += 1
                 return
-            result = await transcribe_page(agent, model_id, pdf_path, page, total, run_id=run_id)
+            result = await transcribe_page(agent, model_id, pdf_path, page, total, run_id=run_id, reuse=reuse,
+                                           closer_allowed=closer_allowed)
         if result.content is None:
             summary.failed[page] = result.error or "The page could not be read."
         elif result.blank:

@@ -82,3 +82,20 @@ async def test_the_shared_loop_records_the_agent_runs_name_with_each_call():
     with db.connect() as conn:
         rows = conn.execute("SELECT source, agent FROM model_calls WHERE run_id = ?", (run_id,)).fetchall()
     assert rows and {(r["source"], r["agent"]) for r in rows} == {("figures", "Statement of cash flows")}
+
+
+def test_page_questions_merge_into_the_asking_agents_cost_row(signed_in):
+    run_id = make_run()
+    with db.connect(immediate=True) as conn:
+        _call(conn, run_id, "reader", "01:00", 20, 0.10)
+        _call(conn, run_id, "page_question", "01:05", 5, 0.01, agent="Reading the document")
+        _call(conn, run_id, "figures", "10:00", 60, 0.40, agent="Statement of financial position")
+        _call(conn, run_id, "page_question", "10:10", 10, 0.02, agent="Statement of financial position")
+        _call(conn, run_id, "reports", "20:00", 30, 0.15)
+        _call(conn, run_id, "page_question", "20:05", 5, 0.01, agent="Reports")
+    cost = signed_in.get(f"/api/runs/{run_id}/cost").json()["cost"]
+    assert [(a["agent"], a["calls"], a["cost_usd"]) for a in cost["agents"]] == [
+        ("Reading the document", 2, 0.11),
+        ("Statement of financial position", 2, 0.42),
+        ("Reports", 2, 0.16),
+    ]

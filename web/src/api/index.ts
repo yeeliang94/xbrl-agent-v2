@@ -131,6 +131,9 @@ export const api = {
   questions: (id: number) => request<{ questions: ScopeQuestion[] }>("GET", `${runPath(id)}/questions`).then((r) => r.questions),
   answerQuestion: (id: number, questionId: number, answer: { choice: number } | { text: string }) =>
     request<{ question: ScopeQuestion; run: Run }>("POST", `${runPath(id)}/question/answer`, { ...answer, question_id: questionId }),
+  previewGuidance: (id: number, company: string) =>
+    request<RunGuidance>("POST", `${runPath(id)}/guidance/preview`, { company }),
+  firmVersion: (version: number) => request<{ guidance: GuidancePage["guidance"] }>("GET", `/api/guidance/firm/versions/${version}`),
   runGuidance: (id: number) => request<RunGuidance>("GET", `${runPath(id)}/guidance`),
   companyGuidance: (companyId: number) => request<GuidancePage>("GET", `/api/companies/${companyId}/guidance`),
   saveCompanyGuidance: (companyId: number, basedOn: number, lines: string[]) =>

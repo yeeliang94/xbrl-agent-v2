@@ -257,6 +257,7 @@ export interface SuggestedSetup {
 export type Unit = "RM" | "RM'000" | "RM'000,000";
 
 export interface ConfirmedSetup {
+  guidance?: { company_id: number | null; firm_version: number; company_version: number | null; company_lines: string[]; filing: string[] };
   company: string;
   year_end: string;
   standard: Standard;
@@ -615,12 +616,15 @@ export interface GuidanceVersion {
 }
 
 export interface GuidancePage {
+  defaults?: string[];
   company?: { id: number; name: string };
   guidance: Guidance;
   versions: GuidanceVersion[];
 }
 
 export interface RunGuidance {
+  unlinked?: boolean;
+  snapshot?: { firm: Guidance; company: Guidance; filing: string[]; origin: "setup" | "resumed" } | null;
   firm: Guidance;
   company: Guidance | null;
   company_id: number | null;

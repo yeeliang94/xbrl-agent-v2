@@ -63,7 +63,7 @@ export function ProposalCard({ runId, comment, kept, onChanged }: { runId: numbe
     return (
       <div className="cm">
         <div className="dh">
-          <span>{undone ? "This change was undone, but its line is still in the company's guidance" : "Added to guidance for this company"}</span>
+          <span>{undone ? "This change was undone, but its line is still in the company's guidance" : "Saved for future filings of this company"}</span>
           {canUndo && (
             <Button
               variant="quiet"
@@ -81,7 +81,7 @@ export function ProposalCard({ runId, comment, kept, onChanged }: { runId: numbe
   }
   return (
     <div className="cm">
-      <h3>Add to guidance for this company?</h3>
+      <h3>Use for future filings of this company?</h3>
       <p>{line}</p>
       <div className="bar">
         {failure}

@@ -72,7 +72,7 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
         job = conn.execute("SELECT * FROM jobs WHERE run_id = ?", (run_id,)).fetchone()
         assert job["kind"] == "read" and job["status"] == "done" and job["stage_id"] is not None
         sources = {r[0] for r in conn.execute("SELECT DISTINCT source FROM model_calls WHERE run_id = ?", (run_id,))}
-    assert sources == {"transcription", "reader"}
+    assert sources == {"transcription", "closer_look", "reader"}
 
     # What the Reader saw: the page index with each notes page's headings, then transcriptions, a page
     # picture, search hits, refusals and points.
@@ -220,3 +220,44 @@ def test_in_dev_sign_in_mode_an_upload_works(monkeypatch):
 def test_outside_dev_mode_no_dev_user_is_made(client):
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM users WHERE email = 'dev@localhost'").fetchone()[0] == 0
+
+
+async def test_a_second_upload_of_the_same_pdf_reuses_every_reading(signed_in, monkeypatch):
+    use_world(monkeypatch, STEPS)
+    first = upload(signed_in)
+    assert await worker.run_once()
+    use_world(monkeypatch, STEPS)
+    second = upload(signed_in)
+    assert await worker.run_once()
+
+    with db.connect() as conn:
+        calls = {run: conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ? AND source = 'transcription'",
+                                   (run,)).fetchone()[0] for run in (first, second)}
+        texts = [{r[0] for r in conn.execute("SELECT content_json FROM pages p JOIN documents d ON d.id = p.document_id "
+                                             "WHERE d.run_id = ?", (run,))} for run in (first, second)]
+    assert calls[first] > 0 and calls[second] == 0
+    assert texts[1] == texts[0]
+    messages = [e["message"] for e in list_events(run_id=second)]
+    assert "Read page 2 of 4 from an earlier reading of the same page." in messages
+
+
+async def test_a_deleted_run_takes_its_readings_with_it(signed_in, monkeypatch):
+    use_world(monkeypatch, STEPS)
+    first = upload(signed_in)
+    assert await worker.run_once()
+    assert signed_in.delete(f"/api/runs/{first}").status_code in (200, 204)
+    use_world(monkeypatch, STEPS)
+    second = upload(signed_in)
+    assert await worker.run_once()
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ? AND source = 'transcription'",
+                            (second,)).fetchone()[0] > 0
+
+
+def test_a_reading_key_changes_with_the_picture_the_text_layer_or_the_model():
+    from app.reading import transcribe
+    key = transcribe.reading_key("gpt-6-luna", b"jpg", "text")
+    assert key == transcribe.reading_key("gpt-6-luna", b"jpg", "text")
+    assert len({key, transcribe.reading_key("gpt-6-luna", b"jpg2", "text"),
+                transcribe.reading_key("gpt-6-luna", b"jpg", "text2"),
+                transcribe.reading_key("claude-haiku-5-5", b"jpg", "text")}) == 4

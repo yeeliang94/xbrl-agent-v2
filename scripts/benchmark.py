@@ -12,6 +12,8 @@ uses: upload, confirm setup, answer questions. Setup and answers follow docs/ans
 Documents come from test-data/benchmark.json (not committed: it points at client files).
 Each filing appends one line to results.jsonl the moment it ends, so a stopped batch keeps
 what it paid for. summary.json groups filings by document and by model setting.
+Pages read in an earlier filing of the same benchmark are reused, as the app does for any
+re-upload: later repeats skip reading, and their reading time is left out of the summary.
 Repeats run one after another unless --parallel says otherwise, because filings running
 side by side slow each other down and blur the timings. A filing that runs past the time
 limit is stopped, and the batch ends there, since its leftover work would slow the next.

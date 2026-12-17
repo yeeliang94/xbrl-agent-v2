@@ -16,7 +16,7 @@ import json
 from typing import Any, Callable, Optional, Sequence
 
 from app import db
-from app.agents import history, loop, pages, workbench
+from app.agents import history, loop, page_question, pages, workbench
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
 from app.documents import store as documents
@@ -39,10 +39,10 @@ EXTRA_STEPS = 45
 EXTRA_SECONDS = 20 * 60
 THINKING = "medium"
 PICTURE_BUDGET = 12
-TOOLS = (*pages.PAGE_TOOLS, tools.find_fields, tools.show_section, tools.lookup_definitions, tools.save_figures,
+TOOLS = (*pages.PAGE_TOOLS, page_question.ask_about_page, tools.find_fields, tools.show_section, tools.lookup_definitions, tools.save_figures,
          tools.clear_figures, tools.add_up, checking.run_checks, checking.report_coverage, leave.leave_comment,
          ask.ask_scope)
-TEXT_TOOLS = frozenset({"read_pages", "search_pages", "find_fields", "show_section", "lookup_definitions"})
+TEXT_TOOLS = history.PAGE_TEXT_TOOLS | frozenset({"find_fields", "show_section", "lookup_definitions"})
 NAMES = fields.STATEMENT_WORDS
 
 

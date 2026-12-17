@@ -50,6 +50,7 @@ const done: ReadProgress = {
 
 function routes(extra: Record<string, Reply | ((init: RequestInit | undefined) => Reply)> = {}) {
   return {
+    "POST /api/runs/5/guidance/preview": { body: { firm: { version: 1, lines: [] }, company: null, company_id: null } },
     "GET /api/runs/5/document": { body: { document: workbook } },
     "GET /api/runs/5/read": { body: { read: done } },
     "GET /api/runs/5/events": { body: { events: [], last_id: 0, has_more: false } },

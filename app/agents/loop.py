@@ -123,14 +123,14 @@ def library_usage_limits(max_steps: int) -> UsageLimits:
     return UsageLimits(request_limit=max_steps + 1)
 
 
-def _transcript_path(spec: AgentSpec, run_id: Optional[int]) -> Path:
+def transcript_path(spec: AgentSpec, run_id: Optional[int]) -> Path:
     folder = output_dir() / "transcripts" / (f"run-{run_id}" if run_id else "no-run")
     # Characters Windows forbids in file names never reach the disk.
     safe_name = re.sub(r'[<>:"/\\|?*\s]', "_", spec.name) or "agent"
     return folder / f"{safe_name}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9}.json"
 
 
-def _messages_json(messages: list) -> list:
+def messages_json(messages: list) -> list:
     try:
         return ModelMessagesTypeAdapter.dump_python(messages, mode="json")
     except Exception:  # noqa: BLE001 - a transcript must still be written
@@ -188,6 +188,11 @@ class CallLog:
 
 
 _CALL_LOG: ContextVar[Optional[CallLog]] = ContextVar("agent_call_log", default=None)
+
+
+def current_call_log() -> Optional[CallLog]:
+    """The `CallLog` of the agent run this code is inside, if any."""
+    return _CALL_LOG.get()
 
 
 @contextmanager
@@ -416,7 +421,7 @@ async def run_agent(
     # A run that started from a Word or Excel file: the agent also gets the file's own words and numbers.
     spec = file_tools.for_run(spec, run_id)
     rec = _Recorder(spec, run_id, job_id, readable)
-    outcome = AgentOutcome(status=FAILED, transcript_path=_transcript_path(spec, run_id))
+    outcome = AgentOutcome(status=FAILED, transcript_path=transcript_path(spec, run_id))
     messages: list = []
     started = db.now()
     deadline = time.monotonic() + spec.max_seconds
@@ -540,7 +545,7 @@ def _write_transcript(spec: AgentSpec, outcome: AgentOutcome, messages: list, st
             "output_tokens": outcome.output_tokens,
             "cost_usd": outcome.cost_usd,
         },
-        "messages": _messages_json(messages),
+        "messages": messages_json(messages),
     }
     try:
         write_json_atomic(outcome.transcript_path, payload)

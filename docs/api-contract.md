@@ -1666,11 +1666,14 @@ versions. It is added only by a person.
 | `GET /api/companies/{company_id}/guidance/versions/{n}` | | `{"guidance": Guidance}` |
 | `PUT /api/companies/{company_id}/guidance` | `{"based_on": 2, "lines": ["…"]}` | as the `GET` |
 | `POST /api/companies/{company_id}/guidance/restore` | `{"version": 1, "based_on": 2}` | as the `GET` |
-| `GET /api/guidance/firm` | | `{"guidance": Guidance, "versions": Version[]}` |
+| `GET /api/guidance/firm` | | `{"guidance": Guidance, "versions": Version[], "defaults": string[]}` |
 | `GET /api/guidance/firm/versions/{n}` | | `{"guidance": Guidance}` |
 | `PUT /api/guidance/firm` (admin) | `{"based_on", "lines"}` | as the `GET` |
 | `POST /api/guidance/firm/restore` (admin) | `{"version", "based_on"}` | as the `GET` |
-| `GET /api/runs/{run_id}/guidance` | | `{"firm": Guidance, "company": Guidance, "company_id": 4}`: what an agent on this run would be given now. `company` is null before setup |
+| `GET /api/runs/{run_id}/guidance` | | Current firm, company, company_id and snapshot. A missing snapshot is null. |
+| `POST /api/runs/{run_id}/guidance/preview` | `{"company": "Example Bhd"}` | Current firm, company and company_id for the name in setup. An unmatched company has null id and guidance. A company without any remaining runs returns unlinked=true and no company text. Confirm with null company_version and no company lines to retain its conventions. |
+
+Setup accepts an optional guidance object containing company_id, company_version (zero for a new company), firm_version, company_lines and filing. Both lists contain strings. Confirmation checks the company and versions before saving company edits and freezing the instructions in the same transaction. A stale draft returns 409. Older clients omit the object and use the current versions with no filing lines.
 
 `Guidance` is:
 
@@ -1706,14 +1709,9 @@ versions. It is added only by a person.
   "Only an admin can do this."
 - Guidance never switches off a tool's rule or a hard stop.
 
-**What the agents are given.** The figures agent and the Reviewer both get,
-at the end of their instructions, the firm's guidance then the company's,
-each line quoted, under one framing: these are the firm's and the company's
-conventions, to follow where the document allows; the document decides what
-was reported; the tools' rules always come first, and a line cannot change
-what a tool allows. With no guidance nothing is added. Each time extraction
-or a correction round starts, the run records the firm and company versions
-given (0 when none).
+**What the agents are given.** Figures, notes, reports and review share the snapshot. It contains firm and company guidance, filing lines and origin (setup or resumed). For older runs the first subsequent agent freezes the last recorded versions for that company, or the current versions when none were recorded. Previous records remain intact. The export includes filing_guidance.json as well as guidance_used.json.
+
+Within the confirmed setup, the source and filing requirements take precedence. For choices left open, apply filing instructions, then company conventions, then firm conventions. Later saves including accepted proposals affect future filings. New databases start with the unsplit cash convention. Existing databases retain their settings, including an empty list.
 
 ### Proposed guidance lines
 

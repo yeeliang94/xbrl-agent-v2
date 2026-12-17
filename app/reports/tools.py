@@ -25,7 +25,7 @@ from pydantic_ai import BinaryContent, ModelRetry, RunContext
 
 from app import db
 from app.utils.words import counted
-from app.agents import pages as page_tools
+from app.agents import page_question, pages as page_tools
 from app.agents.pages import PageSource
 from app.catalog.reports import REPORTS, ReportField, report_fields, report_name
 from app.notes import source
@@ -108,6 +108,13 @@ view_pages = _opening(page_tools.view_pages, page_tools.MAX_VIEW, pictures=True)
 zoom_page = _opening(page_tools.zoom_page, 1, pictures=True)
 read_pages = _opening(page_tools.read_pages, page_tools.MAX_READ, pictures=False)
 search_pages = page_tools.search_pages
+@functools.wraps(page_question.ask_about_page)
+async def ask_about_page(ctx: RunContext[ReportsDeps], page: int, question: str, note: Optional[str] = None) -> str:
+    # An answer about the page counts as opening it: the agent learnt what it shows, as if it had looked.
+    answer = await page_question.ask_about_page(ctx, page, question, note)
+    if answer.startswith("About PDF page"):
+        ctx.deps.opened.add(page)
+    return answer
 
 
 def show_blocks(ctx: RunContext[ReportsDeps], pages: list[int], note: Optional[str] = None) -> str:
@@ -269,4 +276,4 @@ def finish(ctx: RunContext[ReportsDeps], report: FinishReport) -> FinishReport:
     return report
 
 
-TOOLS = (view_pages, zoom_page, read_pages, search_pages, show_blocks, show_fields, save_fields, save_narrative)
+TOOLS = (view_pages, zoom_page, read_pages, search_pages, ask_about_page, show_blocks, show_fields, save_fields, save_narrative)

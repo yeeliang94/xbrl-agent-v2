@@ -18,7 +18,7 @@ from typing import Any, Callable, Optional
 from pydantic_ai import ModelRetry, RunContext
 
 from app import db
-from app.agents import budget, history, loop, pages as page_tools
+from app.agents import budget, history, loop, page_question, pages as page_tools
 from app.documents import sheets
 from app.reading import map_checks, store
 from app.reading.instructions import INSTRUCTIONS, page_index
@@ -29,7 +29,7 @@ logger = logging.getLogger(__name__)
 NAME = "reader"
 MAX_STEPS = 40
 MAX_SECONDS = 20 * 60
-THINKING = "medium"
+THINKING = "low"
 # The Reader builds its map from what it has read, and answers the save's points from it too, so
 # text cut at any stage is read again (a run that reread its notes pages). Four times the shared
 # budget holds a long notes section, about 60,000 tokens, for the whole run and still bounds a request.
@@ -96,7 +96,7 @@ def trimmer() -> history.Trimmer:
 def spec(model_id: str) -> loop.AgentSpec:
     """A fresh spec per run: its history trimmer remembers what it cut."""
     return loop.AgentSpec(name=NAME, model_id=model_id, instructions=INSTRUCTIONS,
-                          tools=[budget.budgeted(t) for t in (*page_tools.PAGE_TOOLS, save_map)],
+                          tools=[budget.budgeted(t) for t in (*page_tools.PAGE_TOOLS, page_question.ask_about_page, save_map)],
                           max_steps=MAX_STEPS, max_seconds=MAX_SECONDS, retries=4, thinking=THINKING,
                           history_processor=trimmer(), output_validator=saved_first)
 

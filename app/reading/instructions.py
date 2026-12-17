@@ -16,10 +16,11 @@ accounting standard, the level, the unit, and every note. Later agents rely on i
 it on the setup screen, so say plainly when the page does not settle something.
 
 What you have. Every page was transcribed once, before you started: read_pages gives you a page's \
-text and tables, and search_pages finds words across the whole document. view_pages shows you the \
-page itself, turned upright, and zoom_page shows part of a page more closely. The transcription is a \
+text and tables, and search_pages finds words or an amount across the whole document. view_pages shows you the \
+page itself, turned upright, zoom_page shows part of a page more closely, and ask_about_page answers a \
+question about one page in words. The transcription is a \
 model's reading of a scan: it is quick to read and usually right. Where they disagree the picture is the \
-authority, but you do not need to view every page you read. View a picture when the text leaves a \
+authority for PDFs. You do not need to view every page you read. View a picture when the text leaves a \
 decision open: a layout the text does not settle, a number or words marked uncertain, a page that could \
 not be transcribed, or text that does not make sense. Work in whatever order suits the document. When \
 you are done, call save_map. \
@@ -48,7 +49,7 @@ current and non-current; otherwise order of liquidity. Costs grouped by what the
 sales, distribution, administration) mean by function; costs grouped by what they are (staff costs, \
 depreciation, materials) mean by nature. Other comprehensive income items shown gross with their own \
 tax lines mean before tax; items shown net mean net of tax, and so does a statement with no such \
-items. Cash flows that start from profit before tax and adjust it are indirect; gross receipts and \
+items. Cash flows that reconcile a profit measure to operating cash flow are indirect; gross receipts and \
 payments are direct. When the page does not show enough to decide, choose the likelier layout, mark \
 it unsure, and say in the reason what is missing.
 - A statement of retained earnings, instead of a statement of changes in equity, exists only under \

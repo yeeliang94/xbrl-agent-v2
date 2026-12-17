@@ -752,7 +752,7 @@ describe("Run screen", () => {
       mockFetch(routes({ comments: [line], rounds: [round()] }, { "GET /api/runs/1/guidance": { status: 500, body: { detail: "The guidance could not be read." } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByRole("heading", { name: "Add to guidance for this company?" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Use for future filings of this company?" })).toBeInTheDocument();
       expect(screen.getByText("The guidance could not be read.")).toBeInTheDocument();
     });
 
@@ -763,7 +763,7 @@ describe("Run screen", () => {
       const fetch = mockFetch(routes({ comments: [proposed], rounds: [round()] }, { ...company([], 2), "POST /api/runs/1/comments/4/guidance": { body: { guidance: guidance([proposed.proposed_guidance!], 3), versions: [], comment: proposed } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByRole("heading", { name: "Add to guidance for this company?" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Use for future filings of this company?" })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Add to guidance" }));
       await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/4/guidance")).toEqual([{ based_on: 2 }]));
     });
@@ -804,7 +804,7 @@ describe("Run screen", () => {
       const fetch = mockFetch(routes({ comments: [added], rounds: [round()] }, { ...company([proposed.proposed_guidance!], 3), "POST /api/companies/4/guidance/restore": { body: { guidance: guidance([], 4), versions: [] } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByText("Added to guidance for this company")).toBeInTheDocument();
+      expect(await screen.findByText("Saved for future filings of this company")).toBeInTheDocument();
       fireEvent.click(screen.getAllByRole("button", { name: "Undo" })[0]);
       await waitFor(() => expect(posts(fetch, "/api/companies/4/guidance/restore")).toEqual([{ version: 2, based_on: 3 }]));
     });

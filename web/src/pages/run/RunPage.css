@@ -285,6 +285,7 @@
 }
 .cm { background: var(--tint); border-radius: var(--radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 button.loc { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; }
+.cm > .dh:has(> button) { align-items: center; }
 .cm s { color: var(--muted); }
 .lk { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: var(--underline-offset); font: inherit; }
 .lk:hover { color: var(--ink); }
@@ -378,16 +379,9 @@ button.nyi:hover { background: var(--tint); }
 .fill-counts dt { color: var(--muted); }
 .fill-counts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 /* A reason is said once; the lines it covers open under it. */
-.fill-group > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h); cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
-.fill-group > summary::-webkit-details-marker { display: none; }
 .fill-group > summary > .mono { margin-left: auto; }
-.fill-group > summary::after { content: ""; flex: none; width: var(--space-2); height: var(--space-2); border-right: var(--hairline) solid var(--muted); border-bottom: var(--hairline) solid var(--muted); rotate: -45deg; transition: rotate var(--enter) var(--ease); }
-.fill-group[open] > summary::after { rotate: 45deg; }
-.fill-group > summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 .fill-group > ul { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; color: var(--muted); }
 .fill-group li { display: flex; align-items: center; min-height: var(--grid-head-h); }
-.fill-group::details-content { height: 0; overflow: clip; transition: height var(--slide) var(--ease), content-visibility var(--slide) allow-discrete; }
-.fill-group[open]::details-content { height: auto; }
 
 /* A report's fields (prototypes/step-10-prototype.html .ftbl) */
 .report-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-4); }

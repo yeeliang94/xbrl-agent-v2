@@ -92,22 +92,31 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
 
         def save() -> None:
             with db.connect(immediate=True) as conn:
-                store.save_page(conn, run_id, result.page, result.content, result.error)
+                store.save_page(conn, run_id, result.page, result.content, result.error, result.reading_key)
         await transcribe.drained(save)
         if result.content is None:
             message = f"Page {result.page} could not be read: {result.error}"
         elif result.blank:
             message = f"Page {result.page} is blank."
+        elif result.reused_from:
+            # Worded like a read page, so the run screen counts it with them instead of a line each.
+            message = f"Read page {result.page} of {total} from an earlier reading of the same page."
         else:
             message = f"Read page {result.page} of {total}."
         await transcribe.drained(_event, run_id, job_id, "page", message,
-                                 {"page": result.page, "calls": result.calls, "done": done, "of": len(waiting)})
+                                 {"page": result.page, "calls": result.calls, "done": done, "of": len(waiting),
+                                  "reused_from": result.reused_from})
 
     try:
         agent = transcribe.build_agent(model_id, model, run_id=run_id)
     except ValueError as exc:   # the model could not be built, e.g. a missing key
         raise _fail(run_id, job_id, str(exc)) from exc
+    def earlier(key: str):
+        with db.connect() as conn:
+            return store.earlier_reading(conn, run_id, key)
+
     summary = await transcribe.transcribe_pages(agent, model_id, str(path), waiting, total, run_id=run_id,
+                                                reuse=earlier,
                                                 on_page=on_page, should_stop=lambda: stop_requested(run_id))
     with db.connect() as conn:
         progress = store.progress(conn, run_id)["pages"]

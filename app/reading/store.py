@@ -47,11 +47,25 @@ def pages_to_read(conn: sqlite3.Connection, run_id: int) -> list[int]:
 
 
 def save_page(conn: sqlite3.Connection, run_id: int, page: int, content: Optional[dict],
-              error: Optional[str]) -> None:
+              error: Optional[str], reading_key: Optional[str] = None) -> None:
     conn.execute(
-        "UPDATE pages SET content_json = ?, read_at = ?, read_error = ? WHERE document_id = ? AND page = ?",
+        "UPDATE pages SET content_json = ?, read_at = ?, read_error = ?, reading_key = ? "
+        "WHERE document_id = ? AND page = ?",
         (json.dumps(content, ensure_ascii=False) if content is not None else None, now(),
-         None if content is not None else error, _document_id(conn, run_id), page))
+         None if content is not None else error, reading_key if content is not None else None,
+         _document_id(conn, run_id), page))
+
+
+def earlier_reading(conn: sqlite3.Connection, run_id: int, reading_key: str) -> Optional[tuple[dict, int, int]]:
+    """(content, run, page) of the same page already read, the same way, in another run of the same
+    owner. Kept to one owner, so a run never shows that someone else uploaded the same page. It lives
+    in that run's own pages, so deleting the run deletes it too."""
+    row = conn.execute(
+        "SELECT p.content_json, d.run_id, p.page FROM pages p JOIN documents d ON d.id = p.document_id "
+        "JOIN runs r ON r.id = d.run_id WHERE p.reading_key = ? AND p.content_json IS NOT NULL AND d.run_id != ? "
+        "AND r.owner_email = (SELECT owner_email FROM runs WHERE id = ?) LIMIT 1",
+        (reading_key, run_id, run_id)).fetchone()
+    return (json.loads(row["content_json"]), int(row["run_id"]), int(row["page"])) if row else None
 
 
 def page_contents(conn: sqlite3.Connection, run_id: int, only: Optional[Iterable[int]] = None) -> dict[int, dict]:

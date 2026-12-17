@@ -16,9 +16,9 @@ from dataclasses import dataclass
 from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
+from app.reading.amounts import amount_key
 from app.reading.content import table_rows
 
-_AMOUNT = re.compile(r"^\(?\s*-?\s*(rm\s*)?[\d,]+(\.\d+)?\s*\)?$", re.I)
 _DASH = {"-", "–", "—", "nil"}
 _YEAR = re.compile(r"^(19\d\d|20\d\d|2100)$")   # a column heading such as 2021, not an amount
 
@@ -46,17 +46,22 @@ def same_line(a: str, b: str) -> bool:
     return SequenceMatcher(None, x, y).ratio() >= 0.8
 
 
+def _amount_key(text: str) -> Optional[str]:
+    """The amount's key as page search reads it (`app/reading/amounts.py`). A bracket may stand alone,
+    since a table can split "(1,234" and ")" over two cells. Spaces between digits are never closed up:
+    "12, 13" is two note references and "2021 2020" two column headings, not one amount."""
+    return amount_key(re.sub(r"^\(\s*|\s*\)$", "", text.strip()))
+
+
 def is_amount(text: str) -> bool:
     t = text.strip()
-    return bool(t) and not _YEAR.match(t) and (t.lower() in _DASH or bool(_AMOUNT.match(t)))
+    return bool(t) and not _YEAR.match(t) and (t.lower() in _DASH or _amount_key(t) is not None)
 
 
 def _value(text: str) -> float:
-    t = text.strip().lower()
-    if t in _DASH:
-        return 0.0
-    digits = re.sub(r"[^\d.]", "", t)
-    return float(digits) if digits else 0.0
+    """The amount's size; the sign is left to the field."""
+    key = _amount_key(text) if text.strip().lower() not in _DASH else None
+    return float(key) if key else 0.0
 
 
 def printed_rows(content: dict) -> list[PrintedRow]:

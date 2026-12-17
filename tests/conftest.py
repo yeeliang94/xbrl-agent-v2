@@ -54,7 +54,7 @@ def isolated(tmp_path, monkeypatch, catalogue_db):
         return None
 
     monkeypatch.setattr(resilience, "sleep_retry", _no_sleep)
-    monkeypatch.setattr(resilience, "_cache_settings_refused", False)
+    monkeypatch.setattr(resilience, "_refused", set())
     lockout.reset_all()
     catalog.clear_cache()
     (tmp_path / "output").mkdir()

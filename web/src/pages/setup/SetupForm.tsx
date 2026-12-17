@@ -9,7 +9,7 @@ import { useSidePanel } from "../../components/Splitter";
 import { Switch } from "../../components/Switch";
 import { TextInput } from "../../components/TextInput";
 import { navigate } from "../../router";
-import { SetupGuidance } from "../guidance/CompanyGuidance";
+import { useFilingGuidance } from "../guidance/FilingGuidance";
 import { DocumentPanel, SetupHeader } from "./SetupParts";
 import {
   choicesFor,
@@ -155,11 +155,13 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
     setSelected(index);
   }
 
+  const guidance = useFilingGuidance(runId, form.company);
   async function start() {
+    if (!guidance.payload) return;
     setStarting(true);
     setError("");
     try {
-      await api.confirmSetup(runId, toPayload(form));
+      await api.confirmSetup(runId, { ...toPayload(form), guidance: guidance.payload });
       // Straight to the run, so the person watches the agents work there.
       navigate({ name: "run", runId });
     } catch (failure) {
@@ -208,7 +210,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
 
   return (
     <>
-      <SetupHeader ready={form.company.trim() !== "" && form.yearEnd !== "" && waiting.length === 0 && !workbookBusy} starting={starting} onStart={start} />
+      <SetupHeader ready={!!guidance.payload && form.company.trim() !== "" && form.yearEnd !== "" && waiting.length === 0 && !workbookBusy} starting={starting} onStart={start} />
       <div className="setup" ref={split.ref} style={split.style}>
         {split.splitter}
         <div className="setup-form" ref={formTop}>
@@ -326,7 +328,7 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
           {excel && (
             <SheetsNotUsedPanel runId={runId} document={document} statements={form.statements} notes={form.notes} onAssign={assignSheet} onRead={(next) => onRead?.(next)} />
           )}
-          <SetupGuidance runId={runId} />
+          {guidance.panel}
         </div>
         <div className="setup-side">{side}</div>
       </div>

@@ -37,7 +37,8 @@ from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 RESULTS: list[tuple[str, bool | None, str]] = []  # ok is None: not tried
-CACHE_REFUSAL_HANDLED: list[bool] = []
+# Per optional-settings step that failed: whether the app's fallback would drop the setting and carry on.
+REFUSAL_HANDLED: dict[str, bool] = {}
 SAMPLE = b"label,value\nsample,41\n"  # made up; no document data
 EXPECTED = "42"
 # Copied on purpose from app/models/factory.py (Luna and Terra settings): this script travels alone.
@@ -157,17 +158,17 @@ def check_gpt_cache_settings(client: OpenAI, model: str) -> None:
         record(step, bool(text), "accepted" if text else "empty answer")
     except Exception as error:  # noqa: BLE001
         failed(step, error)
-        CACHE_REFUSAL_HANDLED.append(app_recovers(error))
+        REFUSAL_HANDLED["1c"] = app_recovers(error, {"openai_prompt_cache_key": "check-gateway"})
 
 
-def app_recovers(error: Exception) -> bool:
+def app_recovers(error: Exception, settings: dict) -> bool:
     """Whether the app's fallback (app/agents/resilience.py) would see this as a refusal and carry on."""
     sys.path.insert(0, str(PROJECT_ROOT))
     try:
-        from app.agents.resilience import _CACHE_FIELD_RE
+        from app.agents.resilience import refused_group
     except Exception:  # noqa: BLE001 - this script may travel without the app
         return False
-    return getattr(error, "status_code", None) in (400, 422) and bool(_CACHE_FIELD_RE.search(str(error)))
+    return refused_group(error, settings) is not None
 
 
 def check_claude(client: OpenAI, model: str) -> None:
@@ -286,10 +287,11 @@ def summary() -> int:
     print("\nSummary")
     print(f"  GPT call:                      {'works' if '1' in passed else 'does not work'}")
     print(f"  GPT call with app settings:    {'works' if '1b' in passed else 'does not work'}")
-    cache = ("accepted" if "1c" in passed else
-             "refused: the app drops them and carries on" if CACHE_REFUSAL_HANDLED == [True] else
-             "failed in a way the app does not recover from: send this line back")
-    print(f"  GPT cache settings:            {cache}")
+    def optional(step: str) -> str:
+        return ("accepted" if step in passed else
+                "refused: the app drops it and carries on" if REFUSAL_HANDLED.get(step) else
+                "failed in a way the app does not recover from: send this line back")
+    print(f"  GPT cache settings:            {optional('1c')}")
     print(f"  Claude call:                   {'works' if '2' in passed else 'does not work'}")
     app_creates = {"A1", "A2", "A3", "A4", "A5"} <= passed
     print(f"  Sandbox, the app creates it:   {'works' if app_creates else 'does not work'}")

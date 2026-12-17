@@ -222,7 +222,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
           </div>
         )}
         {groups.map(([reason, list]) => (
-          <details key={reason} className="fill-group">
+          <details key={reason} className="disclose fill-group">
             <summary>
               <span>{reason}</span>
               <span className="mono">{list.length}</span>

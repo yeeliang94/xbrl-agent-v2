@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 
-from pydantic_ai.messages import ModelResponse, ToolCallPart
+from pydantic_ai.messages import ModelResponse, TextPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
 from app import db
@@ -25,6 +25,8 @@ def test_the_edge_the_text_faces_gives_the_clockwise_turn():
 def _model(text_top: str, seen_turned: str, prompts: list[str]):
     """Transcribes every page as facing `text_top`; the check of a turned page sees `seen_turned`."""
     def answer(messages, info: AgentInfo) -> ModelResponse:
+        if not info.output_tools:    # the closer look at the unsure page 3
+            return ModelResponse(parts=[TextPart(fakes.CLOSER_LOOK)])
         prompt = next(item for m in messages for p in getattr(m, "parts", [])
                       for item in (p.content if isinstance(getattr(p, "content", None), list) else [])
                       if isinstance(item, str))
@@ -48,7 +50,8 @@ async def test_a_turn_the_check_contradicts_is_corrected_and_recorded():
     assert (content["rotation"], content["text_top"], content["turn_corrected_from"]) == (90, "left", 270)
     assert sum("turned 270 degrees" in p for p in prompts) == 3
     with db.connect() as conn:
-        assert conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ?", (run_id,)).fetchone()[0] == 6
+        # Three pages, each read and its turn checked, and a closer look at the unsure page 3.
+        assert conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ?", (run_id,)).fetchone()[0] == 7
 
 
 async def test_a_confirmed_turn_is_kept_and_an_upright_page_needs_no_check():
@@ -58,6 +61,8 @@ async def test_a_confirmed_turn_is_kept_and_an_upright_page_needs_no_check():
     content = stored_pages(run_id)[2][0]
     assert (content["rotation"], content["text_top"]) == (90, "left") and "turn_corrected_from" not in content
 
+    with db.connect() as conn:   # the same PDF again would reuse the first readings, with no model call
+        conn.execute("UPDATE pages SET reading_key = NULL")
     upright = make_reading_run(fakes.build_pdf(blank_last=False))
     prompts.clear()
     await transcribe_only(upright, _model("top", "top", prompts))

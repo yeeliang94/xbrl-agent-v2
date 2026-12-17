@@ -145,7 +145,7 @@ def _index() -> list[str]:
 def test_the_page_index_lists_note_headings_and_uncertain_words():
     lines = _index()
     assert lines[3].endswith("; headings: 1. PLANT AND EQUIPMENT | 2. TRADE PAYABLES; "
-                             "uncertain words: 'Cos?' read as 'Cost'")
+                             "uncertain words: 'Cos?' read as 'Cost'; '1,2?0' read as '1,200'")
     assert "headings" not in lines[1] + lines[2]      # only notes pages carry them
 
 

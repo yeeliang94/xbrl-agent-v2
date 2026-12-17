@@ -217,6 +217,13 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
         raise SetupRefused(NO_LAST_YEAR)
     conn.execute("SAVEPOINT confirm_setup")   # undone whole if the starting workbook does not fit
     company_id, company_name, existing = match_company(conn, setup.company)
+    from app.guidance import filing, store
+    try:
+        versions = filing.freeze(conn, run_id, company_id, existing, body.get("guidance"), actor_email)
+    except store.GuidanceRefused as exc:
+        conn.execute("ROLLBACK TO confirm_setup")
+        conn.execute("RELEASE confirm_setup")
+        raise SetupRefused(str(exc), exc.status) from exc
     stamp = now()
     conn.execute("UPDATE runs SET company_id = ?, year = ?, standard = ?, level = ? WHERE id = ?",
                  (company_id, int(setup.year_end[:4]), setup.standard, setup.level, run_id))
@@ -242,7 +249,7 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
     included = [s for s, _, on, _ in setup.statements if on]
     conn.execute(
         "INSERT INTO events(run_id, source, kind, message, data_json, created_at) VALUES (?, 'setup', 'finished', ?, ?, ?)",
-        (run_id, "Setup confirmed.", _event_data(setup, actor_email, existing), stamp))
+        (run_id, "Setup confirmed.", _event_data(setup, actor_email, existing, versions), stamp))
 
     from app.catalog.lookup import run_family
     from app.checks.runner import run_checks
@@ -267,9 +274,9 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
     return {"id": company_id, "name": company_name, "existing": existing}
 
 
-def _event_data(setup: Confirmed, actor_email: str, existing: bool) -> str:
+def _event_data(setup: Confirmed, actor_email: str, existing: bool, versions: dict) -> str:
     return json.dumps({
-        "by": actor_email, "company": setup.company, "company_existing": existing, "year_end": setup.year_end,
+        "guidance": versions, "by": actor_email, "company": setup.company, "company_existing": existing, "year_end": setup.year_end,
         "standard": setup.standard, "level": setup.level, "unit": setup.unit, "notes_included": setup.notes_included,
         "first_statements": setup.first_statements, "policies": setup.policies,
         "statements": [{"statement": s, "layout": layout, "included": on, "pages": pages}

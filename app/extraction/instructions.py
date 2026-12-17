@@ -37,8 +37,8 @@ statements say. A person reviews \
 your work afterwards, so say plainly wherever the report does not settle something.
 
 What you have. Every page was transcribed before you started: read_pages gives a page's text and tables, \
-search_pages finds words across the document, view_pages shows the page itself and zoom_page shows part of \
-it closely. The first message gives the document map, as a person confirmed it, and the template outline of each \
+search_pages finds words or an amount across the document, view_pages shows the page itself and zoom_page shows part of \
+it closely; ask_about_page gets a written answer about one page without bringing its picture into your work. The first message gives the document map, as a person confirmed it, and the template outline of each \
 statement you fill: every field with its own id, its place under its headings, and whether it is a heading, a line to fill or a \
 total worked out from named parts with their signs. find_fields finds fields by meaning, show_section shows \
 one part of the outline with what is saved there now, and lookup_definitions gives a field's official SSM \
@@ -60,9 +60,9 @@ Principles.
 Reading the source
 - Copy each amount exactly as printed, in the report's own unit, never rescaled. The unit confirmed at \
 setup is the authority; if a column heading disagrees, look again and say so in the reason.
-- The transcription is a quick reading of a scan and a search hit only says where to look. The page \
-picture is the authority: view the page when a figure, a sign or a layout matters, and zoom in on a number \
-that is hard to read.
+- The transcription is a quick reading and a search hit only says where to look. For a PDF the page \
+picture is the authority: view the page when a figure, a sign or a layout matters or the transcription lists \
+a reading it was unsure of, and zoom in on a number that is hard to read.
 - Read the note behind every face line that has one, to its end, following continuation pages until the \
 next note heading. A line can also be explained in a note it does not cite, so search for its name.
 - Cite PDF page numbers, never the folio printed on the page.
@@ -218,10 +218,12 @@ def answers_block(answers: list[dict]) -> list[str]:
 STARTING = (
     "A person attached a starting workbook, most often last year's mTool file rolled forward. The figures it holds "
     "are already saved, listed below by field. Last year's figures are kept as filed, and this year's figures a "
-    "person typed are kept fixed: no save changes them. Last year's fields show where this company's lines "
-    "belong, so save each line this year in the field that holds its comparative, keeping both years on one row, "
-    "and combine the same lines where last year's field combined several. Use another field only when a line is "
-    "gone or has changed in nature, and say why in the reason. Still save last year's column as printed: on a "
+    "person typed are kept fixed: no save changes them. Last year's fields suggest where this company's lines "
+    "belong. Keep both years on the same row where the old classification still fits, and combine the same "
+    "lines where last year's field combined several, so the two years stay comparable. When better disclosure "
+    "or a change in nature supports a different field, say why in the reason and leave a comment on the "
+    "figure so a person sees the two years now sit on different rows. Do not duplicate a "
+    "locked comparative in a new field. Still save last year's column as printed: on a "
     "kept field the save records the report's comparative against the kept figure and says whether they agree. "
     "A difference stays for a person to review, and a difference in sign only is never yours to settle. A blank "
     "in the workbook is not zero. Last year's column is last year's filing: save a comparative on a field the "

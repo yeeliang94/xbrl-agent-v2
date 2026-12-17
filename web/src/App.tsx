@@ -26,10 +26,8 @@ export function App() {
   const route = useRoute();
 
   useEffect(() => {
-    setUnauthorizedHandler(() => {
-      clearCommentDrafts();
-      setSession({ state: "out" });
-    });
+    // A session that timed out keeps the person's unsent comments (kept per user) for when they sign back in.
+    setUnauthorizedHandler(() => setSession({ state: "out" }));
     api
       .me()
       .then((user) => setSession({ state: "in", user }))

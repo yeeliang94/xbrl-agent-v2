@@ -3,11 +3,8 @@ import { Button } from "../../components/Button";
 import { Panel } from "../../components/Panel";
 import { Select, type SelectOption } from "../../components/Select";
 import { Switch } from "../../components/Switch";
-import { GuidanceEditor } from "../guidance/GuidanceEditor";
+import { FirmConventions } from "../guidance/FirmConventions";
 import { SettingsLoading, type SettingsData } from "./useSettingsData";
-
-const loadFirm = () => api.firmGuidance().then((r) => r.guidance);
-const saveFirm = (basedOn: number, lines: string[]) => api.saveFirmGuidance(basedOn, lines).then((r) => r.guidance);
 
 const BODY_TEXT: SelectOption[] = [
   { value: "justified", label: "Justified" },
@@ -65,7 +62,7 @@ export function GeneralTab({ data, locked }: { data: SettingsData; locked: boole
         </div>
       </Panel>
 
-      <GuidanceEditor title="Firm guidance" load={loadFirm} save={saveFirm} readOnly={locked} />
+      <FirmConventions locked={locked} />
 
       <Panel title="Records">
         <div className="line">

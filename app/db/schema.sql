@@ -171,6 +171,7 @@ CREATE TABLE IF NOT EXISTS pages (
     content_json   TEXT,                                 -- the page's structured text (app/reading/content.py); null until read
     read_at        TEXT,
     read_error     TEXT,                                 -- a plain sentence when the page could not be read
+    reading_key    TEXT,                                 -- fingerprint of the picture, text layer and how it was read
     PRIMARY KEY (document_id, page)
 );
 
@@ -849,4 +850,14 @@ CREATE TABLE IF NOT EXISTS issues (
     file_path      TEXT,                                 -- relative to the output folder
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
+);
+
+-- References immutable guidance versions, including zero (no prior save).
+CREATE TABLE IF NOT EXISTS filing_guidance (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    company_id INTEGER REFERENCES companies(id),
+    firm_version INTEGER NOT NULL,
+    company_version INTEGER NOT NULL,
+    filing_json TEXT NOT NULL,
+    origin TEXT NOT NULL
 );

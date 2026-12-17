@@ -34,11 +34,14 @@ logger = logging.getLogger(__name__)
 RETRY_WAITS: tuple[float, ...] = (2.0, 10.0, 30.0)
 MAX_RETRY_AFTER = 60.0
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
-# The two fields the fallback removes, as a gateway names them when it refuses one.
-_CACHE_FIELD_RE = re.compile(r"prompt_cache_key|prompt_cache_breakpoint|cache_breakpoint", re.IGNORECASE)
-CACHE_SETTINGS = ("openai_prompt_cache_key", "openai_cache_instructions")
-# Once a call without them succeeds after a refusal, every later agent skips them too.
-_cache_settings_refused = False
+# Request settings a gateway may not know. When one refuses a group's field with a 400 or 422
+# naming it, the call is sent again without that group's settings; once a call without them
+# succeeds, every later agent skips them too, until the server restarts.
+OPTIONAL_SETTINGS = {
+    "the prompt cache settings": (("openai_prompt_cache_key", "openai_cache_instructions"),
+                                  re.compile(r"prompt_cache_key|prompt_cache_breakpoint|cache_breakpoint", re.I)),
+}
+_refused: set[str] = set()
 
 
 def status_code_of(exc: BaseException) -> Optional[int]:
@@ -104,30 +107,32 @@ def retry_delay(exc: BaseException, attempt: int, waits: tuple[float, ...] = RET
     return round(base * random.uniform(0.8, 1.2), 2)
 
 
-def cache_settings_refused(exc: BaseException, model_settings: Any) -> bool:
-    """True when a gateway refused one of the OpenAI cache settings with a 400 or 422 naming it."""
-    if not isinstance(model_settings, dict) or not any(model_settings.get(k) for k in CACHE_SETTINGS):
-        return False
-    if status_code_of(exc) not in (400, 422):
-        return False
-    return bool(_CACHE_FIELD_RE.search(str(exc)))
+def refused_group(exc: BaseException, model_settings: Any) -> Optional[str]:
+    """The group of optional settings a gateway refused with a 400 or 422 naming one of its fields."""
+    if not isinstance(model_settings, dict) or status_code_of(exc) not in (400, 422):
+        return None
+    for group, (keys, named) in OPTIONAL_SETTINGS.items():
+        if any(model_settings.get(k) for k in keys) and named.search(str(exc)):
+            return group
+    return None
 
 
-def strip_cache_settings(model_settings: Any) -> Any:
-    """A shallow copy of `model_settings` without the OpenAI cache settings."""
-    if not isinstance(model_settings, dict) or not any(k in model_settings for k in CACHE_SETTINGS):
+def without(model_settings: Any, groups: set[str]) -> Any:
+    """A shallow copy of `model_settings` without the settings of `groups`."""
+    keys = {k for g in groups for k in OPTIONAL_SETTINGS[g][0]}
+    if not isinstance(model_settings, dict) or not keys & set(model_settings):
         return model_settings
-    return {k: v for k, v in model_settings.items() if k not in CACHE_SETTINGS}
+    return {k: v for k, v in model_settings.items() if k not in keys}
 
 
-def _remember_cache_refusal(status: Optional[int]) -> None:
-    """Called once a call without the cache settings succeeded. The log names the status only:
+def _remember_refusals(refused: dict[str, Optional[int]]) -> None:
+    """Called once a call without the refused settings succeeded. The log names the status only:
     a gateway's error body can echo the request, and document text never goes in the log."""
-    global _cache_settings_refused
-    if not _cache_settings_refused:
-        _cache_settings_refused = True
-        logger.warning("The gateway refused the prompt cache settings (HTTP %s) and accepted the call without "
-                       "them; sending calls without them until the server restarts.", status)
+    for group, status in refused.items():
+        if group not in _refused:
+            _refused.add(group)
+            logger.warning("The gateway refused %s (HTTP %s) and accepted the call without them; sending "
+                           "calls without them until the server restarts.", group, status)
 
 
 async def sleep_retry(seconds: float) -> None:
@@ -137,7 +142,7 @@ async def sleep_retry(seconds: float) -> None:
 
 class ResilientModel(WrapperModel):
     """Wraps a PydanticAI model to own transient retries (with Retry-After) and the
-    gateway fallback for refused cache settings.
+    gateway fallback for refused optional settings.
 
     PydanticAI's `wrap_model_request` capability only allows calling its handler
     once per request, so retries live here on the model boundary instead.
@@ -157,10 +162,9 @@ class ResilientModel(WrapperModel):
     async def request(self, messages, model_settings, model_request_parameters):
         attempt = 0
         settings = model_settings
-        refused_status: Optional[int] = None
+        refused: dict[str, Optional[int]] = {}
         while True:
-            if _cache_settings_refused:
-                settings = strip_cache_settings(settings)
+            settings = without(settings, _refused | set(refused))
             started = time.monotonic()
             try:
                 response = await self.wrapped.request(messages, settings, model_request_parameters)
@@ -173,9 +177,9 @@ class ResilientModel(WrapperModel):
                 elapsed_ms = int((time.monotonic() - started) * 1000)
                 if self._on_attempt is not None:
                     await asyncio.to_thread(self._on_attempt, elapsed_ms, None, f"{type(exc).__name__}: {exc}")
-                if refused_status is None and cache_settings_refused(exc, settings):
-                    refused_status = status_code_of(exc)
-                    settings = strip_cache_settings(settings)
+                group = refused_group(exc, settings)
+                if group is not None and group not in refused:
+                    refused[group] = status_code_of(exc)
                     continue
                 if attempt < len(RETRY_WAITS) and is_retryable(exc):
                     delay = retry_delay(exc, attempt)
@@ -185,8 +189,8 @@ class ResilientModel(WrapperModel):
                     continue
                 raise
             elapsed_ms = int((time.monotonic() - started) * 1000)
-            if refused_status is not None:
-                _remember_cache_refusal(refused_status)
+            if refused:
+                _remember_refusals(refused)
             if self._on_attempt is not None:
                 await asyncio.to_thread(self._on_attempt, elapsed_ms, response, None)
             return response

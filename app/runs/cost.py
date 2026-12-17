@@ -16,7 +16,7 @@ from datetime import datetime, timedelta
 
 # model_calls.source -> the agent as a person names it, in working order.
 AGENTS = (
-    ("Reading the document", ("transcription", "reader")),
+    ("Reading the document", ("transcription", "closer_look", "reader")),
     ("Figures", ("figures",)),
     ("Notes", ("notes",)),
     ("Reports", ("reports",)),
@@ -42,18 +42,27 @@ def _seconds(calls: list[tuple[datetime, int]]) -> int:
     return round(total.total_seconds())
 
 
+_NAME_OF = {source: name for name, sources in AGENTS for source in sources}
+_RANK_OF = {name: i for i, (name, _) in enumerate(AGENTS)}
+
+
+def agent_name(source: str) -> str:
+    """The display group name for a `model_calls.source` value."""
+    return _NAME_OF.get(source, OTHER)
+
+
 def run_cost(conn: sqlite3.Connection, run_id: int) -> dict:
     """`RunCost`: `{"agents": [{"agent", "seconds", "cost_usd", "calls", "unpriced"}], "total": {...}}`.
     `cost_usd` is null when none of the calls has a known price."""
-    name_of = {source: name for name, sources in AGENTS for source in sources}
-    rank = {name: i for i, (name, _) in enumerate(AGENTS)}
-    groups: dict[tuple[int, str], dict] = {}
+    groups: dict[str, dict] = {}
     for row in conn.execute("SELECT id, source, agent, cost_usd, duration_ms, created_at FROM model_calls "
                             "WHERE run_id = ? ORDER BY id", (run_id,)):
-        kind = name_of.get(row["source"], OTHER)
+        kind = agent_name(row["source"])
         name = row["agent"] or kind
-        group = groups.setdefault((rank.get(kind, len(AGENTS)), name), {
-            "first": row["id"], "spans": [], "cost": 0.0, "calls": 0, "unpriced": 0})
+        row_rank = _RANK_OF.get(kind, len(AGENTS))
+        group = groups.setdefault(name, {
+            "rank": row_rank, "first": row["id"], "spans": [], "cost": 0.0, "calls": 0, "unpriced": 0})
+        group["rank"] = min(group["rank"], row_rank)
         group["calls"] += 1
         if row["cost_usd"] is None:
             group["unpriced"] += 1
@@ -65,7 +74,7 @@ def run_cost(conn: sqlite3.Connection, run_id: int) -> dict:
     agents = [{"agent": name, "seconds": _seconds(group["spans"]), "calls": group["calls"],
                "cost_usd": round(group["cost"], 4) if group["unpriced"] < group["calls"] else None,
                "unpriced": group["unpriced"]}
-              for (_, name), group in sorted(groups.items(), key=lambda item: (item[0][0], item[1]["first"]))]
+              for name, group in sorted(groups.items(), key=lambda item: (item[1]["rank"], item[1]["first"]))]
     priced = [a["cost_usd"] for a in agents if a["cost_usd"] is not None]
     return {"agents": agents,
             "total": {"seconds": _seconds([span for group in groups.values() for span in group["spans"]]), "calls": sum(a["calls"] for a in agents),

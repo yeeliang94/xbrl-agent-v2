@@ -266,6 +266,8 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
             put("comments.json", comment_rows)
             put("rounds.json", round_rows)
             put("scope_questions.json", scope_answer.questions(conn, run_id))
+            from app.guidance import filing
+            put("filing_guidance.json", filing.read(conn, run_id))
             put("guidance_used.json", framing.used(conn, run_id))
             put("fills.json", _fills(conn, run_id))
             put("starting_workbook.json", _starting(conn, run_id))

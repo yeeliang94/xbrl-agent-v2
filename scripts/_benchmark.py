@@ -122,7 +122,10 @@ def filing_row(conn: sqlite3.Connection, run_id: int, key: dict) -> dict:
     usage = perf["model_usage"]
     tokens = conn.execute("SELECT SUM(input_tokens), SUM(cached_tokens), SUM(output_tokens) "
                           "FROM model_calls WHERE run_id = ?", (run_id,)).fetchone()
+    reused = conn.execute("SELECT COUNT(*) FROM events WHERE run_id = ? AND kind = 'page' "
+                          "AND json_extract(data_json, '$.reused_from') IS NOT NULL", (run_id,)).fetchone()[0]
     return {"run_id": run_id, "outcome": perf["processing_outcome"], "workflow": perf["workflow"],
+            "pages_reused": reused,
             "stages": perf["stages"],
             "read_seconds": read_jobs[-1]["work_seconds"] if read_jobs else None,
             "specialist_seconds": perf["timing"]["specialist_elapsed_seconds"],
@@ -154,6 +157,8 @@ def document_summary(rows: list[dict]) -> dict:
     A statement a clean filing could not be scored on counts as zero, not as missing."""
     clean = [r for r in rows if r.get("outcome") in CLEAN and not r.get("error")]
     times = sorted(r["specialist_seconds"] for r in clean if r.get("specialist_seconds") is not None)
+    # Reading time means something only when every page was read: a reused page takes no time.
+    reads = [r["read_seconds"] for r in clean if r.get("read_seconds") is not None and not r.get("pages_reused")]
     costs = [r["cost_usd"] for r in clean if r.get("cost_usd") is not None]
     accuracy: dict[str, list[float]] = {}
     unscored: Counter = Counter()
@@ -164,6 +169,8 @@ def document_summary(rows: list[dict]) -> dict:
             accuracy.setdefault(statement, []).append(s.get("complete_and_accurate") or 0.0)
     result = {"filings": len(rows), "clean_filings": len(clean),
               "outcomes": dict(Counter(r.get("outcome") or "error" for r in rows)),
+              "median_read_seconds": median(reads) if reads else None,
+              "filings_reusing_readings": sum(1 for r in clean if r.get("pages_reused")),
               "median_specialist_seconds": median(times) if times else None,
               "max_specialist_seconds": times[-1] if times else None,
               "median_cost_usd": round(median(costs), 4) if costs else None,

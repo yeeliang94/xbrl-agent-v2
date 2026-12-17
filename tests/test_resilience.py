@@ -138,7 +138,7 @@ async def test_other_bad_requests_are_not_mistaken_for_a_cache_refusal(message):
     agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
     with pytest.raises(ModelHTTPError):
         await agent.run("Go.")
-    assert resilience._cache_settings_refused is False
+    assert resilience._refused == set()
 
 
 async def test_a_refusal_is_remembered_only_once_a_call_without_the_settings_works(caplog):
@@ -149,7 +149,7 @@ async def test_a_refusal_is_remembered_only_once_a_call_without_the_settings_wor
     agent, _ = loop.build_agent(spec, model=FunctionModel(gateway), cache_key="run-9-test")
     with pytest.raises(ModelHTTPError):
         await agent.run("Go.")
-    assert resilience._cache_settings_refused is False
+    assert resilience._refused == set()
 
 
 async def test_the_refusal_warning_never_quotes_the_gateway(caplog):
@@ -319,5 +319,3 @@ async def test_retry_attempt_durations_do_not_include_earlier_attempts_or_waits(
     assert rows[1]["error"] is None
     # The final successful call took milliseconds, not the 250ms retry sleep.
     assert rows[1]["duration_ms"] < 200
-
-

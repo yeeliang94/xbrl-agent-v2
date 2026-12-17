@@ -142,6 +142,15 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .nav a.on, .nav button.nav-link.on, .seg button.on, .ro.on, .ftbl tr.sel > :first-child, .icon-btn[aria-pressed="true"] { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
 }
 
+/* A part that opens under its own line: one look wherever it is used (the mTool fill reasons, guidance). */
+.disclose > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h); cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
+.disclose > summary::-webkit-details-marker { display: none; }
+.disclose > summary::after { content: ""; flex: none; width: var(--space-2); height: var(--space-2); border-right: var(--hairline) solid var(--muted); border-bottom: var(--hairline) solid var(--muted); rotate: -45deg; transition: rotate var(--enter) var(--ease); }
+.disclose[open] > summary::after { rotate: 45deg; }
+.disclose > summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+.disclose::details-content { height: 0; overflow: clip; transition: height var(--slide) var(--ease), content-visibility var(--slide) allow-discrete; }
+.disclose[open]::details-content { height: auto; }
+
 /* A panel title with its action on the same line */
 .sec > .line > h2 { flex: 1; }
 /* A panel's title sits in a 36 row whether or not a button shares it, so every title is at one height. */

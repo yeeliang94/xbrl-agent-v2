@@ -70,3 +70,17 @@ describe("Run guidance", () => {
     expect(await screen.findByText("This run has no company yet.")).toBeInTheDocument();
   });
 });
+
+it("keeps the confirmed filing separate from later company changes", async () => {
+  const firm = guidance(["Confirmed firm choice"], 1, null);
+  const company = guidance([LINE], 2);
+  mockFetch(routes({
+    "GET /api/runs/1/guidance": { body: { firm, company, company_id: 4,
+      snapshot: { firm, company: guidance(["Earlier company choice"], 1), filing: ["Just this year"], origin: "setup" } } },
+  }));
+  render(<GuidanceView runId={1} />);
+  expect(await screen.findByText("Earlier company choice")).toBeInTheDocument();
+  expect(screen.getByText("Just this year")).toBeInTheDocument();
+  expect(await screen.findByText(LINE)).toBeInTheDocument();
+  expect(screen.getByText("Company conventions for future filings")).toBeInTheDocument();
+});

@@ -35,7 +35,7 @@ from typing import Any, Callable, Optional
 
 from pydantic_ai.messages import BinaryContent, ModelRequest, ToolReturnPart, UserPromptPart
 
-PAGE_TEXT_TOOLS = frozenset({"read_pages", "search_pages"})
+PAGE_TEXT_TOOLS = frozenset({"read_pages", "search_pages", "ask_about_page"})
 PICTURE_TOOLS = frozenset({"view_pages", "zoom_page"})
 # The file tools of a run that started from a Word or Excel file (`file_tools.py`): text for every agent.
 FILE_TEXT_TOOLS = frozenset({"read_file", "search_file"})

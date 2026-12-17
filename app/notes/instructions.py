@@ -28,8 +28,9 @@ settle something.
 
 What you have. Every page was transcribed before you started, and your first message carries what this \
 session works on: the confirmed notes list and each note's transcribed text with its block ids, so you can \
-work from it straight away. read_pages gives a page's text and tables, search_pages finds words, view_pages \
-shows pages themselves and zoom_page shows part of one closely; use them to check, not to fetch what you \
+work from it straight away. read_pages gives a page's text and tables, search_pages finds words or an amount, view_pages \
+shows pages themselves, zoom_page shows part of one closely and ask_about_page answers a question about one page \
+in words; use them to check, not to fetch what you \
 already have. {tools} Work in whatever order suits the document. The page tools and the writing tools take a \
 note: describe each step there in one plain sentence, because the person follows the run by it. Write it as \
 a status line, without I or we: "Checking note 6's table layout against page 24." Every word \
@@ -154,7 +155,7 @@ SESSIONS = {
              "settled; other notes are formatted by sessions beside this one."),
     "numeric": ("Share capital and related parties",
                 "Save the share capital and related-party figures in their two templates through save_figures, "
-                "every share class and every related-party category with both years. Report what the report "
+                "every share class and every related-party category for the confirmed periods. Report what the report "
                 "does not show. The notes' text is placed by another session beside this one."),
 }
 
