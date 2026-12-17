@@ -103,7 +103,9 @@ function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note
           <Segmented label="This figure" options={[{ value: "right", label: "Right" }, { value: "wrong", label: "Wrong" }]} value={verdict} onChange={(v) => (v === "right" ? void right() : setVerdict(v))} />
         </div>
       )}
-      {!busy && cell?.figure_id && (verdict === "wrong" || row.kind === "total") && <CommentBox chips={FIGURE_CHIPS} focus={verdict === "wrong"} onAdd={comment} />}
+      {!busy && cell?.figure_id && (verdict === "wrong" || row.kind === "total") && (
+        <CommentBox chips={FIGURE_CHIPS} focus={verdict === "wrong"} draftKey={`xbrl-comment:${runId}:nfig:${cell.figure_id}`} onAdd={comment} />
+      )}
     </div>
   );
 }
@@ -148,7 +150,7 @@ function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { run
             <span className="spacer" />
             <Button onClick={() => void data.leaveEmpty(report.id)}>Leave empty</Button>
           </div>
-          <CommentBox onAdd={comment} />
+          <CommentBox draftKey={`xbrl-comment:${runId}:missing:${report.id}`} onAdd={comment} />
         </>
       )}
     </div>
@@ -239,7 +241,7 @@ export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onCh
           </div>
         )}
         {info}
-        {!busy && !working && <CommentBox chips={chips} onRedo={redo} onAdd={comment} />}
+        {!busy && !working && <CommentBox chips={chips} draftKey={`xbrl-comment:${runId}:note:${note.id}`} onRedo={redo} onAdd={comment} />}
       </div>
       <Pages runId={runId} pages={sourcePages(note, sel)} />
     </>

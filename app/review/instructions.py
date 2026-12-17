@@ -76,7 +76,9 @@ ways; ask one clear question. A comment you cannot settle is a question, never a
 guidance that would have avoided the mistake, worded as a principle for this company's reports. A person \
 decides whether to keep it.
 
-Checking. After your changes, run the checks. A check that passed when the round began and fails now is a \
+Checking. After your changes, run the checks. Keep your verification bounded to the comments and figures \
+you changed: work from the saved figures and what you have already read, and do not re-read unrelated pages \
+or redo extraction unless a comment or failing check requires it. A check that passed when the round began and fails now is a \
 lead to trace: either one of your changes was wrong, so fix or undo it, or your change was right and exposed \
 another wrong figure, so find and fix that one; if neither can be settled from the report, explain it. A \
 re-check that could assess nothing is not a pass. Read every point a tool returns, and never work around a \

@@ -33,7 +33,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Callable, Optional
 
-from pydantic_ai.messages import BinaryContent, ModelRequest, ToolReturnPart
+from pydantic_ai.messages import BinaryContent, ModelRequest, ToolReturnPart, UserPromptPart
 
 PAGE_TEXT_TOOLS = frozenset({"read_pages", "search_pages"})
 PICTURE_TOOLS = frozenset({"view_pages", "zoom_page"})
@@ -45,6 +45,53 @@ KEEP_NEWEST_TEXT = 3
 
 TRIMMED_TEXT = "[This earlier result was trimmed to save space; call the tool again if you need it.]"
 DROPPED_PICTURE = "[An earlier page picture was dropped to save space; view the page again if needed.]"
+PICTURES_FOLLOW = "Its pictures follow in the next message."
+
+
+def pictures_after_results(messages: list) -> list:
+    """Move pictures returned inside ToolReturnParts into a trailing UserPromptPart
+    on the same ModelRequest.
+
+    Why (Document Agent live finding, Dec 2026): once sandbox code has run, a
+    picture inside a function_call_output makes OpenAI's next call miss the
+    prompt cache back to the fixed instructions. Placing the same picture in a
+    user message right after the tool results keeps the cache intact.
+    """
+    changed_any = False
+    out = []
+    for msg in messages:
+        if not isinstance(msg, ModelRequest):
+            out.append(msg)
+            continue
+        new_parts = []
+        hoisted: list[Any] = []
+        changed = False
+        for part in msg.parts:
+            if isinstance(part, ToolReturnPart) and _has_picture(part.content):
+                items = part.content if isinstance(part.content, list) else [part.content]
+                words = [i for i in items if not isinstance(i, BinaryContent)]
+                new_parts.append(replace(part, content=[*words, PICTURES_FOLLOW]))
+                # Keep each picture paired with its preceding label (e.g. "PDF page 13:") so multi-page
+                # tool results never lose which image belongs to which page.
+                hoisted.append(f"From {part.tool_name}:")
+                pending_label: list[Any] = []
+                for item in items:
+                    if isinstance(item, BinaryContent):
+                        hoisted.extend(pending_label)
+                        pending_label.clear()
+                        hoisted.append(item)
+                    elif isinstance(item, str) and item.strip():
+                        pending_label.append(item)
+                changed = True
+            else:
+                new_parts.append(part)
+        if changed:
+            changed_any = True
+            new_parts.append(UserPromptPart(content=["The pictures from the tool results above.", *hoisted]))
+            out.append(replace(msg, parts=new_parts))
+        else:
+            out.append(msg)
+    return out if changed_any else messages
 
 
 def tool_returns(messages: list) -> list[ToolReturnPart]:

@@ -58,8 +58,11 @@ async def view_pages(ctx: RunContext[PageSource], pages: list[int], note: Option
         return problem
     out: list[Any] = []
     for page in dict.fromkeys(pages):
-        png = await asyncio.to_thread(pdf_viewer.render_page_png, deps.pdf_path, page, rotate=deps.rotation(page))
-        out += [f"PDF page {page} ({deps.folio(page)}):", BinaryContent(png, media_type="image/png",
+        # Keep full uncut margins here so fractional coordinates passed to zoom_page match this picture.
+        jpg = await asyncio.to_thread(
+            pdf_viewer.render_page_jpeg, deps.pdf_path, page, rotate=deps.rotation(page), trim=False
+        )
+        out += [f"PDF page {page} ({deps.folio(page)}):", BinaryContent(jpg, media_type="image/jpeg",
                                                                        vendor_metadata={"detail": "high"})]
     return out
 
@@ -77,10 +80,10 @@ async def zoom_page(ctx: RunContext[PageSource], page: int, left: float, top: fl
         clip = pdf_viewer.validate_clip((left, top, right, bottom))
     except pdf_viewer.BadClip:
         return "Give the region as four page fractions from 0 to 1, with left below right and top below bottom."
-    png = await asyncio.to_thread(pdf_viewer.render_page_png, deps.pdf_path, page, clip=clip,
+    jpg = await asyncio.to_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page, clip=clip,
                                   rotate=deps.rotation(page))
     return [f"PDF page {page}, region {left:g}-{right:g} across, {top:g}-{bottom:g} down:",
-            BinaryContent(png, media_type="image/png", vendor_metadata={"detail": "high"})]
+            BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
 
 
 def read_pages(ctx: RunContext[PageSource], pages: list[int], note: Optional[str] = None) -> str:

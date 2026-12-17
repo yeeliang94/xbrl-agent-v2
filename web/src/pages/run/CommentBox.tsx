@@ -19,44 +19,117 @@ export interface CommentBoxProps {
   focus?: boolean;
   /** A note's "Redo from source", left of Add comment. */
   onRedo?: () => Promise<void>;
+  /** Optional sessionStorage key so an unsaved draft survives switching tabs. */
+  draftKey?: string;
   onAdd: (text: string, scope: CommentScope) => Promise<void>;
 }
 
+interface CommentDraft {
+  text: string;
+  scope: CommentScope;
+}
+
+const VALID_SCOPES = new Set<CommentScope>(["figure", "run", "company"]);
+
+function readDraft(key?: string): CommentDraft {
+  if (!key) return { text: "", scope: "figure" };
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (!raw) return { text: "", scope: "figure" };
+    try {
+      const parsed: unknown = JSON.parse(raw);
+      if (parsed && typeof parsed === "object" && typeof (parsed as CommentDraft).text === "string") {
+        const rawScope = (parsed as CommentDraft).scope;
+        return {
+          text: (parsed as CommentDraft).text,
+          scope: VALID_SCOPES.has(rawScope) ? rawScope : "figure",
+        };
+      }
+    } catch {
+      // Plain-text drafts from earlier sessions still load cleanly.
+    }
+    return { text: raw, scope: "figure" };
+  } catch {
+    return { text: "", scope: "figure" };
+  }
+}
+
+function writeDraft(key: string | undefined, text: string, scope: CommentScope): void {
+  if (!key) return;
+  try {
+    if (text || scope !== "figure") {
+      sessionStorage.setItem(key, JSON.stringify({ text, scope }));
+    } else {
+      sessionStorage.removeItem(key);
+    }
+  } catch {
+    // Ignore storage quota or private-mode errors.
+  }
+}
+
 /** The box a person writes a comment for the agent in. */
-export function CommentBox({ chips = false, scoped = false, focus = false, onRedo, onAdd }: CommentBoxProps) {
-  const [text, setText] = useState("");
-  const [scope, setScope] = useState<CommentScope>("figure");
+export function CommentBox({ chips = false, scoped = false, focus = false, onRedo, draftKey, onAdd }: CommentBoxProps) {
+  const initial = readDraft(draftKey);
+  const [text, setText] = useState(initial.text);
+  const [scope, setScope] = useState<CommentScope>(initial.scope);
   const [error, setError] = useState("");
-  const [adding, setAdding] = useState(false);
+  const [pendingByKey, setPendingByKey] = useState<Record<string, number>>({});
+  const activeKeyRef = useRef<string | undefined>(draftKey);
+  activeKeyRef.current = draftKey;
   const box = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const draft = readDraft(draftKey);
+    setText(draft.text);
+    setScope(draft.scope);
+    setError("");
+  }, [draftKey]);
 
   useEffect(() => {
     if (focus) box.current?.focus();
   }, [focus]);
 
+  const adding = (pendingByKey[draftKey ?? ""] ?? 0) > 0;
+
   function chip(word: string) {
-    setText((old) => (old.trim() ? `${old.trim()}. ${word}` : word));
+    const next = text.trim() ? `${text.trim()}. ${word}` : word;
+    setText(next);
+    writeDraft(draftKey, next, scope);
     box.current?.focus();
   }
 
-  async function run(work: () => Promise<void>) {
-    setAdding(true);
-    setError("");
+  async function run(key: string | undefined, work: () => Promise<void>) {
+    const bucket = key ?? "";
+    setPendingByKey((old) => ({ ...old, [bucket]: (old[bucket] ?? 0) + 1 }));
+    if (activeKeyRef.current === key) setError("");
     try {
       await work();
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (activeKeyRef.current === key) setError(errorMessage(failure));
     } finally {
-      setAdding(false);
+      setPendingByKey((old) => {
+        const next = (old[bucket] ?? 1) - 1;
+        if (next > 0) return { ...old, [bucket]: next };
+        const copy = { ...old };
+        delete copy[bucket];
+        return copy;
+      });
     }
   }
 
   function add() {
-    if (!text.trim()) return;
-    void run(async () => {
-      await onAdd(text.trim(), scoped ? scope : "figure");
-      setText("");
-      setScope("figure");
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    const submittedKey = draftKey;
+    const submittedScope = scoped ? scope : "figure";
+    void run(submittedKey, async () => {
+      await onAdd(trimmed, submittedScope);
+      // Clear persisted draft synchronously before parent callbacks unmount this box.
+      writeDraft(submittedKey, "", "figure");
+      if (activeKeyRef.current === submittedKey) {
+        setText("");
+        setScope("figure");
+      }
     });
   }
 
@@ -71,16 +144,40 @@ export function CommentBox({ chips = false, scoped = false, focus = false, onRed
           ))}
         </div>
       )}
-      <TextArea ref={box} aria-label="Comment for the agent" placeholder="Comment for the agent" value={text} onChange={(e) => setText(e.target.value)} />
+      <TextArea
+        ref={box}
+        aria-label="Comment for the agent"
+        placeholder="Comment for the agent"
+        value={text}
+        onChange={(e) => {
+          const next = e.target.value;
+          setText(next);
+          writeDraft(draftKey, next, scope);
+        }}
+        onKeyDown={(e) => {
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter" && text.trim() && !adding) {
+            e.preventDefault();
+            add();
+          }
+        }}
+      />
       {scoped && (
         <div className="frow">
           <span>Apply to</span>
-          <Segmented label="Apply to" options={SCOPES} value={scope} onChange={setScope} />
+          <Segmented
+            label="Apply to"
+            options={SCOPES}
+            value={scope}
+            onChange={(nextScope) => {
+              setScope(nextScope);
+              writeDraft(draftKey, text, nextScope);
+            }}
+          />
         </div>
       )}
       <div className="bar">
         {onRedo && (
-          <Button disabled={adding} onClick={() => run(onRedo)}>
+          <Button disabled={adding} onClick={() => run(draftKey, onRedo)}>
             Redo from source
           </Button>
         )}

@@ -179,13 +179,13 @@ def test_cost_is_estimated_from_list_prices_with_cached_input_cheaper():
 
 async def test_a_page_that_cannot_be_drawn_fails_alone(monkeypatch):
     run_id = make_reading_run()
-    real = transcribe.pdf_viewer.render_page_png
+    real = transcribe.pdf_viewer.render_page_for_reading
 
     def render(path, page, **kwargs):
         if page == 2:
             raise RuntimeError("broken page")
         return real(path, page, **kwargs)
-    monkeypatch.setattr(transcribe.pdf_viewer, "render_page_png", render)
+    monkeypatch.setattr(transcribe.pdf_viewer, "render_page_for_reading", render)
 
     await transcribe_only(run_id, fakes.transcriber())
 

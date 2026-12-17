@@ -117,6 +117,14 @@ badly when they are boxed in by rules written for last month's document.
 - Live model calls are marked `live` and are left out of the default run.
 - Do not run Playwright test suites.
 
+## Checking a filled mTool workbook
+
+On the owner's Mac, `~/Desktop/mtool-check` shows and checks mTool workbooks without
+Windows. Read its `README.md` and run its loop whenever a change affects a filled
+workbook, template matching, notes or totals, or when you need to see what a
+template or filled file looks like. Where that folder is absent, report the workbook
+as not checked.
+
 ## Done
 
 A step is done when its "done when" line in the build log is true and:

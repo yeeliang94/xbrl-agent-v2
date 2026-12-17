@@ -27,7 +27,8 @@ Handler = Callable[[queue.Job], Union[None, Awaitable[None]]]
 _HANDLERS: dict[str, Handler] = {}
 
 POLL_SECONDS = 0.5
-MAX_AT_ONCE = 2
+# Allow extract, notes, and reports jobs to run side by side without queuing behind each other.
+MAX_AT_ONCE = 3
 # Saving a job's outcome is retried this often, this far apart, before the
 # job is left for start-up recovery. The handler is never run again for it.
 SAVE_ATTEMPTS = 3
