@@ -583,3 +583,21 @@ it("keeps what was typed for a new company while its name is finished", async ()
   await new Promise((resolve) => setTimeout(resolve, 400));
   expect(screen.getByLabelText("Company conventions")).toHaveValue("Typed choice");
 });
+
+it("shows a returning company's saved conventions read-only and keeps them on start", async () => {
+  let sent: { guidance?: unknown } = {};
+  mockFetch(routes(progress({ status: "done", map_saved: true }), {
+    "POST /api/runs/5/guidance/preview": { body: { firm: { version: 1, lines: [] }, company_id: 7, unlinked: true,
+      company: { version: 2, lines: ["Retained choice"] } } },
+    "POST /api/runs/5/setup": (init) => {
+      sent = JSON.parse(String(init?.body));
+      return { body: { run: run({ id: 5, status: "ready" }) } };
+    },
+  }));
+  render(<SetupPage runId={5} />);
+  expect(await screen.findByText("Retained choice")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Company conventions")).toBeNull();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+  await waitFor(() => expect(sent.guidance).toEqual({ firm_version: 1, company_id: 7, company_version: null, company_lines: [], filing: [""] }));
+});

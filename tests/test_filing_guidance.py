@@ -39,7 +39,7 @@ def test_reviewer_sees_the_policy_decision_and_prior_placement(client, monkeypat
     assert last_year.POLICIES["as_last_year"] in message and "Prior placement by topic" in message
 
 
-def test_company_with_no_remaining_runs_can_start_again_without_exposing_old_lines(signed_in):
+def test_company_with_no_remaining_runs_shows_its_old_lines_at_setup_and_keeps_them(signed_in):
     run_id = read_run(signed_in)
     base = f"/api/runs/{run_id}"
     with db.connect(immediate=True) as conn:
@@ -47,7 +47,7 @@ def test_company_with_no_remaining_runs_can_start_again_without_exposing_old_lin
                                (SETUP["company"], db.now())).lastrowid
         store.save(conn, company, {"based_on": 0, "lines": ["Retained choice"]}, "admin")
     preview = signed_in.post(base + "/guidance/preview", json={"company": SETUP["company"]}).json()
-    assert preview["unlinked"] and preview["company"] is None
+    assert preview["unlinked"] and preview["company"]["lines"] == ["Retained choice"]
     draft = {"company_id": company, "firm_version": 1, "company_version": None, "company_lines": [], "filing": []}
     assert signed_in.post(base + "/setup", json={**SETUP, "guidance": draft}).is_success
     assert signed_in.get(base + "/guidance").json()["snapshot"]["company"]["lines"] == ["Retained choice"]

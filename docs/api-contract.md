@@ -1671,7 +1671,7 @@ versions. It is added only by a person.
 | `PUT /api/guidance/firm` (admin) | `{"based_on", "lines"}` | as the `GET` |
 | `POST /api/guidance/firm/restore` (admin) | `{"version", "based_on"}` | as the `GET` |
 | `GET /api/runs/{run_id}/guidance` | | Current firm, company, company_id and snapshot. A missing snapshot is null. |
-| `POST /api/runs/{run_id}/guidance/preview` | `{"company": "Example Bhd"}` | Current firm, company and company_id for the name in setup. An unmatched company has null id and guidance. A company without any remaining runs returns unlinked=true and no company text. Confirm with null company_version and no company lines to retain its conventions. |
+| `POST /api/runs/{run_id}/guidance/preview` | `{"company": "Example Bhd"}` | Current firm, company and company_id for the name in setup. An unmatched company has null id and guidance. A company without any remaining runs returns unlinked=true with its saved company text, to show and not to edit. Confirm with null company_version and no company lines to retain its conventions. |
 
 Setup accepts an optional guidance object containing company_id, company_version (zero for a new company), firm_version, company_lines and filing. Both lists contain strings. Confirmation checks the company and versions before saving company edits and freezing the instructions in the same transaction. A stale draft returns 409. Older clients omit the object and use the current versions with no filing lines.
 

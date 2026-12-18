@@ -138,7 +138,9 @@ def preview(run_id: int, company: str = Body(embed=True), user: User = Depends(c
         found = find_company(conn, company)
         company_id = found["id"] if found else None
         if filing.unlinked(conn, company_id):
-            return {"firm": store.latest(conn, None), "company_id": company_id, "company": None, "unlinked": True}
+            # Shown, not edited: the agents on this filing are given these lines, so the person confirming sees them.
+            return {"firm": store.latest(conn, None), "company_id": company_id,
+                    "company": store.latest(conn, company_id), "unlinked": True}
         if found:
             runs.open_company(conn, company_id, user)
         return {"firm": store.latest(conn, None), "company_id": company_id,

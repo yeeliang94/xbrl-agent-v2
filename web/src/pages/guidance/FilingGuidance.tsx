@@ -55,7 +55,8 @@ export function useFilingGuidance(runId: number, company: string) {
   const ready = current?.name === name && current.revision === revision && !error;
   const payload = ready && current && data ? {
     firm_version: data.firm.version, company_id: data.company_id,
-    company_version: data.unlinked ? null : data.company?.version ?? 0, company_lines: current.text.split("\n"),
+    company_version: data.unlinked ? null : data.company?.version ?? 0,
+    company_lines: data.unlinked ? [] : current.text.split("\n"),
     filing: filing.split("\n"),
   } : undefined;
   const panel = <Panel className="sec">
@@ -67,7 +68,10 @@ export function useFilingGuidance(runId: number, company: string) {
       <div className="guide-groups">
         <Group title="Firm conventions"><Lines lines={data.firm.lines} /></Group>
         <Group title="Company conventions for this and future filings">
-          {data.unlinked ? <p>This company has no remaining runs. Any saved conventions will apply when you start the run and will then be visible in Guidance.</p> :
+          {data.unlinked ? <>
+            <p>Saved from this company's earlier filings. They apply to this filing, and you can change them in Guidance once the run starts.</p>
+            <Lines lines={data.company?.lines ?? []} />
+          </> :
           <TextArea aria-label="Company conventions" placeholder="No instructions" value={current.text}
             onChange={e => setDraft({ ...current, text: e.target.value })} />}
         </Group>
