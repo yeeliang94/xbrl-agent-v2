@@ -6,8 +6,8 @@ Two kinds of answer:
   document, a statement without its page or reason, a layout the statement
   does not have). Nothing is saved; every problem is listed at once, one
   plain sentence each, so the Reader can fix them all in one go.
-- Points to check: gaps the code can see in the notes list and the unit's
-  evidence. The map is saved; the points go back to the Reader, which may
+- Points to check: gaps the code can see in the notes list, the pages placed
+  and the unit's evidence. The map is saved; the points go back to the Reader, which may
   correct the list or give a reason (`note_gaps`). v1 missed gaps at both
   ends of the numbering, so the first and last notes are checked too.
 """
@@ -182,6 +182,18 @@ def _headings_seen(doc_map: DocumentMap, contents: dict[int, dict]) -> dict[int,
     return seen
 
 
+def unclaimed_pages(doc_map: DocumentMap, contents: dict[int, dict]) -> list[int]:
+    """Transcribed pages after the first the map places that it places nowhere and gives no reason for. A continuation page is
+    often headed by its own last topic ("Auditors", above the directors' signatures), so it is easily left out,
+    and every later agent then takes what it prints as not shown."""
+    placed = {p for st in doc_map.statements if st.found for p in st.pages}
+    for part in (*doc_map.notes, *doc_map.other_sections):
+        placed.update(range(part.first_page, part.last_page + 1))
+    explained = {p.page for p in doc_map.lone_pages if p.reason}
+    return [p for p in sorted(contents) if placed and p > min(placed) and p not in placed | explained
+            and contents[p].get("blocks") and contents[p].get("kind") not in ("cover", "contents")]
+
+
 def points_to_check(doc_map: DocumentMap, contents: dict[int, dict]) -> list[str]:
     """Plain sentences about gaps the code can see. `contents` is
     {PDF page: stored page content}. Numbers the Reader explained in
@@ -221,6 +233,9 @@ def points_to_check(doc_map: DocumentMap, contents: dict[int, dict]) -> list[str
         if number not in listed and number != top:
             points.append((number, f"A heading on page {page} reads as note {number}, which is not in the list; "
                                    "check it."))
+    for page in unclaimed_pages(doc_map, contents):
+        points.append((None, f"Page {page} is in no statement, note or section; if it continues one, correct that "
+                             "one's pages, or say in lone_pages what it is."))
     found = [st for st in doc_map.statements if st.found]
     if len(found) >= 2 and len(set(doc_map.unit.pages)) < 2:
         points.append((None, "The unit rests on fewer than two pages; check the column headings of a second "

@@ -17,29 +17,75 @@ The loop publishes the run's clock here (`timed`); a tool wrapped with
 """
 from __future__ import annotations
 
+import asyncio
 import functools
 import inspect
 import math
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from contextvars import ContextVar
 from typing import Any, Iterator, Optional
 
 WARN_AT = (0.7, 0.9)
 
 _now = time.monotonic
-# (when the run started, its time limit in seconds) of the agent run this task belongs to.
-_CLOCK: ContextVar[Optional[tuple[float, float]]] = ContextVar("agent_run_clock", default=None)
+# The clock of the agent run this task belongs to.
+_CLOCK: ContextVar[Optional["Clock"]] = ContextVar("agent_run_clock", default=None)
+
+
+class Clock:
+    """One agent run's time. It stands still while the run waits for the model service (`waiting`): an outage
+    or a busy server is not the agent's work, so it does not use up the agent's limit."""
+
+    def __init__(self, limit: float) -> None:
+        self.limit, self.started, self.stood = float(limit), _now(), 0.0
+        self.timer: Optional[asyncio.Timeout] = None   # what the loop is timing now; it stands still too
+        self._waits, self._since = 0, 0.0
+
+    @property
+    def used(self) -> float:
+        return _now() - self.started - self.stood - (_now() - self._since if self._waits else 0.0)
+
+    @property
+    def left(self) -> float:
+        return self.limit - self.used
+
+    def _set_timer(self, seconds: Optional[float]) -> None:
+        if self.timer is not None and not self.timer.expired():
+            self.timer.reschedule(None if seconds is None else asyncio.get_running_loop().time() + seconds)
+
+    @contextmanager
+    def waiting(self) -> Iterator[None]:
+        if not self._waits:
+            self._since = _now()
+            self._set_timer(None)
+        self._waits += 1
+        try:
+            yield
+        finally:
+            self._waits -= 1
+            if not self._waits:
+                self.stood += _now() - self._since
+                self._set_timer(self.left)
 
 
 @contextmanager
-def timed(max_seconds: float) -> Iterator[None]:
+def timed(max_seconds: float) -> Iterator[Clock]:
     """The agent run in this block (and the tool calls it starts) has `max_seconds` from now."""
-    token = _CLOCK.set((_now(), float(max_seconds)))
+    clock = Clock(max_seconds)
+    token = _CLOCK.set(clock)
     try:
-        yield
+        yield clock
     finally:
         _CLOCK.reset(token)
+
+
+@contextmanager
+def waiting() -> Iterator[None]:
+    """The clock of the agent run around this code, if any, stands still in this block."""
+    clock = _CLOCK.get()
+    with clock.waiting() if clock is not None else nullcontext():
+        yield
 
 
 def _span(seconds: float) -> str:
@@ -68,8 +114,7 @@ def time_note(deps: Any) -> str:
     clock = _CLOCK.get()
     if clock is None:
         return ""
-    started, limit = clock
-    used = _now() - started
+    used, limit = clock.used, clock.limit
     due = [share for share in WARN_AT if ("time", share) not in deps.warned and used >= share * limit]
     if not due:
         return ""

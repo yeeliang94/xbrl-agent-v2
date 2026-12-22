@@ -102,7 +102,7 @@ def test_split_parts_may_start_with_the_same_opening_and_nothing_else_twice():
     run_id = policies_run()
     ids = field_ids(run_id)
     first, second = ids["Disclosure of borrowings"], ids["catch-all"]
-    part = lambda n, blocks, field, parts=2: tools.Placement(note="7", field=field, blocks=blocks, part=n, parts=parts)
+    part = lambda n, blocks, field, parts=2: tools.Placement(number="7", field=field, blocks=blocks, part=n, parts=parts)
 
     # The note's heading and its opening start part 1; part 2 repeats the opening only.
     assert "placed in" in _place(run_id, part(1, ["p30b0-p30b3"], first))
@@ -111,7 +111,7 @@ def test_split_parts_may_start_with_the_same_opening_and_nothing_else_twice():
     # A sub-section is not the opening: placing (a) again in a third part is refused, and says which blocks.
     again = _place(run_id, part(3, ["p30b1-p30b3"], ids["Disclosure of trade and other receivables"], 3))
     assert "p30b2, p30b3 are already in another part of this note and not part of its opening" in again
-    other_note = _place(run_id, tools.Placement(note="5", field=second, blocks=["p30b1"]))
+    other_note = _place(run_id, tools.Placement(number="5", field=second, blocks=["p30b1"]))
     assert "already placed" in other_note
     with db.connect() as conn:
         assert len(store.run_notes(conn, run_id)) == 2

@@ -254,10 +254,17 @@ export function targetFor(selection: Selection, statement: StatementCode): Comme
 }
 
 /** Whether a comment points at this selection: the figure, or the line. */
-export function commentIsOn(c: Comment, selection: Selection): boolean {
+export function commentIsOn(c: Comment, selection: Selection, also: number[] = []): boolean {
   if (!selection || c.target.statement !== selection.statement || c.target.concept_uuid !== selection.concept_uuid) return false;
   if (selection.kind === "line") return c.target.kind === "line";
-  return c.target.kind === "figure" && c.target.period === selection.period && (c.target.entity_scope ?? "Company") === selection.entity_scope;
+  return commentIsOnFigure(c, selection, also);
+}
+
+/** Whether a comment is about this figure: on it, on its whole line, or on a year answered together with it (`also`). */
+export function commentIsOnFigure(c: Comment, at: { concept_uuid: string; period: Period | null; entity_scope: EntityScope | null }, also: number[] = []): boolean {
+  if (c.target.concept_uuid !== at.concept_uuid || (c.target.entity_scope ?? "Company") !== (at.entity_scope ?? "Company")) return false;
+  if (c.target.kind === "line") return true;
+  return c.target.kind === "figure" && (c.target.period === at.period || (c.target.figure_id != null && also.includes(c.target.figure_id)));
 }
 
 /** "Other payables, last year": a change or comment by field and period. */

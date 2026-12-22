@@ -1,8 +1,8 @@
 """The Reader agent: looks at the pages and their transcriptions and saves
 the document map. Runs through the shared agent loop.
 
-Tools: the shared page tools (`app/agents/pages.py`) and save_map, each with
-the note on the steps and time left (`app/agents/budget.py`). Every
+Tools: the shared page tools (`app/agents/pages.py`), save_map and correct_map
+(only what changes, so a long map is written once), each with the note on the steps and time left (`app/agents/budget.py`). Every
 tool answers a bad request with plain sentences as its result, so a refusal
 costs none of the tool's retries. save_map holds the hard rules: a refusal
 lists every problem at once and saves nothing; a saved map may come back
@@ -22,7 +22,7 @@ from app.agents import budget, history, loop, page_question, pages as page_tools
 from app.documents import sheets
 from app.reading import map_checks, store
 from app.reading.instructions import INSTRUCTIONS, page_index
-from app.reading.map_schema import DocumentMap
+from app.reading.map_schema import DocumentMap, MapCorrection
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +40,7 @@ TEXT_BUDGET_CHARS = 4 * history.TEXT_BUDGET_CHARS
 class ReaderDeps(page_tools.PageSource):
     pages: list[dict] = field(default_factory=list)   # MapPage rows, for folios and turns
     saved: Optional[dict] = None              # the last map saved
+    draft: Optional[DocumentMap] = None       # the last map given, saved or not: what correct_map changes
     open_points: list[str] = field(default_factory=list)
     max_steps: int = MAX_STEPS
     warned: set = field(default_factory=set)  # the notes on steps and time left already given
@@ -50,13 +51,24 @@ class ReaderDeps(page_tools.PageSource):
                  "note_gaps.")
 
 
-NOT_SAVED = "Not saved. Fix each of these and save again:"
+NOT_SAVED = "Not saved, but kept as your draft. Fix each of these with correct_map, giving only what changes:"
 SAVE_FIRST = "Save the map with save_map before finishing."
 
 
 def save_map(ctx: RunContext[ReaderDeps], document_map: DocumentMap) -> str:
-    """Save the document map. It may be saved again to correct it; the last save counts."""
-    deps = ctx.deps
+    """Save the document map, whole. To change it afterwards use correct_map; the last save counts."""
+    return _save(ctx.deps, document_map)
+
+
+def correct_map(ctx: RunContext[ReaderDeps], correction: MapCorrection) -> str:
+    """Correct the map you last gave, saved or refused, and save it: give only what changes."""
+    if ctx.deps.draft is None:
+        return "There is no map to correct yet: give the whole map with save_map first."
+    return _save(ctx.deps, correction.applied_to(ctx.deps.draft))
+
+
+def _save(deps: ReaderDeps, document_map: DocumentMap) -> str:
+    deps.draft = document_map
     problems = map_checks.problems(document_map, deps.page_count)
     if problems:
         return NOT_SAVED + "\n" + "\n".join(f"- {p}" for p in problems)
@@ -66,10 +78,10 @@ def save_map(ctx: RunContext[ReaderDeps], document_map: DocumentMap) -> str:
         store.save_map(conn, deps.run_id, doc_map, points)
     deps.saved, deps.open_points = doc_map, points
     if not points:
-        return "Saved. The code sees no gaps in the notes list or the unit."
+        return "Saved. The code sees no gaps in the notes list, the pages or the unit."
     listed = "\n".join(f"- {p}" for p in points)
-    return (f"Saved, with points to check:\n{listed}\nLook into each. Correct the map and save again, or give the "
-            "reason in note_gaps and save again.")
+    return (f"Saved, with points to check:\n{listed}\nLook into each. Correct the map with correct_map, giving "
+            "only what changes, or give the reason there, in note_gaps for a note and lone_pages for a page.")
 
 
 def saved_first(ctx: RunContext[ReaderDeps], answer: str) -> str:
@@ -84,7 +96,7 @@ DROPPED_PICTURE = "[A picture shown before the map was saved was dropped to save
 
 def map_saved(messages: list) -> bool:
     """True once save_map saved a map: older page pictures may then be dropped."""
-    return any(part.tool_name == "save_map" and isinstance(part.content, str) and part.content.startswith("Saved")
+    return any(part.tool_name in ("save_map", "correct_map") and isinstance(part.content, str) and part.content.startswith("Saved")
                for part in history.tool_returns(messages))
 
 
@@ -96,7 +108,7 @@ def trimmer() -> history.Trimmer:
 def spec(model_id: str) -> loop.AgentSpec:
     """A fresh spec per run: its history trimmer remembers what it cut."""
     return loop.AgentSpec(name=NAME, model_id=model_id, instructions=INSTRUCTIONS,
-                          tools=[budget.budgeted(t) for t in (*page_tools.PAGE_TOOLS, page_question.ask_about_page, save_map)],
+                          tools=[budget.budgeted(t) for t in (*page_tools.PAGE_TOOLS, page_question.ask_about_page, save_map, correct_map)],
                           max_steps=MAX_STEPS, max_seconds=MAX_SECONDS, retries=4, thinking=THINKING,
                           history_processor=trimmer(), output_validator=saved_first)
 

@@ -59,7 +59,7 @@ def prepare(run_id: int, stage: str, round_id: Optional[int] = None) -> str:
             saved = filing.for_agent(conn, run_id, company_id)
     firm, company = saved["firm"], saved["company"]
     try:
-        with db.connect(immediate=True) as conn:
+        with db.connect(immediate=True, live=True) as conn:
             conn.execute("INSERT INTO run_guidance(run_id, stage, round_id, company_id, firm_version, "
                          "company_version, used_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
                          (run_id, stage, round_id, company_id, firm["version"], company["version"], db.now()))

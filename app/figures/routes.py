@@ -17,6 +17,7 @@ from app.auth.store import User
 from app.checks.runner import read_checks
 from app.documents import sheets
 from app.figures import store, views
+from app.review import needs_you
 from app.runs import store as runs
 
 router = APIRouter(prefix="/api/runs/{run_id}")
@@ -31,6 +32,11 @@ class EditBody(BaseModel):
     page: Optional[int] = None
     printed_label: Optional[str] = None
     reason: Optional[str] = None
+
+
+class ConfirmBody(BaseModel):
+    also: list[int] = []   # the same line's other years, answered with it
+    comments: list[int] = []   # the agents' comments shown beside it, answered with it
 
 
 class MoveBody(BaseModel):
@@ -104,8 +110,10 @@ def move_figure(run_id: int, figure_id: int, body: MoveBody, user: User = Depend
 
 
 @router.post("/figures/{figure_id}/confirm")
-def confirm_figure(run_id: int, figure_id: int, user: User = Depends(current_user)):
-    return _change(run_id, user, lambda conn: {"figure": store.confirm_figure(conn, run_id, figure_id, _person(user))})
+def confirm_figure(run_id: int, figure_id: int, body: Optional[ConfirmBody] = None, user: User = Depends(current_user)):
+    body = body or ConfirmBody()
+    return _change(run_id, user, lambda conn: {"figure": needs_you.settle_figures(
+        conn, run_id, figure_id, user.email, body.also, body.comments)})
 
 
 @router.post("/figures/{figure_id}/restore")

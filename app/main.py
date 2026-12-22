@@ -28,6 +28,7 @@ from app.jobs import queue, worker
 from app.models import factory
 from app.notes import routes as notes_routes
 from app.reading import routes as reading_routes
+from app.extraction import second
 from app.review import rounds as review_rounds, routes as review_routes
 from app.records import routes as records_routes, server_log
 from app.runs import routes as runs_routes
@@ -62,6 +63,7 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
             logger.info("Bootstrap admin: %s", status)
         auth_startup.check_production_config()
         auth_startup.ensure_dev_user()
+        second.clean_up()
         failed_rounds = review_rounds.recover_after_restart()   # before the queue hands their jobs back
         if failed_rounds:
             logger.info("Marked %d correction round(s) left working as failed.", failed_rounds)

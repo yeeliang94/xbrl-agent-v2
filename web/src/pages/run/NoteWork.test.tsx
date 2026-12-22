@@ -84,7 +84,7 @@ const reply = (n: Note) => () => answer(n);
 describe("Notes screen", () => {
   it("lists notes by template with counts, and opens a note on the page", async () => {
     const { nav } = show();
-    expect(await nav.findByRole("button", { name: /^List of notes\s*3$/ })).toBeInTheDocument();
+    expect(await nav.findByRole("button", { name: /^List of notes\s*2$/ })).toBeInTheDocument();
     await openNote(nav, "List of notes", "Revenue");
     expect(await screen.findByText("17. Revenue")).toBeInTheDocument();
     // Orange is kept for "Review required": a note's flag is a grey label.

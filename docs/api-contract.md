@@ -280,7 +280,7 @@ figure a person typed is found the same way.
 |---|---|---|
 | `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). `history_id` is the change Undo takes |
 | `POST /api/runs/{run_id}/figures/{figure_id}/move` | `{"to_concept_uuid","whole_row"?}` | `{"figures": Figure[]}`, the figures now in the target field |
-| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | | `{"figure": Figure}` |
+| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | optional `{"also": [figure ids], "comments": [comment ids]}` | `{"figure": Figure}` |
 | `GET /api/runs/{run_id}/figures/{figure_id}/history` | | `{"history": HistoryEntry[]}`, oldest first |
 | `POST /api/runs/{run_id}/figures/{figure_id}/restore` | `{"history_id"}` | `{"figure": Figure}` |
 | `POST /api/runs/{run_id}/figures/{figure_id}/undo` | `{"history_id"}` | `{"figure": Figure}`. Undo: the figure goes back exactly as it was before that change. 422 when the figure has changed again since |
@@ -846,6 +846,7 @@ event per statement found ("Financial position on page 13.",
   "notes": [Note],
   "other_sections": [Section],
   "note_gaps": [{"note": "7", "reason": "The document numbers its notes 1 to 6, then 8."}],
+  "lone_pages": [{"page": 26, "reason": "A page of corporate information, in no section."}],
   "open_points": ["Note 12 is cited on page 13 but is not in the notes list; find it or say why it is absent."],
   "pages": [MapPage]
 }
@@ -905,7 +906,7 @@ event per statement found ("Financial position on page 13.",
 - A heading repeated with "continued" is part of the same note, not a new one.
 
 `note_gaps` are numbers missing from the notes list that the Reader has
-explained. `open_points` are what the code found to check in the notes list
+explained; `lone_pages` are pages it says belong to no section. `open_points` are what the code found to check in the notes list
 and the unit when the map was last saved, and the Reader left unanswered:
 a missing number, a note cited on a statement but not listed, a note
 heading on the pages beyond the end of the list, a number listed twice, or
@@ -1430,7 +1431,7 @@ agent writes `comment` events too (source `figures`) when it leaves a comment.
 ### Agent comments
 
 The figures agent and the Reviewer have a `leave_comment` tool for
-something a person should look at that the agent did not change (the
+a question whose answer could change what is filed (the
 `raise_flag` of `backend-plan.md` 4.6). It saves a `Comment` with
 `author_kind` `"agent"`, `scope` `"figure"` and status `"open"`, on a figure,
 a line or the statement.
@@ -1452,27 +1453,37 @@ fields, open agent comments, (notes to check and unplaced notes, from step
 {"kind": "failed_check", "title": "Total assets equal total equity and liabilities",
  "message": "For the Company, last year, …", "check": "sofp_balance",
  "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 12}
-{"kind": "unsure", "title": "Other receivables, last year", "message": "<the agent's reason>",
- "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 18}
+{"kind": "unsure", "title": "Other receivables", "message": "<the agent's reason>",
+ "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company", "figure_id": 18,
+ "figure_ids": [18, 19]}
 {"kind": "agent_comment", "title": "Other payables, last year", "message": "<the comment>", "comment_id": 9,
  "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 31}
-{"kind": "alike", "title": "12 lines filed under a different name",
+{"kind": "alike", "title": "Check the field of 12 lines",
  "message": "For example “Cash and bank balances” filed as Cash and cash equivalents.", "count": 12,
- "lines": [{"figure_id": 7, "printed_label": "Cash and bank balances", "field_label": "Cash and cash equivalents",
+ "lines": [{"figure_id": 7, "figure_ids": [7, 8], "printed_label": "Cash and bank balances", "field_label": "Cash and cash equivalents",
             "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company"}]}
 ```
 
 - A failed check is one whose status is `"failed"`. Its figure is the one
   at the check's `target_concept_uuid` for its period, or null.
-- An Unsure figure is one whose certainty is unsure.
+- An Unsure figure is one whose certainty is unsure. A field unsure in both
+  years is one item, with no year in its title, and `figure_ids` holds both.
+  An open agent comment on the same field is part of that item: its text
+  follows the reason, and it is not listed again.
+- Confirming with `{"also": [19], "comments": [9]}` answers the other year
+  and marks those agent comments done. Both must be on the same line; the
+  browser sends the comments it showed, so none closes unseen.
 - An Unsure report field is `"unsure"` too, with the report code as its
   `statement` and the field's `field_id`; its title is the field's label.
 - An agent comment on the notes as a whole is titled by its first sentence,
   so several of them are told apart. A note split across fields is titled
   with its part ("…, part 2").
-- The alike group lists figures saved from a printed line whose label is
-  not the template field's, apart from case, spacing and punctuation, and
-  that no person has confirmed since their last change. It is left out when
+- The alike group lists printed lines whose field a person should check: a
+  line filed in an "other" field that the report does not call other, or a
+  line of the statement itself filed whole in one field of the detail sheet
+  (`app/review/unlike.py`). A difference in wording alone is not listed; it
+  shows on the statement. Lines an open agent comment covers, or a person
+  has confirmed since their last change, are left out. It is left out when
   there are none. Accepting it confirms each of them (a `"confirm"` history
   row each), so they leave the list.
 - `"note_to_check"` and `"unplaced_note"` are kept for step 6.
@@ -1748,9 +1759,8 @@ lines).
 ### Needs you change
 
 The alike group's `count` and title count printed lines, not figures: a
-line filed in one field counts once however many years it holds ("22 lines
-filed under a different name" for 44 figures). `lines` still lists every
-figure.
+line filed in one field counts once however many years it holds. `lines`
+has one entry a printed line, and its `figure_ids` hold every year's figure.
 
 ### Step 5c server additions
 
@@ -2135,8 +2145,11 @@ routes) and its Activity events.
   With `notes_included` false no notes job or stage is made, and an event
   (source `notes`, kind `notice`) says "The notes are switched off at
   setup, so the notes agent does not run."
-- The worker runs at most two jobs at once, never two of the same kind, so
-  the figures agent and the notes agent work side by side.
+- The worker runs a filing's agents side by side, never two jobs of one kind
+  on the same filing. Six agents work at once on the whole server, and a free
+  place goes to the filing with the fewest at work; reading, correction rounds
+  and fills have room of their own (`app/jobs/queue.py`). A job cut short by more than three server stops is
+  failed, with its stage.
 - While a run has a `notes` stage, `Run.status` follows both stages:
   `"extracting"` while either works (also when one is done and the other
   still waits or works), `"needs_answer"` while either is `"asking"`,

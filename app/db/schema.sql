@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS jobs (
                      'queued', 'working', 'retry', 'done', 'failed')),
     attempts     INTEGER NOT NULL DEFAULT 0,
     max_attempts INTEGER NOT NULL DEFAULT 3,
+    restarts     INTEGER NOT NULL DEFAULT 0,             -- how often a server stop cut it short
     run_after    TEXT NOT NULL,                          -- not claimed before this time
     last_error   TEXT,
     run_id       INTEGER REFERENCES runs(id) ON DELETE CASCADE,

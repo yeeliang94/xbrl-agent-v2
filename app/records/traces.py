@@ -285,6 +285,8 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
             for source, relative in _files_in(transcripts):
                 put_file(source, f"transcripts/{relative}")
             for source, relative in _files_in(run_folder):
+                if relative.startswith("conversations/"):
+                    continue   # kept only to carry interrupted work on (app/agents/resume.py); its transcript is above
                 if source in skip or _UPLOAD_NAME.match(relative):
                     continue   # an uploaded file, even an earlier copy, goes in only when asked for
                 put_file(source, f"records/{relative}")

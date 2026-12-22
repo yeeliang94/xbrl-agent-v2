@@ -19,11 +19,11 @@ from typing import Any, Callable, Optional
 from pydantic_ai import RunContext
 
 from app import db
-from app.agents import history, loop, page_question, pages, workbench
+from app.agents import history, loop, page_question, pages, resume, workbench
 from app.catalog.lookup import run_family
 from app.catalog.note_fields import run_note_fields
 from app.documents import store as documents
-from app.extraction import outline as outline_mod, outline_text
+from app.extraction import outline as outline_mod, outline_text, progress
 from app.extraction.agent import _answers
 from app.extraction.state import budgeted
 from app.guidance import framing
@@ -51,7 +51,7 @@ class CannotStart(ValueError):
 def leave_comment(ctx: RunContext[NotesDeps], comments: list[leave.AgentComment]) -> str:
     """Leave a comment for a person: on a share capital or related-party figure or line (its field id, with
     the year for one figure), or on the notes as a whole (leave field out, or give a note field id and the
-    comment is filed on the notes, naming the field). Something they should look at that you did not change.
+    comment is filed on the notes, naming the field). A question whose answer could change what is filed.
     Up to 10 at a time."""
     deps = ctx.deps
     groups: dict[str, list[leave.AgentComment]] = {}
@@ -132,6 +132,9 @@ def build_deps(run_id: int, session: str, *, job_id: Optional[int] = None, previ
                          job_id=job_id, notes_list=notes_list, group=frozenset(group),
                          previews=previews if previews is not None else {})
         standing = _standing(conn, deps) if session != "look" else []
+        deps.resume = resume.Resume(
+            f"{deps.name}|{sorted(group)}|{deps.setup_version}|{progress.basis(conn, run_id)}",
+            "Saved now:\n" + "\n".join(standing) if standing else "")
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],
                     "setup_changed": bool(r["setup_changed"])} for r in _answers(conn, run_id)]
         sections = _sections(conn, deps, family)
@@ -150,7 +153,8 @@ def spec(model_id: str, deps: NotesDeps, bench: workbench.Workbench, guidance: s
                           tools=[budgeted(t) for t in TOOLS[deps.session]],
                           output_type=coverage.FinishReport, max_steps=deps.max_steps, max_seconds=MAX_SECONDS,
                           retries=4, thinking=THINKING[deps.session], code_tool=bench.on, history_processor=trimmer,
-                          output_validator=coverage.finish, agent=deps.label or None)
+                          output_validator=coverage.finish, agent=deps.label or None,
+                          resume=deps.resume)
 
 
 def open_question(run_id: int) -> bool:

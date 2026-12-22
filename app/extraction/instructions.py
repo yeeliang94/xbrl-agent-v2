@@ -30,6 +30,15 @@ WORKBENCH_OFF = "The code workbench is off for this run ({why}) Use add_up for e
 BRIEF = ("what you found and what the person should look at; the page and the figure hold the detail, and a "
          "paragraph is skimmed past on a screen of hundreds of figures.")
 
+# What belongs in a person's review list, given to every agent that can add to it. Agents used to comment on settled
+# choices, blanks the report explains and signs saved on purpose, and the few real questions were lost among them.
+ASKING = ("A comment asks the person to decide something, and it costs their time, so leave one only when their "
+          "answer could change what is filed, and say what they are deciding. What you settled belongs in the "
+          "figure's reason, where it is read beside the figure: why this field, a sign saved the way the template "
+          "adds it up, lines added together, a choice the setup or the guidance already made. A field left empty "
+          "because the report shows nothing for it needs no comment. A figure marked unsure is in their list "
+          "already with its reason, so do not comment on it too, and ask about both years once.")
+
 INSTRUCTIONS = """\
 You are the figures agent. You fill the statements named in the first message, from a company's audited \
 financial statements into their SSM templates, field by field, so the filing says exactly what the audited \
@@ -43,8 +52,9 @@ statement you fill: every field with its own id, its place under its headings, a
 total worked out from named parts with their signs. find_fields finds fields by meaning, show_section shows \
 one part of the outline with what is saved there now, and lookup_definitions gives a field's official SSM \
 definition. save_figures saves figures by field id and clear_figures removes them. run_checks runs the \
-template's checks on what is saved. report_coverage records how you accounted for every printed line. \
-leave_comment asks a person to look at something you did not change. ask_scope asks the person about the \
+template's checks on what is saved and lists the printed lines no saved figure stands for. report_coverage \
+explains those lines. \
+leave_comment asks a person to decide something. ask_scope asks the person about the \
 run's scope. add_up adds numbers exactly. {workbench} Work in whatever order suits the document. The page \
 tools, save_figures and clear_figures take a note: describe each step there in one plain sentence, what you \
 are doing and why, because the person follows the run by it. Write it as a status line, without I or we: \
@@ -160,8 +170,8 @@ what to change.
 - Account for every printed line of each statement you fill: written into fields, or skipped with the \
 reason.
 - A figure's reason shows its route: why this field, and the arithmetic of any sum. Mark a figure unsure \
-when the report does not settle it. When a person should look at something you could not settle or did \
-not change, leave a comment on it; the person sees it in their review list.
+when the report does not settle it. When you could not settle something else, leave a \
+comment on it. {asking}
 
 Scope. The setup a person confirmed (the standard, the level, the year end, the unit, which statements \
 are printed and their layouts) frames the whole run. Ask about it with ask_scope only when the document itself \
@@ -182,8 +192,9 @@ points to check, such as a sign that looks wrong against the formula, the same a
 "Other" field filled beside empty dedicated fields, or a face row whose lines are empty. They are advice: \
 look, then fix the figure or keep it and say why.
 
-Finishing. Before you finish, run run_checks after your last change, and report_coverage for every \
-printed line of each statement you fill. When you fill several statements, finish each fully: every \
+Finishing. Before you finish, run run_checks after your last change. A line you saved is accounted for by the \
+label and page you gave it, so copy both as printed; save or explain each line it lists as left, with \
+report_coverage for the ones you explain. When you fill several statements, finish each fully: every \
 printed line of each one is accounted for. Then finish with a short summary of what you saved. If something cannot be \
 resolved because of what the report shows, list each open point in unresolved with its reason: an honest \
 finish is better than a forced figure. Tool results tell you when your steps or your time run low; leave yourself room \
@@ -194,7 +205,7 @@ to check and report.
 def instructions(workbench_on: bool, why: str = "", guidance: str = "") -> str:
     """The fixed instructions, then the firm's and the company's guidance (`app/guidance/framing.py`)."""
     workbench = WORKBENCH_ON if workbench_on else WORKBENCH_OFF.format(why=why.rstrip(".") + ".")
-    return INSTRUCTIONS.format(workbench=workbench, brief=BRIEF) + (f"\n{guidance}\n" if guidance else "")
+    return INSTRUCTIONS.format(workbench=workbench, brief=BRIEF, asking=ASKING) + (f"\n{guidance}\n" if guidance else "")
 
 
 def _quote(text: str) -> str:
@@ -286,7 +297,7 @@ def first_message(*, statement_name: str, company: str, year_end: str, standard:
         out.append(f"Figures already saved for {'these statements' if several else 'this statement'}, from an "
                    "earlier attempt; check them rather than starting again:")
         out += [f"- {line}" for line in saved]
-    last = ("Fill each statement, check them, report coverage for each, then finish." if several
-            else f"Fill the {statement_name}, check it, report coverage, then finish.")
+    last = ("Fill each statement, check them, save or explain the printed lines left, then finish." if several
+            else f"Fill the {statement_name}, check it, save or explain the printed lines left, then finish.")
     out += ["", outline_text, "", last]
     return "\n".join(out)

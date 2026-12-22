@@ -156,10 +156,10 @@ describe("A statement's sub-sheet", () => {
 describe("Sub-sheet counts", () => {
   it("counts each line of an alike group on its sheet, as the statement's own count does (Greptile review)", () => {
     const alike = {
-      kind: "alike" as const, title: "2 lines filed under a different name", message: "", count: 2,
+      kind: "alike" as const, title: "Check the field of 2 lines", message: "", count: 2,
       lines: [
-        { figure_id: 3, printed_label: "Land", field_label: "Freehold land", statement: "SOFP" as const, concept_uuid: "land", period: "CY" as const, entity_scope: "Company" as const },
-        { figure_id: 2, printed_label: "Accumulated profits", field_label: "Retained earnings", statement: "SOFP" as const, concept_uuid: "re", period: "CY" as const, entity_scope: "Company" as const },
+        { figure_id: 3, figure_ids: [3], printed_label: "Land", field_label: "Freehold land", statement: "SOFP" as const, concept_uuid: "land", period: "CY" as const, entity_scope: "Company" as const },
+        { figure_id: 2, figure_ids: [2], printed_label: "Accumulated profits", field_label: "Retained earnings", statement: "SOFP" as const, concept_uuid: "re", period: "CY" as const, entity_scope: "Company" as const },
       ],
     };
     const nav = sheetsNavOf(template, [alike], [], 0, () => {});

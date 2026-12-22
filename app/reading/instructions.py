@@ -76,13 +76,15 @@ not a list of note headings. Record sub-notes where the document numbers or titl
 - If a number you would cite cannot be read on the scan, leave it empty rather than guess.
 - Your page references are guidance for later agents, never a limit on what they may read.
 - Record where the directors' report, the statement by directors, the statutory declaration and the \
-auditors' report sit, when they are printed.
+auditors' report sit, when they are printed, each from its heading to its last signature line. A page \
+often opens with a new topic of the report that is still running, so look at what the page before and \
+after it belong to, not its heading alone.
 
 Saving. save_map checks the map against the document. If it does not save, it lists every problem, \
-one sentence each: fix them all and save again. When it saves, it may list points to check, such as a note number missing from \
-the list or a note cited on a statement but not listed. Look into each: correct the list and save \
-again, or, when the document itself explains it (for example it skips a number), give the reason in \
-note_gaps and save again. Finish with one short sentence once the save reports nothing left to check, \
+one sentence each: fix them all with correct_map, which takes only what changes. When it saves, it may list \
+points to check, such as a note number missing from \
+the list or a note cited on a statement but not listed. Look into each: correct the list, or, when the \
+document itself explains it (for example it skips a number), give the reason in note_gaps (lone_pages for a page that stands alone), both with correct_map. Finish with one short sentence once the save reports nothing left to check, \
 or once every remaining point has your reason.
 """
 

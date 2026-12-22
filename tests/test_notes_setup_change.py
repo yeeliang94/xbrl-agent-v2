@@ -8,7 +8,7 @@ from app.catalog import lookup
 from app.jobs import queue, worker
 from app.models import factory
 from app.notes import agent, figure_tools, job
-from tests.notes_agent_helpers import FINAL, script
+from tests.notes_agent_helpers import FINAL, others, script
 from tests.test_extraction_job import SETUP, read_run, signed_in  # noqa: F401
 from tests.test_scope_questions import _ask
 
@@ -18,7 +18,7 @@ async def test_unit_change_refills_completed_numeric_notes_once_and_disallows_ol
         signed_in, monkeypatch, restart):  # noqa: F811
     run_id = read_run(signed_in)
     assert signed_in.post(f"/api/runs/{run_id}/setup", json={**SETUP, "notes_included": True}).status_code == 200
-    old_extract = queue.claim(("notes", "reports"))
+    old_extract = queue.claim(others(run_id, "notes"))
     old, _ = agent.build_deps(run_id, "numeric")
     with db.connect() as conn:
         line = next(f for f in old.outline.fields.values() if f.statement == "ISSUED_CAPITAL" and f.kind == "line"
@@ -39,7 +39,7 @@ async def test_unit_change_refills_completed_numeric_notes_once_and_disallows_ol
             return dict(conn.execute("SELECT period, value FROM figures WHERE run_id = ? AND concept_uuid = ?",
                                      (run_id, line.concept_uuid)))
 
-    assert await worker.run_once(busy_kinds=("extract", "reports"))
+    assert await worker.run_once(running=others(run_id, "extract"))
     assert values() == {"CY": 1000, "PY": 2000}
     _ask(run_id, field="unit", question="Which unit applies?", choices=[
         {"label": "RM", "value": "RM", "effect": "Keep RM."},
@@ -56,9 +56,9 @@ async def test_unit_change_refills_completed_numeric_notes_once_and_disallows_ol
     assert values() == {"CY": None, "PY": None}
     seen.clear()
     entry["lines"] = [{"label": "Shares", "page": 3, "cy": 1, "py": 2}]
-    assert await worker.run_once(busy_kinds=("extract", "reports"))
+    assert await worker.run_once(running=others(run_id, "extract"))
     assert set(seen) == {"numeric"}
-    assert not await worker.run_once(busy_kinds=("extract", "reports"))
+    assert not await worker.run_once(running=others(run_id, "extract"))
     assert "setup changed" in figure_tools.clear_figures(ctx, [figure_tools.NoteFigureClear(**target)])
     assert values() == {"CY": 1, "PY": 2}
     with db.connect() as conn:

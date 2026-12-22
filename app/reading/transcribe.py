@@ -35,7 +35,7 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from app import db
-from app.agents import loop
+from app.agents import loop, resilience, stopping
 from app.documents import pdf_viewer
 from app.models import factory, usage as model_usage
 from pydantic import BaseModel, Field
@@ -210,7 +210,7 @@ def build_agent(model_id: str, model: Any = None, *, run_id: Optional[int] = Non
     """Raises ValueError (one plain sentence) when no model can be built. Every page of a run
     shares one cache key, so OpenAI sends the pages to the server that holds the instructions."""
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=INSTRUCTIONS, output_type=PageContent,
-                          retries=1, thinking=THINKING, cache_history=False)
+                          retries=1, thinking=THINKING, cache_history=False, call_limits=(PAGE_TIMEOUT_SECONDS,))
     agent, _ = loop.build_agent(spec, model if model is not None else factory.build_model(model_id),
                                 cache_key=f"run-{run_id}-{SOURCE}" if run_id is not None else None)
     return agent
@@ -294,13 +294,14 @@ def reading_key(model_id: str, jpg: bytes, text_layer: str) -> str:
 async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total: int, *,
                           run_id: Optional[int] = None,
                           reuse: Optional[Callable[[str], Optional[tuple]]] = None,
-                          closer_allowed: Callable[[], bool] = lambda: True) -> PageResult:
+                          closer_allowed: Callable[[], bool] = lambda: True,
+                          on_wait: Optional[Callable[[float], Awaitable[bool]]] = None) -> PageResult:
     """Read one page. A page read before the same way, in another of the owner's runs, is reused with no model call
     (`reuse` looks it up). `closer_allowed` says whether the filing's cap leaves room for a closer look. Every failure of this page's own work comes back as a failed result;
     only a cancellation is raised, after the page's record is kept."""
     started = time.monotonic()
     result = PageResult(page)
-    log = loop.CallLog(run_id, SOURCE, model_id, page=page)
+    log = loop.CallLog(run_id, SOURCE, model_id, page=page, on_wait=on_wait)
     with loop.recording(log), capture_run_messages() as messages:
         try:
             blank, jpg, text_layer = await asyncio.to_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
@@ -319,7 +320,9 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
             if text_layer:
                 header += _WITH_TEXT_LAYER.format(text=text_layer)
             prompt = [header, BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
-            run = await asyncio.wait_for(agent.run(prompt), timeout=PAGE_TIMEOUT_SECONDS)
+            # Each call has its own limit; the rest is for waiting out an outage, so a page is not lost to it.
+            run = await asyncio.wait_for(agent.run(prompt),
+                                         timeout=PAGE_TIMEOUT_SECONDS + resilience.OUTAGE_PATIENCE)
             content = run.output.model_dump()
             if content["rotation"]:
                 turn = await _check_turn(agent, model_id, pdf_path, page, total, content["rotation"], result,
@@ -341,7 +344,7 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
             result.content = content
             if result.check_error or (content.get("closer_look") or {}).get("error"):
                 result.reading_key = None   # a check that failed is tried again next time, not reused
-        except asyncio.TimeoutError:
+        except (asyncio.TimeoutError, resilience.CallTookTooLong):
             result.error = "The model took too long to read this page."
             result.error_detail = f"No answer within {PAGE_TIMEOUT_SECONDS:g} seconds."
         except UnexpectedModelBehavior as exc:
@@ -371,13 +374,21 @@ async def transcribe_pages(agent, model_id: str, pdf_path: str, pages: list[int]
                            reuse: Optional[Callable[[str], Optional[tuple]]] = None,
                            on_page: Callable[[PageResult], Awaitable[None]],
                            concurrency: int = CONCURRENCY,
-                           should_stop: Callable[[], bool] = lambda: False) -> TranscriptionSummary:
+                           should_stop: Callable[[], bool] = lambda: False,
+                           on_wait: Optional[Callable[[float], Awaitable[None]]] = None) -> TranscriptionSummary:
     """Transcribe `pages` with `agent` (from `build_agent`), at most
     `concurrency` at once. `on_page` saves each result as it finishes. An
     unexpected error cancels the other pages, waits for them to stop, then
     is raised (inside an ExceptionGroup). Once `should_stop` says so, no
     further page is started: the pages under way finish and are saved, and
-    the rest are counted in `summary.skipped`."""
+    the rest are counted in `summary.skipped`. A page waiting for a model service
+    that is down stops waiting then too; `on_wait` hears of each such wait."""
+    should_stop = stopping.steady(should_stop)
+
+    async def keep_waiting(seconds: float) -> bool:
+        if on_wait is not None:
+            await on_wait(seconds)
+        return not await stopping.asked(should_stop)
     gate = asyncio.Semaphore(concurrency)
     summary = TranscriptionSummary()
     closer_left = [MAX_CLOSER_LOOKS]
@@ -388,11 +399,11 @@ async def transcribe_pages(agent, model_id: str, pdf_path: str, pages: list[int]
 
     async def one(page: int) -> None:
         async with gate:
-            if should_stop():
+            if await stopping.asked(should_stop):
                 summary.skipped += 1
                 return
             result = await transcribe_page(agent, model_id, pdf_path, page, total, run_id=run_id, reuse=reuse,
-                                           closer_allowed=closer_allowed)
+                                           closer_allowed=closer_allowed, on_wait=keep_waiting)
         if result.content is None:
             summary.failed[page] = result.error or "The page could not be read."
         elif result.blank:

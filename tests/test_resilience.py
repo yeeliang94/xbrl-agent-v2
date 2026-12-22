@@ -8,7 +8,7 @@ from pydantic_ai.exceptions import ModelConnectionError, ModelHTTPError, ModelQu
 from pydantic_ai.messages import ModelResponse, TextPart, ThinkingPart, ToolCallPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
-from app.agents import loop, resilience
+from app.agents import loop, resilience, stopping
 from app.models import factory
 from app.runs.events import list_events
 
@@ -261,7 +261,7 @@ async def test_instant_stop_cancels_inflight_model_request(monkeypatch):
     import asyncio
     import time
 
-    monkeypatch.setattr(loop, "STOP_POLL_SECONDS", 0.05)
+    monkeypatch.setattr(stopping, "STOP_POLL_SECONDS", 0.05)
     stop_flag = False
 
     async def slow_model(messages, info: AgentInfo) -> ModelResponse:

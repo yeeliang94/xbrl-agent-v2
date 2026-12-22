@@ -53,16 +53,16 @@ def _has_table(note: dict) -> bool:
     return any(b["kind"] == "table" for b in note["blocks"])
 
 
-def look_groups(conn, run_id: int) -> list[list[int]]:
+def look_groups(conn, run_id: int, done: frozenset = frozenset()) -> list[list[int]]:
     """The placed notes split for formatting sessions that run side by side: whole fields only (a preview
     draws the whole field), only fields holding a table, balanced by the number of table notes. Plain prose
-    keeps the house look and needs no session."""
+    keeps the house look and needs no session. A field whose notes are all in `done` is left out."""
     by_field: dict[str, list[dict]] = {}
     for n in store.run_notes(conn, run_id, blocks=True):
         if n["field"]:
             by_field.setdefault(n["field"]["node_uuid"], []).append(n)
     work = [(sum(_has_table(n) for n in notes), [n["id"] for n in notes]) for notes in by_field.values()
-            if any(_has_table(n) for n in notes)]
+            if any(_has_table(n) for n in notes) and not {n["id"] for n in notes} <= done]
     if not work:
         return []
     total = sum(w for w, _ in work)

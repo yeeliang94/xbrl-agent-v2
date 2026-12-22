@@ -152,7 +152,7 @@ async def test_a_failed_agent_is_named_with_its_statements_the_next_runs_and_a_r
     assert (status, stage) == ("failed", "failed")
     assert error.startswith("The statement of financial position (Group figures) could not be filled: no figure "
                             "was saved.")
-    assert [e for _, e, _ in fake.runs] == ["Group", "Company"]   # the failure did not stop the Company
+    assert {e for _, e, _ in fake.runs} == {"Group", "Company"}   # the failure did not stop the Company
     assert _saved_statements(run_id, "Company") == {"SOFP"} and _saved_statements(run_id, "Group") == set()
     assert [e["data"]["entity"] for e in _finished_events(run_id)] == ["Company"]   # a failed agent marks nothing
 
@@ -177,6 +177,7 @@ async def test_a_group_run_fills_and_checks_both_entities_and_records_each_agent
             in messages)
     assert await worker.run_once()
     assert _stage(run_id) == ("in_review", "done", None)
+    fake.runs.sort(key=lambda r: r[1] != "Group")   # they start side by side, in either order
     assert [(s, e) for s, e, _ in fake.runs] == [(("SOFP",), "Group"), (("SOFP",), "Company")]
     group_prompt = fake.runs[0][2]
     assert "MFRS, Group figures only." in group_prompt

@@ -36,8 +36,8 @@ show_section and lookup_definitions explain the template; the first message hold
 with its id. save_figures, clear_figures and move_figures change figures; each names the comments it \
 answers, and each result ends with the server's own count of what this round has changed so far, per \
 comment and elsewhere. run_checks runs the checks and names any that passed when the round began and fail \
-now. answer_comment records your answer to a comment. leave_comment asks a person to look at something you \
-did not change. add_up adds numbers exactly. {workbench} The page tools and save_figures, clear_figures, \
+now. answer_comment records your answer to a comment. leave_comment asks a person to decide something \
+you did not change. {asking} add_up adds numbers exactly. {workbench} The page tools and save_figures, clear_figures, \
 move_figures and answer_comment take a note: describe each step there in one plain sentence, what you are \
 doing and why, in your own words, because the person follows the round by it. Every word you write is \
 read by a person: notes, reasons, comments, answers, guidance lines and your summary. Write a note as a status \
@@ -148,7 +148,7 @@ def instructions(workbench_on: bool, why: str = "", guidance: str = "", *, notes
     workbench = (figures_instructions.WORKBENCH_ON if workbench_on
                  else figures_instructions.WORKBENCH_OFF.format(why=why.rstrip(".") + "."))
     text = INSTRUCTIONS.format(workbench=workbench, figure_principles=_FIGURE_PRINCIPLES, saving=_SAVING,
-                               brief=figures_instructions.BRIEF)
+                               brief=figures_instructions.BRIEF, asking=figures_instructions.ASKING)
     if notes:
         text += "\n" + NOTES.format(placing=_NOTE_PLACING, look=_NOTE_LOOK)
     if numeric:

@@ -27,7 +27,7 @@ class AgentComment(BaseModel):
                                                                "on several: its code, such as SOPL.")
     entity: Optional[Literal["Group", "Company"]] = Field(default=None, description=(
         "Group or Company: whose figures. Leave it out for the columns you work on."))
-    text: str = Field(description="What a person should look at and why, in one or two plain sentences.")
+    text: str = Field(description="What the person should decide and why, in one or two plain sentences.")
 
 
 def _target(deps, entry: AgentComment) -> tuple[Optional[dict], str, str]:
@@ -56,8 +56,8 @@ def _target(deps, entry: AgentComment) -> tuple[Optional[dict], str, str]:
 
 def leave_comment(ctx: RunContext, comments: list[AgentComment]) -> str:
     """Leave a comment for a person on a figure, a line (every year of a field) or the statement:
-    something they should look at that you did not change, such as a figure the report does not settle or
-    one a person typed that looks wrong. Up to 10 at a time."""
+    a question whose answer could change what is filed, such as an amount the report states two ways or one a
+    person typed that looks wrong. Up to 10 at a time."""
     deps = ctx.deps
     if not comments:
         return "Give at least one comment."

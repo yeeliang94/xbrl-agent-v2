@@ -23,7 +23,7 @@ from app import db
 from app.agents import loop
 from app.documents import store as documents
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.reading import reader, store, transcribe
 from app.reading.map_schema import statement_name
@@ -115,9 +115,17 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
         with db.connect() as conn:
             return store.earlier_reading(conn, run_id, key)
 
+    told = [float("-inf")]
+
+    async def on_wait(seconds: float) -> None:
+        if seconds >= loop.LONG_WAIT and time.monotonic() - told[0] >= 60:   # pages wait side by side: say it once
+            told[0] = time.monotonic()
+            await transcribe.drained(_event, run_id, job_id, "notice", "The model service is not answering. "
+                                     f"Trying again in {round(seconds)} seconds.")
+
     summary = await transcribe.transcribe_pages(agent, model_id, str(path), waiting, total, run_id=run_id,
                                                 reuse=earlier,
-                                                on_page=on_page, should_stop=lambda: stop_requested(run_id))
+                                                on_page=on_page, on_wait=on_wait, should_stop=lambda: stop_requested(run_id))
     with db.connect() as conn:
         progress = store.progress(conn, run_id)["pages"]
     logger.info("Run %s: transcription finished in %.0f s: %s read, %s blank, %s failed.", run_id,
@@ -148,7 +156,7 @@ def _report_map(run_id: int, job_id: Optional[int], doc_map: dict, open_points: 
         first, last = min(n["first_page"] for n in notes), max(n["last_page"] for n in notes)
         _event(run_id, job_id, "found", f"{len(notes)} notes, pages {first} to {last}.", pages=[first, last])
     if open_points:
-        _event(run_id, job_id, "notice", f"{counted(len(open_points), 'point')} about the notes list "
+        _event(run_id, job_id, "notice", f"{counted(len(open_points), 'point')} about the document map "
                f"{'is' if len(open_points) == 1 else 'are'} left for review.",
                {"open_points": open_points})
 
@@ -197,6 +205,11 @@ async def run_reading(run_id: int, job_id: Optional[int] = None, *, transcriptio
     _event(run_id, job_id, "finished", "The document map is saved. Setup is ready.",
            model_usage.run_totals(run_id))
     logger.info("Run %s: the read stage is done.", run_id)
+
+
+@gives_up(documents.READ_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
 
 
 @handler(documents.READ_JOB)

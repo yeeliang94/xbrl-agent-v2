@@ -226,6 +226,8 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   // The figure or note open from For review, and its place in that list.
   const queue = extracting ? [] : queueOf(sideNeeds?.items);
   const at = queueIndex(queue, section === "notes" ? null : selection, section === "notes" ? noteView : null, screen.opened);
+  // A line's two years are one question: Right on either answers both.
+  const together = queue.flatMap((i) => (i.figure_ids && i.figure_ids.length > 1 ? [i.figure_ids] : []));
   // Right on a figure in the list opens the next one (or the one before, at the end of the list).
   const onConfirmed = () => {
     const next = at >= 0 ? queue[at + 1] ?? queue[at - 1] : undefined;
@@ -250,9 +252,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   } else if (section === "placement") {
     body = <PlacementSide note={notes.notes.find((n) => n.id === mapNote) ?? null} notes={notes.notes} fields={mapFields} placement={placement} busy={busy} working={notesWorking} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (section === "notes" && noteView) {
-    body = <NoteSide runId={runId} data={notes} view={noteView} sel={noteSel} onSelect={selectNote} busy={busy} working={notesWorking} onChanged={data.refresh} onOpenNote={(id) => showNote({ kind: "note", id })} />;
+    body = <NoteSide runId={runId} data={notes} view={noteView} sel={noteSel} onSelect={selectNote} together={together} comments={comments} busy={busy} working={notesWorking} onChanged={data.refresh} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (statement && code) {
-    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} sheet={sheet} onSheet={(i) => openSheet(i, true)} />;
+    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} together={together} sheet={sheet} onSheet={(i) => openSheet(i, true)} />;
   }
   if (shownTab !== "needs" && shownTab !== "comments" && shownTab !== "activity" && at >= 0 && body) {
     body = (

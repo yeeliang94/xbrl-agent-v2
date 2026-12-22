@@ -261,3 +261,11 @@ def test_a_reading_key_changes_with_the_picture_the_text_layer_or_the_model():
     assert len({key, transcribe.reading_key("gpt-6-luna", b"jpg2", "text"),
                 transcribe.reading_key("gpt-6-luna", b"jpg", "text2"),
                 transcribe.reading_key("claude-haiku-5-5", b"jpg", "text")}) == 4
+
+
+def test_an_added_note_takes_its_place_by_page_and_number():
+    from app.reading.map_schema import DocumentMap, MapCorrection, Note
+    doc_map = DocumentMap.model_construct(notes=[Note(number=n, title=n, first_page=9, last_page=9) for n in ("4", "10")],
+                                          statements=[], note_gaps=[], other_sections=[])
+    out = MapCorrection(notes=[Note(number="5", title="5", first_page=9, last_page=9)]).applied_to(doc_map)
+    assert [n.number for n in out.notes] == ["4", "5", "10"]

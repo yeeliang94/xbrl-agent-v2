@@ -91,6 +91,19 @@ describe("Run screen", () => {
     expect(await screen.findByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("answers both years of a line with one Right", async () => {
+    const asked = comment({ id: 9, author_kind: "agent", text: "Is this a deposit?", target: { ...comment().target, kind: "line", concept_uuid: "orecv", period: null, figure_id: null } });
+    const both = { ...needs, items: needs.items.map((i) => (i.kind === "unsure" ? { ...i, title: "Other receivables", figure_ids: [18, 19] } : i)) };
+    const fetch = mockFetch(routes({}, { "GET /api/runs/1/needs-you": { body: both }, "GET /api/runs/1/comments": { body: { comments: [asked] } }, "POST /api/runs/1/figures/18/confirm": { body: { figure: {} } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Other receivables"));
+    // The agent's comment on the whole line is part of this question, so it shows before Right closes it.
+    expect(await screen.findByText("Is this a deposit?")).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Both years" })).getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/18/confirm")).toHaveLength(1));
+    expect(JSON.stringify(posts(fetch, "/api/runs/1/figures/18/confirm")[0])).toContain("19");
+  });
+
   it("opens a failed check on its line in the template, with the check's explanation", async () => {
     const fetch = mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);

@@ -1110,3 +1110,53 @@ Owner approved `prototypes/livelier/`. The new rules are in `docs/design.md` (St
   a live run with the alignment check clean on every changed screen. Reviewed by Codex, Greptile and an
   independent agent; valid findings fixed. **Not run:** Playwright; the motion was not watched at full
   speed; high contrast needs a Windows run.
+
+## The agents' harness: faster, sturdier, checked twice (22 December 2026)
+
+Branch `harness-speed-and-ux-upgrades`. A review of 45 benchmark filings found the agents sound and the
+machinery around them wasteful or fragile. The owner asked for every recommendation to be built.
+
+- **Tools and ordering.** Tools that save or check run one at a time, in the order asked, so a check always
+  sees the save before it; tools that only look still run side by side. A call whose meaning is plain but
+  whose shape is wrong is put in shape (`app/agents/tooling.py`). Refused calls are counted on the outcome.
+  The Reader is given the layout codes and corrects its map with only what changes (`correct_map`).
+- **Recovery.** A busy database no longer ends a run. An outage of a service that has answered before is
+  waited out for up to ten minutes, and the wait does not use up the agent's own time (`budget.Clock`). A
+  hung call is cut off after 4 minutes, then 5. The figures and notes agents take up their conversation after a
+  stop or a failure (`app/agents/resume.py`); the Reader and the reports agent start afresh. A failed notes
+  session no longer reruns the finished ones. A job cut short by more than three server stops is given up.
+- **Printed lines.** The code works out which printed lines the saved figures stand for
+  (`app/extraction/accounting.py`); the agent explains only what is left.
+- **Second reading.** A second figures agent works on a copy of the database beside the first
+  (`app/extraction/second.py`). The code compares the two and leaves a comment only where they differ. It
+  shows only its start, end and result in the activity; its figures are kept in `second-reading-<statements>.json`. It never
+  changes a figure and never fails the filing.
+- **Several filings at once.** Six agents at once and 16 model calls at once on the whole server, both
+  shared by filing.
+- **Checks:** server tests 1,314 passed, 18 live ones left out; web build passed; web tests 410 passed (no web
+  change). Six live filings on Haiku with the final code, one at a time, against the nine of 18 December: agent
+  time (median) 139, 104 and 111 seconds a document, from 174, 154 and 157; same accuracy; no failed model call;
+  the Reader's first map saved 6 of 6 times, from 0 of 9. Cost a filing rose to $0.15-0.18, from
+  $0.13-0.17: the second reading is about $0.03. It agreed in 3 filings and left 1 or 2 differences in the other 3.
+  Three filings at once also finished, before the review fixes. A filled mTool workbook showed no problems in
+  `mtool-check`. Reviewed by four agents and Codex; valid findings fixed, the fixes not reviewed again.
+- **Seen on screen afterwards:** three more live filings of one report through the app's own screens, workbook
+  filled and checked. Two faults fixed. The Reader could leave a page out of every section (5 of 64 saved maps,
+  most before this work), so signing directors were reported as not shown: the save now names such pages, and the
+  Reader corrects the section or says what the page is (`lone_pages`). The second reading's activity entry now
+  shows its start, end and real time. Server tests 1,316 passed; web build passed; web tests 411 passed. One
+  reviewer; its four findings fixed, the fixes not reviewed again.
+- **Not reduced:** open comments a filing, 9 to 17 (8 to 17 before).
+- **For review, cut to decisions** (owner asked, 22 December): 17 to 25 items a filing in three live Haiku filings,
+  from 105 to 128. A line filed under other words is listed only when it sits in an "other" field the report does not
+  call other, or is a statement line filed whole in one detail field (`app/review/unlike.py`); the rest show on the
+  statement. Both years are one question, an agent's comment on an unsure figure is part of it, and Right answers
+  what was shown. A figure's reason now shows beside it whether sure or not, and a look that could not be told from
+  the page shows on its note only. The agents are told a comment is for a decision (`ASKING`). Measured on 22 saved
+  filings against the answer keys: one filing held wrong amounts the list no longer names (equipment put in the wrong
+  two fields). Lines the keys do not score (owners of the parent, changes in equity, the two numeric notes) could not
+  be measured. Two reviewers and Codex; valid findings fixed, the fixes not reviewed again. Not taken: checks for
+  opposite words such as "due from" and "due to", since rules on labels are the last resort here.
+- **Still in the list on Haiku:** some notices about rules mTool cannot draw, and the same source fault told twice.
+- **Not run:** Playwright, Windows, the company gateway, Group or MPERS filings live, models other than Haiku, a
+  real outage or server stop during a live filing.

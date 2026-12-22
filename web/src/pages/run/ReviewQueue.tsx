@@ -26,7 +26,7 @@ export function queueIndex(queue: NeedsYouItem[], selection: Selection, note: No
     if (selection?.kind !== "cell" || item.note_id || item.report_id) return false;
     return (
       item.concept_uuid === selection.concept_uuid &&
-      (item.period ?? "CY") === selection.period &&
+      ((item.period ?? "CY") === selection.period || (selection.figure_id != null && item.figure_ids?.includes(selection.figure_id) === true)) &&
       (item.entity_scope ?? "Company") === selection.entity_scope &&
       (!item.statement || item.statement === selection.statement)
     );

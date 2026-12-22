@@ -44,7 +44,7 @@ const noteComments = (comments: Comment[], id: number) => comments.filter((c) =>
 /** What waits for a person on a note: its labels and its open comments. */
 export function noteCount(n: NoteSummary, reports: NoteReport[], comments: Comment[]): number {
   const f = noteFlags(n, reports);
-  return Number(f.tooLong) + Number(f.check) + Number(f.placement) + f.gaps.length + Number(f.notPlaced) + noteComments(comments, n.id).length;
+  return Number(f.tooLong) + Number(n.format_state === "check_formatting") + Number(f.placement) + f.gaps.length + Number(f.notPlaced) + noteComments(comments, n.id).length;
 }
 
 /** A list entry. A part of a split note carries its title and part apart, so a narrow list still tells the parts apart. */

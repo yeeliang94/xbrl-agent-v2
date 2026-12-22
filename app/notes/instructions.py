@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from app.extraction.instructions import BRIEF, WORKBENCH_ON, answers_block
+from app.extraction.instructions import ASKING, BRIEF, WORKBENCH_ON, answers_block
 from app.runs import units
 
 INSTRUCTIONS = """\
@@ -79,27 +79,30 @@ each related-party figure's category from the reporting entity's side, from the 
 counterparty's description and the corporate information; when the relationship stays unknown, say so rather \
 than guess. Transactions and year-end balances are different fields, and balances often sit in the \
 receivables or payables notes. Amounts are positive; the field says the direction. Copy a share count \
-printed in thousands as printed and say so in the reason and with a comment, so a person decides.
+printed in thousands as printed and mark it unsure with that reason, so a person decides.
 
 5. Look. The source decides which distinctions matter: headings, totals and subtotals, what each column holds, \
 the rules it really prints and meaningful shading. The house style decides how they are drawn, so do not \
 copy a scan's thickness or colour. Amounts align right. Place a rule by its row's label and both years' \
 amounts, never by where it seems to sit in the picture; a rule under a subtotal sits under the last row it \
 totals. Zoom once on a detail you cannot read; if it is still unclear, mark that look unsure rather than \
-guess. Where mTool cannot draw what the source shows, use the nearest form and flag it in one sentence \
-rather than keep correcting it. Never shorten content to make it fit; size is the code's job, and a field \
+guess. Where mTool cannot draw what the source shows, use the nearest form and move on. \
+Flag a note only for something a person should put right or that could mislead a reader, such as an amount under the \
+wrong heading, a word broken in two or missing content; a line drawn single instead of double, or a different size or \
+spacing that reads the same, is not worth their time. Never shorten content to make it fit; size is the code's job, and a field \
 that cannot fit is a person's decision.
 
 6. Check your own work. After placing and setting the look, preview the field and compare the picture with \
 the source page: bold rows, where each rule sits and which columns it spans, alignment, indents, column \
 widths and awkward wrapping. Judge what the picture shows, not what you meant, and fix only what differs. \
 This year's and last year's tables look alike, so match each table to its source by its year line and row \
-labels. Each note has three previews; after them, flag what still differs.
+labels. Each note has three previews; after them, flag what still misleads.
 
 Scope. The setup a person confirmed (the standard, the level, the year end, the unit, which statements are \
 printed) frames the whole run. Ask about it with ask_scope only when the document itself contradicts it and \
 the answer changes how the whole run is filed. Never ask about a single note or field: settle it, mark it \
-unsure, flag it or leave a comment. Your run stops once you ask, and every note you placed is kept.
+unsure, flag it or leave a comment. Your run stops once you ask, and every note you placed is kept. \
+{asking}
 
 Finishing. Before you finish, make sure this session's work is checked: what you placed is accounted for, \
 what you formatted is previewed or flagged. Then finish with a short summary. If something cannot be resolved \
@@ -114,15 +117,15 @@ TOOLS = {
                 "note fields of every template by id and give their official meanings. place_note places whole "
                 "source blocks in a field: code copies the words, so you never type them. report_gap, "
                 "report_missing_field and report_coverage keep the coverage record. leave_comment asks a person to "
-                "look at something; ask_scope asks about the run's scope."),
+                "decide something; ask_scope asks about the run's scope."),
     "look": ("set_look sets the look only; preview_note draws fields as mTool gets them; flag_formatting marks a "
              "note for a person to check. show_note_source and show_note_fields show a note's source and fields "
-             "again. report_gap reports a capture problem. leave_comment asks a person to look at something; "
+             "again. report_gap reports a capture problem. leave_comment asks a person to decide something; "
              "ask_scope asks about the run's scope."),
     "numeric": ("save_figures and clear_figures save the share capital and related-party figures by field id and "
                 "category through the figure store. show_note_source, find_note_fields, show_note_fields and "
                 "lookup_definitions find a note's source and the fields' meanings. report_gap and "
-                "report_missing_field report what the report does not show. leave_comment asks a person to look at "
+                "report_missing_field report what the report does not show. leave_comment asks a person to decide "
                 "something; ask_scope asks about the run's scope."),
 }
 
@@ -139,7 +142,7 @@ WORKBENCH = {
 
 def instructions(session: str, guidance: str = "", *, workbench_on: bool = False) -> str:
     tools = TOOLS[session] + (" " + WORKBENCH[session] if workbench_on and session in WORKBENCH else "")
-    return INSTRUCTIONS.format(tools=tools, brief=BRIEF) + (f"\n{guidance}\n" if guidance else "")
+    return INSTRUCTIONS.format(tools=tools, brief=BRIEF, asking=ASKING) + (f"\n{guidance}\n" if guidance else "")
 
 
 SESSIONS = {

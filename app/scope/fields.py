@@ -109,6 +109,12 @@ def setup_version(conn: sqlite3.Connection, run_id: int) -> int:
     return int(row["version"]) if row is not None and row["version"] is not None else 1
 
 
+def last_change(conn: sqlite3.Connection, run_id: int) -> int:
+    """The run's last event that changed its setup or answered a question: what every agent's work rests on."""
+    return int(conn.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND kind IN "
+                            "('setup_changed', 'answered')", (run_id,)).fetchone()[0])
+
+
 def setup_value(conn: sqlite3.Connection, run_id: int, field: str, statement: Optional[str] = None) -> str:
     """The run's confirmed value for a field, as a question's choice holds it."""
     if field in _SETUP_QUERIES:

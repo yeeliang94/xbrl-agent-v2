@@ -448,7 +448,7 @@ wrong (section 4.5).
 | 1. Upload | Code | The PDF is stored and each page is looked at once. Uploads are PDF only (section 9) |
 | 2. Read | Reader | Pages and the document map are saved. Setup is suggested |
 | 3. Setup | The user | The user confirms. This is the only required stop |
-| 4. Extract | Figures agent and notes agent, side by side | Both have finished or failed |
+| 4. Extract | Figures agent and notes agent, side by side; a second figures agent on a copy, compared by code | Both have finished or failed |
 | 5. Check | Code | Check results are saved |
 | 6. Auto-review | Reviewer | Runs only if a check fails or a note is unplaced |
 | 7. Human review | The user | Correction rounds repeat as often as needed |

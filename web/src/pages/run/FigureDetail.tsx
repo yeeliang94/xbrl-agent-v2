@@ -23,9 +23,19 @@ export interface DetailProps {
   onChanged: () => Promise<void>;
   onSelect: (selection: Selection) => void;
   onComment: (text: string, scope: CommentScope) => Promise<void>;
+  /** The figures each review item asks about at once, by item: Right on one answers the others with it. */
+  together?: number[][];
   /** Right was saved: the review panel moves on to the next item for review. */
   onConfirmed?: () => void;
 }
+
+/** The other figures a review item asks about along with this one, or none. */
+export const otherYears = (together: number[][] | undefined, figureId: number | null | undefined): number[] =>
+  (figureId == null ? undefined : together?.find((ids) => ids.includes(figureId)))?.filter((id) => id !== figureId) ?? [];
+
+/** What the agent said about the other years this answer covers, where it is not what it said about this one. */
+export const otherReasons = (row: StatementRow, cell: Cell | undefined, also: number[]): string[] =>
+  [...new Set(Object.values(row.cells).filter((c) => c.figure_id !== null && also.includes(c.figure_id) && c.reason && c.reason !== cell?.reason).map((c) => c.reason))];
 
 /** Done on an agent's comment, shown where it points. */
 export function AgentComments({ runId, comments, onChanged, label = "Agent" }: { runId: number; comments: Comment[]; onChanged: () => Promise<void>; label?: string }) {
@@ -120,7 +130,7 @@ function FromWorkbook({ cell, busy, onKeep }: { cell: Cell; busy: boolean; onKee
 
 /** One figure: its value (editable by a person), its field, the agent's doubts, and Right or Wrong. */
 export function FigureDetail({ row, column, sheetLink = null, ...props }: DetailProps & { row: StatementRow; column: StatementColumn; sheetLink?: ReactNode }) {
-  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed } = props;
+  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed, together } = props;
   const toast = useToast();
   const cell = row.cells[column.key];
   const place = cellPlace(statement, row, column);
@@ -186,9 +196,10 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     });
   }
 
+  const also = otherYears(together, cell?.figure_id);
   function choose(next: "right" | "wrong") {
     setVerdict(next);
-    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!)).then((saved) => saved && onConfirmed?.());
+    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!, also, agentComments.map((c) => c.id))).then((saved) => saved && onConfirmed?.());
   }
 
   return (
@@ -258,7 +269,10 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
           }}
         />
       )}
-      {cell?.certainty === "unsure" && cell.reason && <p className="why">{cell.reason}</p>}
+      {cell?.reason && <p className="why">{cell.reason}</p>}
+      {otherReasons(row, cell, also).map((reason) => (
+        <p className="why" key={reason}>{reason}</p>
+      ))}
       {cell && fromWorkbook && <FromWorkbook cell={cell} busy={busy} onKeep={() => cell.figure_id && void act(() => api.confirmFigure(runId, cell.figure_id!))} />}
       {cell?.lines_sum !== null && cell?.lines_sum !== undefined && cell.lines_sum !== cell.value && (
         <p className="why">The lines saved under it add up to {formatAmount(cell.lines_sum)}.</p>
@@ -267,9 +281,9 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
       <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
       {!busy && editable && cell?.figure_id && (
         <div className="frow">
-          <span>This figure</span>
+          <span>{also.length ? "Both years" : "This figure"}</span>
           <Segmented
-            label="This figure"
+            label={also.length ? "Both years" : "This figure"}
             options={[
               { value: "right", label: "Right" },
               { value: "wrong", label: "Wrong" },

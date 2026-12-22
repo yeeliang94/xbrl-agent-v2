@@ -87,6 +87,7 @@ async def test_an_mpers_group_run_fills_and_checks_both_entities_on_the_equity_g
     run_id, fake = run({**ALL_FIVE, "standard": "MPERS", "level": "Group"})
     assert await worker.run_once()
     assert _stage(run_id) == ("in_review", "done", None)
+    fake.runs.sort(key=lambda r: r[1] != "Group")   # they start side by side, in either order
     assert [(s, e) for s, e, _ in fake.runs] == [(tuple(ORDER), "Group"), (tuple(ORDER), "Company")]
     assert "MPERS, Group figures only." in fake.runs[0][2] and "This statement is a grid" in fake.runs[0][2]
     assert _saved_statements(run_id, "Group") == _saved_statements(run_id, "Company") == set(ORDER)
@@ -141,6 +142,7 @@ async def test_an_mpers_group_run_with_retained_earnings_fills_both_entities(run
     run_id, fake = run({**MPERS_SORE, "level": "Group"})
     assert await worker.run_once()
     assert _stage(run_id) == ("in_review", "done", None)
+    fake.runs.sort(key=lambda r: r[1] != "Group")   # they start side by side, in either order
     assert [(s, e) for s, e, _ in fake.runs] == [(tuple(ORDER), "Group"), (tuple(ORDER), "Company")]
     assert "statement of retained earnings" in fake.runs[0][2]
     assert _saved_statements(run_id, "Group") == _saved_statements(run_id, "Company") == set(ORDER)

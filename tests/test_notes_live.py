@@ -21,6 +21,8 @@ keys are not committed: a document whose key or PDF is missing is skipped. Doc 4
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import json
 import os
 import shutil
@@ -136,7 +138,7 @@ async def test_notes_are_placed_at_least_as_well_as_v1(name, attempt, monkeypatc
         setup.confirm(conn, run, body, page_count, OWNER)
 
     started = time.monotonic()
-    assert await worker.run_once(busy_kinds=WAITS)
+    assert await worker.run_once(running=[SimpleNamespace(kind=k, run_id=run_id) for k in WAITS])
     seconds = time.monotonic() - started
     with db.connect() as conn:
         kinds = [r[0] for r in conn.execute("SELECT kind FROM jobs WHERE run_id = ? AND status = 'done'", (run_id,))]

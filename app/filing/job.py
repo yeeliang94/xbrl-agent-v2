@@ -15,7 +15,7 @@ from app.filing import receipts
 from app.filing.fill import FillError, fill_workbook
 from app.filing.investigate import job as investigate, store as placements
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.runs.events import add_event
 from app.utils.paths import output_dir
 from app.workbook.xlsx_cells import WorkbookUnreadable
@@ -95,6 +95,14 @@ def _investigate_if_needed(fill_id: int, run_id: int, report: dict) -> None:
             investigate.start(conn, fill_id, run_id)
     except Exception:
         logger.exception("Run %s: the investigation of fill %s could not be queued.", run_id, fill_id)
+
+
+@gives_up(receipts.JOB)
+def give_up(job: Job, sentence: str) -> None:
+    fill_id = int(job.payload["fill_id"])
+    receipts.failed(fill_id, sentence)
+    add_event(receipts.SOURCE, "failed", f"The mTool workbook was not filled. {sentence}", run_id=job.run_id,
+              job_id=job.id, data={"fill_id": fill_id})
 
 
 @handler(receipts.JOB)

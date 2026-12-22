@@ -16,11 +16,11 @@ import json
 from typing import Any, Callable, Optional, Sequence
 
 from app import db
-from app.agents import history, loop, page_question, pages, workbench
+from app.agents import history, loop, page_question, pages, resume, workbench
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
 from app.documents import store as documents
-from app.extraction import checking, instructions, outline as outline_mod, outline_text, tools
+from app.extraction import accounting, checking, instructions, outline as outline_mod, outline_text, progress, tools
 from app.extraction.state import COMPANY, NAME, FiguresDeps, budgeted
 from app.guidance import framing
 from app.figures import store
@@ -40,7 +40,7 @@ EXTRA_SECONDS = 20 * 60
 THINKING = "medium"
 PICTURE_BUDGET = 12
 TOOLS = (*pages.PAGE_TOOLS, page_question.ask_about_page, tools.find_fields, tools.show_section, tools.lookup_definitions, tools.save_figures,
-         tools.clear_figures, tools.add_up, checking.run_checks, checking.report_coverage, leave.leave_comment,
+         tools.clear_figures, tools.add_up, checking.run_checks, accounting.report_coverage, leave.leave_comment,
          ask.ask_scope)
 TEXT_TOOLS = history.PAGE_TEXT_TOOLS | frozenset({"find_fields", "show_section", "lookup_definitions"})
 NAMES = fields.STATEMENT_WORDS
@@ -103,6 +103,7 @@ def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = CO
                            max_steps=max_steps or limits(len(wanted))[0], job_id=job_id,
                            setup_version=version)
         existing = store.current_figures(conn, run_id, deps.entity)
+        basis = progress.basis(conn, run_id)
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],
                     "setup_changed": bool(r["setup_changed"])} for r in _answers(conn, run_id)]
     saved, starting, held = [], [], []
@@ -124,6 +125,9 @@ def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = CO
     # imported from a starting workbook (a statement typed in it in full leaves the agent nothing to save):
     # the finish and the job count them, and the checks and coverage are asked for again.
     deps.writes = len(saved) + len(starting) + len(held)
+    deps.resume = resume.Resume(f"{entity}|{'+'.join(wanted)}|{version}|{basis}", (
+        "The figures saved now:\n" + "\n".join([*starting, *saved, *(f"{h} (a person's, kept)" for h in held)])
+        if deps.writes else "No figure is saved now.") + "\nRun the checks again before you finish.")
     others = [f"{statement_name(s, printed[s][2])} on page(s) {', '.join(map(str, printed[s][0]))}" for s in STATEMENTS
               if s in printed and s not in wanted and printed[s][0] and printed[s][2] != "NotPrepared"]
     message = instructions.first_message(
@@ -178,7 +182,7 @@ def spec(model_id: str, bench: workbench.Workbench, deps: FiguresDeps, max_steps
                           output_type=checking.FinishReport, max_steps=max_steps or steps, max_seconds=seconds,
                           retries=4, thinking=THINKING,
                           code_tool=bench.on, history_processor=trimmer, output_validator=checking.finish,
-                          label=label, agent=agent)
+                          label=label, agent=agent, resume=deps.resume)
 
 
 async def run_figures(run_id: int, statement: str | Sequence[str], model_id: str, *, job_id: Optional[int] = None,

@@ -94,7 +94,8 @@ export function agentBlocks(events: RunEvent[], busy: boolean, stages?: RunStage
     const last = all[all.length - 1];
     const stage = agent ? AGENT_STAGES[source] : SOURCES[source]?.stage;
     const status = stages ? stageOf(stage) : busy ? "working" : "done";
-    const ended = all.some((e) => ENDS.has(e.kind));
+    const endings = all.filter((e) => ENDS.has(e.kind));
+    const ended = endings.length > 0;
     const progress = reading(all);
     let state: AgentState;
     let summary: string;
@@ -116,7 +117,9 @@ export function agentBlocks(events: RunEvent[], busy: boolean, stages?: RunStage
       state = "done";
       summary = progress ?? "Done";
     }
-    return { key, name, lines: lines.length ? lines : [last], state, summary, start: all[0].created_at, end: last.created_at };
+    return { key, name, lines: lines.length ? lines : [last], state, summary, start: all[0].created_at,
+      // A row written after the agent ended (what its reading showed once compared) is not its working time.
+      end: (endings[endings.length - 1] ?? last).created_at };
   });
 }
 

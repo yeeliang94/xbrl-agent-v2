@@ -16,7 +16,7 @@ from app.agents import loop
 from app.filing.investigate import agent, store
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.runs.events import add_event
 from app.settings import store as settings
@@ -100,6 +100,13 @@ async def run_investigation(fill_id: int, run_id: int, job_id: Optional[int] = N
            f"Places proposed for {len(deps.proposed)} of {counted(len(deps.figures), 'figure')}; check them before they are "
            "saved." if deps.proposed else "No place was found in the template for the figures the fill left out.",
            {"fill_id": fill_id, "proposed": len(deps.proposed), "figures": len(deps.figures)})
+
+
+@gives_up(JOB)
+def give_up(job: Job, sentence: str) -> None:
+    fill_id = int(job.payload["fill_id"])
+    _status(fill_id, "failed", sentence)
+    _event(int(job.run_id), job.id, "failed", f"The template investigation stopped: {sentence}", {"fill_id": fill_id})
 
 
 @handler(JOB)

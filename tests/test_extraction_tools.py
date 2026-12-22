@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import pytest
 from pydantic_ai import ModelRetry
 
-from app.extraction import agent, checking, coverage, tools
+from app.extraction import accounting, agent, checking, coverage, tools
 from app.extraction.tools import FigureSave, PrintedLine
 from tests import reading_fakes as fakes
 from tests.test_extraction_job import SETUP, read_run, signed_in  # noqa: F401 - the fixture
@@ -40,12 +40,26 @@ def test_advice_is_given_once_per_field_until_its_value_changes(deps):
     assert point in _save(deps, "FP-s147", 31)           # the value changed: said again
 
 
+def test_only_the_lines_no_saved_figure_stands_for_are_left_to_explain(deps):
+    ctx = SimpleNamespace(deps=deps, run_step=1)
+    tools.save_figures(ctx, [FigureSave(field="FP-s28", lines=[PrintedLine(label="Plant and equipment", page=2,
+                                                                          cy=1200)])])
+    out = checking.run_checks(ctx)
+    assert "'Trade payables' (page 2)" in out and "'Plant and equipment' (page 2)" not in out
+    skipped = coverage.CoverageLine(label="Trade payables", page=2, action="skipped", reason="A test.")
+    assert accounting.report_coverage(ctx, [skipped]).startswith("Every printed line is accounted for")
+    # A later change keeps the explanation, and a cleared figure opens its line again without being asked.
+    tools.clear_figures(ctx, [tools.FigureClear(field="FP-s28")])
+    assert "'Plant and equipment' (page 2)" in checking.run_checks(ctx) and len(deps.coverage_open) == 1
+
+
 def test_blank_required_fields_are_information_only(deps):
     _save(deps, "FP-s28", 1200)
     out = checking.run_checks(SimpleNamespace(deps=deps))
     assert "For information, required fields blank this year (blank is right when the report does not show it):" \
         in out
-    assert "unresolved" not in out and "coverage" not in out
+    blank = out.split("For information, required fields")[1].split("Passed:")[0].split(" printed lines are")[0]
+    assert "unresolved" not in blank and "coverage" not in blank
 
 
 def test_a_header_row_of_years_is_not_a_printed_line():
@@ -57,26 +71,43 @@ def test_a_header_row_of_years_is_not_a_printed_line():
     assert [p.label for p in printed] == ["Plant and equipment", "Deposits"]
 
 
+@pytest.fixture
+def _accounted(monkeypatch):
+    """The account of the printed lines is taken as given on the deps."""
+    monkeypatch.setattr(checking, "account", lambda deps, **_k: [])
+
+
 def _finish_deps(**state) -> SimpleNamespace:
-    base = dict(writes=2, checked_at=2, checks_open=[], coverage_open=[], coverage_at=2, refused_finish=False,
+    base = dict(writes=2, checked_at=2, checks_open=[], coverage_open=[], refused_finish=False,
                 max_steps=60, finish=None, event=lambda *a, **k: None)
     return SimpleNamespace(**{**base, **state})
 
 
-def test_figures_changed_since_the_coverage_report_send_the_finish_back():
-    deps = _finish_deps(coverage_at=1)
+def test_a_printed_line_neither_saved_nor_explained_sends_the_finish_back_naming_it(_accounted):
+    deps = _finish_deps(coverage_open=["'Trade payables' (page 2)"])
     with pytest.raises(ModelRetry) as refused:
         checking.finish(SimpleNamespace(deps=deps, run_step=5), checking.FinishReport(summary="x"))
-    assert "Figures changed since your last report_coverage, so report coverage again." in str(refused.value)
+    assert "'Trade payables' (page 2)" in str(refused.value)
     deps = _finish_deps()
     assert checking.finish(SimpleNamespace(deps=deps, run_step=5), checking.FinishReport(summary="x"))
 
 
-def test_only_failing_checks_left_allows_an_honest_finish_at_once():
+def test_only_failing_checks_left_allows_an_honest_finish_at_once(_accounted):
     honest = checking.FinishReport(summary="x", unresolved=["The report itself does not balance."])
     deps = _finish_deps(checks_open=["Balance: assets differ from equity and liabilities."])
     assert checking.finish(SimpleNamespace(deps=deps, run_step=5), honest) is honest
-    # With coverage out of date as well, the finish is sent back first.
-    stale = _finish_deps(checks_open=["Balance: differs."], coverage_at=1)
+    # With a printed line open as well, the finish is sent back first.
+    stale = _finish_deps(checks_open=["Balance: differs."], coverage_open=["'Cash' (page 2)"])
     with pytest.raises(ModelRetry):
         checking.finish(SimpleNamespace(deps=stale, run_step=5), honest)
+
+
+def test_advice_worked_out_by_a_refused_finish_is_still_given_by_the_next_check(deps, monkeypatch):
+    _save(deps, "FP-s28", 1200)
+    monkeypatch.setattr(accounting, "shared_face_fields", lambda *a: ["Two lines share a field."])
+    ctx = SimpleNamespace(deps=deps, run_step=1)
+    with pytest.raises(ModelRetry) as refused:
+        checking.finish(ctx, checking.FinishReport(summary="x"))
+    assert "share a field" not in str(refused.value)
+    assert "Two lines share a field." in checking.run_checks(ctx)
+    assert "Two lines share a field." not in checking.run_checks(ctx)

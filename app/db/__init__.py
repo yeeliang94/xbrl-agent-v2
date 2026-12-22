@@ -7,10 +7,11 @@ from __future__ import annotations
 
 import re
 import sqlite3
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Iterator
+from typing import Iterator, Optional
 
 from app.db import location
 from app.utils.paths import safe_path
@@ -28,9 +29,32 @@ def now() -> str:
     return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _open() -> sqlite3.Connection:
-    path = db_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
+# The copy the work under way reads and writes instead of the database, or None (`on_copy`).
+_COPY: ContextVar[Optional[Path]] = ContextVar("database_copy", default=None)
+
+
+@contextmanager
+def on_copy(path: Path) -> Iterator[None]:
+    """Everything done inside, threads and tasks it starts included, uses the copy at `path`, so it cannot
+    touch the run. Records of the work (events, model calls) still go to the database: `connect(live=True)`."""
+    token = _COPY.set(safe_path(path))
+    try:
+        yield
+    finally:
+        _COPY.reset(token)
+
+
+def copy_to(path: Path) -> None:
+    """A copy of the database as it stands now. Writers carry on meanwhile."""
+    with closing(_open(live=True)) as source, closing(sqlite3.connect(str(safe_path(path)))) as copy:
+        source.backup(copy)
+
+
+def _open(live: bool = False) -> sqlite3.Connection:
+    copy = None if live else _COPY.get()
+    path = copy or db_path()
+    if copy is None:   # a copy already removed is an error, never made anew
+        path.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(str(path), timeout=5.0, isolation_level=None)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA foreign_keys = ON")
@@ -40,10 +64,11 @@ def _open() -> sqlite3.Connection:
 
 
 @contextmanager
-def connect(*, immediate: bool = False) -> Iterator[sqlite3.Connection]:
+def connect(*, immediate: bool = False, live: bool = False) -> Iterator[sqlite3.Connection]:
     """A connection inside one transaction. `immediate=True` takes the write
-    lock at the start, for read-then-write steps that must not interleave."""
-    conn = _open()
+    lock at the start, for read-then-write steps that must not interleave.
+    `live=True` is the database itself, also for work done on a copy (`on_copy`)."""
+    conn = _open(live)
     try:
         conn.execute("BEGIN IMMEDIATE" if immediate else "BEGIN")
         yield conn
@@ -109,6 +134,7 @@ _ADDED_COLUMNS = (
     ("run_setup", "version", "INTEGER NOT NULL DEFAULT 1"),
     ("model_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("pages", "reading_key", "TEXT"),
+    ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

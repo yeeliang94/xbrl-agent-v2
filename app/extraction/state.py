@@ -40,10 +40,11 @@ class FiguresDeps(PageSource):
     writes: int = 0                       # save or clear calls that changed something
     checked_at: int = -1                  # `writes` when the checks last ran
     checks_open: list[str] = field(default_factory=list)   # action required at the last run_checks
-    coverage: Optional[list[dict]] = None   # the last coverage report, as given
-    coverage_open: Optional[list[str]] = None   # what it left unaccounted for; None until reported
-    coverage_at: int = -1                 # `writes` when coverage was last reported
-    covered: set = field(default_factory=set)   # the statements the last coverage report has lines for
+    explained: list = field(default_factory=list)   # the printed lines the agent explained (CoverageLine)
+    coverage: Optional[list[dict]] = None   # the account of the printed lines, saved and explained
+    coverage_advice: set = field(default_factory=set)   # its advice already given
+    coverage_open: Optional[list[str]] = None   # what it left unaccounted for; None until worked out
+    covered: set = field(default_factory=set)   # the statements the account has lines for
     refused_finish: bool = False
     finish: Optional[dict] = None
     asked: Optional[int] = None           # the scope question asked; the run stops after the tool
@@ -51,12 +52,13 @@ class FiguresDeps(PageSource):
     kept_by_person: set = field(default_factory=set)
     warned: set = field(default_factory=set)
     advised: dict = field(default_factory=dict)   # advice point -> the field's value when it was given
+    resume: Any = None                    # how this run is taken up after an interruption (app/agents/resume.py)
     actor_name: str = NAME                # who the figure store records for this agent's writes
     source: str = NAME                    # the events' source
     agent: Optional[str] = None           # the agent's name on its Activity rows, such as "Figures, Group"
 
     # What the notes on steps and time left ask for; the Reviewer says its own.
-    SOON_NOTE = "Save what is left, run the checks, report coverage and finish before they run out."
+    SOON_NOTE = "Save what is left, run the checks, explain the printed lines left and finish before they run out."
     LAST_NOTE = "Stop calling tools and finish now: say what you saved and list what is left in unresolved."
 
     @property
@@ -79,7 +81,7 @@ class FiguresDeps(PageSource):
 
     def event(self, kind: str, message: str, data: Optional[dict] = None, pages: Any = None) -> None:
         """A progress row for the run's activity, with the pages it concerns. Never ends the work.
-        Same rule as the shared loop's `_Recorder.event`: a person reads the message, so field ids become
+        Same rule as the shared loop's `Recorder.event`: a person reads the message, so field ids become
         names (`Outline.readable`), and the agent's own wording is kept in `data["raw"]` when it changed."""
         try:
             shown = self.outline.readable(message)

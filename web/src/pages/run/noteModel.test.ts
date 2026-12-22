@@ -90,7 +90,7 @@ describe("Notes list", () => {
     expect(groups.map((g) => g.name)).toEqual(["Corporate information", "Accounting policies", "List of notes", "Issued capital", "Related parties", "Not placed"]);
     expect(groups[1].items).toEqual([{ kind: "missing", id: 32, name: "Significant accounting judgements and estimates", count: 1 }]);
     expect(groups[4].items.map((i) => i.name)).toEqual(["Related parties, part 1", "Related parties, part 2"]);
-    expect(groups[2].count).toBe(3);
+    expect(groups[2].count).toBe(2);   // a look not told from the page shows on the note, not in its count
   });
 
   it("flags a too long field, a reduced tier, a gap and a note not placed", () => {

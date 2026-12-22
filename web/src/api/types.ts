@@ -533,6 +533,7 @@ export interface FigurePlace {
 
 export interface AlikeLine extends FigurePlace {
   figure_id: number;
+  figure_ids: number[];
   printed_label: string;
   field_label: string;
 }
@@ -543,6 +544,8 @@ export type NeedsYouItem = FigurePlace & {
   message: string;
   check?: string;
   comment_id?: number;
+  /** Every figure the item asks about: a line's two years are one question. */
+  figure_ids?: number[];
   count?: number;
   lines?: AlikeLine[];
 };

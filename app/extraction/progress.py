@@ -3,7 +3,7 @@
 
 A statement is finished for an entity when the agent's accepted finish
 covers it: the run completed, its checks ran after the last change, and its
-last coverage report, made after the last change, has lines for that
+account of the printed lines (`accounting.py`) has lines for that
 statement (`covered`). The job then writes one `finished` event per agent
 run whose data holds the `statements` it finished and the `entity` (step 4's
 events hold `statement` alone, for the Company). A failed agent run marks
@@ -29,7 +29,7 @@ from typing import Optional, Sequence
 from app.catalog.statements import NOT_PREPARED
 from app.extraction.state import COMPANY, FiguresDeps
 from app.runs.events import insert
-from app.scope.fields import ORDER, WHOLE_RUN, names_of
+from app.scope.fields import ORDER, WHOLE_RUN, last_change, names_of
 
 SOURCE = "extraction"
 
@@ -56,6 +56,13 @@ def finished(conn: sqlite3.Connection, run_id: int) -> set[tuple[str, str]]:
     return out
 
 
+def basis(conn: sqlite3.Connection, run_id: int) -> int:
+    """What the figures agent's conversation rests on, for taking it up again (`app/agents/resume.py`): the last
+    event that changed the setup, answered a question or asked for a statement again. A later one starts it afresh."""
+    redo = conn.execute("SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND kind = 'redo'", (run_id,))
+    return max(last_change(conn, run_id), int(redo.fetchone()[0]))
+
+
 def finished_for(conn: sqlite3.Connection, run_id: int, entity: str) -> tuple[str, ...]:
     """The statements finished for one entity, in order."""
     done = finished(conn, run_id)
@@ -64,7 +71,7 @@ def finished_for(conn: sqlite3.Connection, run_id: int, entity: str) -> tuple[st
 
 def covered(deps: FiguresDeps, completed: bool) -> tuple[str, ...]:
     """The statements an agent run's accepted finish covers (see the module's first paragraph)."""
-    if not completed or deps.checked_at != deps.writes or deps.coverage_at != deps.writes:
+    if not completed or deps.checked_at != deps.writes:
         return ()
     return tuple(s for s in deps.statements if s in deps.covered)
 

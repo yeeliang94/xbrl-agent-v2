@@ -43,18 +43,17 @@ from app import db
 from app.agents import loop
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
-from app.extraction import agent
+from app.extraction import agent, progress, second
 from app.figures import redo as figures_redo
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.runs import status as run_status
 from app.runs.events import add_event
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
-from app.extraction import progress
 from app.scope.fields import ORDER, setup_version
 from app.utils.words import counted
 
@@ -78,8 +77,9 @@ STOPPED_SENTENCE = "Stopped on request; the figures saved so far are kept."
 
 
 def stop_requested(run_id: int) -> bool:
-    """Read before each of the agent's steps, so a stop takes effect between steps."""
-    with db.connect() as conn:
+    """Read before each of the agent's steps, so a stop takes effect between steps. The second
+    reading works on a copy, so it is read from the database itself."""
+    with db.connect(live=True) as conn:
         row = conn.execute("SELECT stop_requested FROM stages WHERE run_id = ? AND name = ?",
                            (run_id, STAGE)).fetchone()
     return bool(row and row["stop_requested"])
@@ -246,6 +246,21 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
     data = {"statement": statements[0], "statements": list(statements), "entity": entity, "agent": name}
     _event(run_id, job_id, "statement", f"Working on the {named}.", data, pages)
     label = named[:1].upper() + named[1:] + (", redone" if redo else "")   # this agent run in the run's cost
+    beside = second.SecondReading(run_id, job_id, statements, entity, kept, expected_version, f"{label}, second reading",
+                                  f"{second.NAME} of the figures" + (f", {entity}" if len(entities) > 1 else ""),
+                                  lambda: stop_requested(run_id))
+    try:
+        await beside.start(model_id, model, filled)
+        return await _first(run_id, job_id, statements, entity, entities, model_id, model, layouts, expected_version,
+                            started, named, data, label, name, filled, kept, bool(redo), beside)
+    finally:
+        await beside.close()
+
+
+async def _first(run_id: int, job_id: Optional[int], statements: tuple[str, ...], entity: str, entities, model_id: str,
+                 model: Any, layouts, expected_version: Optional[int], started: float, named: str, data: dict,
+                 label: str, name: str, filled, kept, redone: bool, beside: second.SecondReading) -> dict:
+    """The figures agent itself, its result, and its comparison with the second reading beside it."""
     try:
         outcome, deps, bench = await agent.run_figures(run_id, statements, model_id, job_id=job_id, model=model,
                                                        entity=entity, filled=filled,
@@ -289,7 +304,7 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                "code_steps": outcome.code_tool_used, **usage}
     if done:
         words = progress.what(done, entity, entities, layouts)
-        message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redo else 'filled'}"
+        message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redone else 'filled'}"
                    + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
         with db.connect(immediate=True) as conn:
             if deps.setup_version is not None and setup_version(conn, run_id) != deps.setup_version:
@@ -301,6 +316,8 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
         words = progress.what(left, entity, entities, layouts)
         _event(run_id, job_id, "notice", f"The {words} {'are' if len(left) > 1 else 'is'} partly filled. "
                f"{outcome.message}", {**data, "statements": list(left), **details})
+    if done:
+        await beside.compare_with(deps, done)
     return record
 
 
@@ -398,6 +415,11 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
         totals)
     logger.info("Run %s: the extract stage is done; the run's model calls cost $%.4f in all.", run_id,
                 totals["cost_usd"] or 0.0)
+
+
+@gives_up(EXTRACT_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
 
 
 @handler(EXTRACT_JOB)

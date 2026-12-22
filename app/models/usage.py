@@ -53,7 +53,7 @@ def record_call(run_id: Optional[int], source: str, model_id: str, usage: Any = 
     written = cache_writes(usage) if usage is not None else 0
     cost = cost_usd(model_id, inp, cached, out, written)
     try:
-        with db.connect() as conn:
+        with db.connect(live=True) as conn:
             conn.execute(
                 "INSERT INTO model_calls(run_id, source, page, model, input_tokens, cached_tokens, output_tokens, "
                 "cache_write_tokens, cost_usd, duration_ms, error, created_at, agent) "

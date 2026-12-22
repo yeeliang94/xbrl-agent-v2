@@ -190,8 +190,11 @@ def test_the_alike_group_counts_lines_not_figures(signed_in):
     save(run_id, "FP-s28", "CY", 1200, "Machinery")
     save(run_id, "FP-s28", "PY", 1000, "Machinery")
     alike = signed_in.get(f"/api/runs/{run_id}/needs-you").json()["items"][-1]
-    assert alike["kind"] == "alike" and len(alike["lines"]) == 2
-    assert alike["count"] == 1 and alike["title"] == "1 line filed under a different name"
+    assert alike["kind"] == "alike" and len(alike["lines"]) == 1
+    assert len(alike["lines"][0]["figure_ids"]) == 2 and alike["lines"][0]["period"] == "CY"
+    assert alike["count"] == 1 and alike["title"] == "Check the field of 1 line"
+    after = signed_in.post(f"/api/runs/{run_id}/needs-you/alike/accept").json()   # both years at once
+    assert "alike" not in [i["kind"] for i in after["items"]]
 
 
 def test_an_empty_first_save_is_nothing_to_save(signed_in):

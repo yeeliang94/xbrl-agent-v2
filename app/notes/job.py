@@ -21,6 +21,8 @@ the others mid-write: they run on to their own end. A person may stop the
 stage (the run's Stop stops every session between steps): it ends `stopped`
 keeping the notes. A server restart hands the job back once, and every
 session starts from the notes already placed.
+A retry does only what is left: a session that finished is not run again,
+and one cut short takes its conversation up again (`app/agents/resume.py`).
 
 A scope question from either agent stops both stages, keeping their work:
 the stage is `asking` and the run `needs_answer` until a person answers;
@@ -36,6 +38,7 @@ record of each session in `runs/run-<id>/notes.json`, all in the traces.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -45,12 +48,13 @@ from app import db
 from app.agents import loop
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.notes import agent, briefing, coverage
 from app.notes.instructions import SESSIONS as SESSION_TEXT
 from app.runs import status as run_status
 from app.runs.events import add_event
+from app.scope.fields import last_change
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
@@ -116,6 +120,37 @@ def after_answer(conn, run_id: int) -> Optional[int]:
                      "WHERE run_id = ? AND name = ?", (run_id, STAGE))
         return int(waiting["id"])
     return start(conn, run_id)
+
+
+@dataclass(frozen=True)
+class _Before:
+    """What earlier attempts at this same work finished, so a new attempt does only the rest."""
+    sessions: frozenset = frozenset()   # placing, numeric
+    looked: frozenset = frozenset()     # the note ids whose look is set
+
+
+def _finished_before(run_id: int) -> _Before:
+    """The sessions finished since the notes stage last ended well, or since what they rest on last changed (a
+    setup change or an answer). Formatting counts only after the placing it followed."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT data_json FROM events WHERE run_id = ? AND source = ? AND kind = 'finished' "
+                            "AND id > ? AND id > (SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND "
+                            "source = ? AND kind = 'done') ORDER BY id",
+                            (run_id, SOURCE, last_change(conn, run_id), run_id, SOURCE)).fetchall()
+        placed = conn.execute("SELECT EXISTS (SELECT 1 FROM notes WHERE run_id = ?) OR EXISTS "
+                              "(SELECT 1 FROM note_reports WHERE run_id = ?)", (run_id, run_id)).fetchone()[0]
+    sessions, looked = set(), set()
+    for data in (json.loads(r["data_json"] or "{}") for r in rows):
+        if data.get("notes"):
+            looked |= set(data["notes"])
+        elif data.get("session") == "placing":   # notes placed again are to be formatted again
+            sessions.add("placing")
+            looked.clear()
+        elif data.get("session"):
+            sessions.add(data["session"])
+    if not placed:   # a placing that placed nothing is wanted again, or every new try would fail the same way
+        sessions.discard("placing")
+    return _Before(frozenset(sessions), frozenset(looked) if "placing" in sessions else frozenset())
 
 
 def stop_requested(run_id: int) -> bool:
@@ -287,14 +322,16 @@ class _Sessions:
                    (f"{title}: done" + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
                    if finished else f"{title}: partly done. {outcome.message}",
                    {"session": name, "agent": label, "status": outcome.status, "steps": outcome.steps,
-                    "seconds": round(seconds),
+                    "seconds": round(seconds), "notes": list(group),
                     "unresolved": open_points})
         self.ended[name] = ended
         return ended
 
-    async def formatting(self) -> None:
+    async def formatting(self, looked: frozenset = frozenset()) -> None:
         with db.connect() as conn:
-            groups = briefing.look_groups(conn, self.run_id)
+            groups = briefing.look_groups(conn, self.run_id, looked)
+        if not groups and looked:
+            return
         if not groups:
             _event(self.run_id, self.job_id, "notice", "No placed note holds a table, so no formatting session runs.")
             return
@@ -316,14 +353,17 @@ async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: An
     """Placing, then formatting, with the numeric session beside both. Returns "asked" or "stopped" when the
     stage ends early, else None. Raises NotesFailed when a session failed, once every session has ended."""
     run = _Sessions(run_id, job_id, model_id, model, max_steps, record, questions=questions)
+    # Asked for the numeric session alone, its work is wanted again whatever was finished before.
+    before = await asyncio.to_thread(_finished_before, run_id) if len(sessions) > 1 else _Before()
 
     async def placing_then_formatting() -> None:
-        if "placing" in sessions and await run.run("placing", "placing") != "done":
+        if "placing" in sessions and "placing" not in before.sessions and await run.run("placing", "placing") != "done":
             return
         if "look" in sessions and not run.asked():
-            await run.formatting()
+            await run.formatting(before.looked)
 
-    await _together([placing_then_formatting(), *([run.run("numeric", "numeric")] if "numeric" in sessions else [])])
+    await _together([placing_then_formatting(), *([run.run("numeric", "numeric")] if "numeric" in sessions
+                                                       and "numeric" not in before.sessions else [])])
     ends = set(run.ended.values())
     if "asked" in ends or run.asked():
         return "asked"
@@ -392,6 +432,11 @@ async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = N
            {**record["coverage"], "open": len(found.open), **record["usage"]})
     logger.info("Run %s: the notes stage is done: %s placed, %s reports, %s open.", run_id, found.placed,
                 found.reported, len(found.open))
+
+
+@gives_up(NOTES_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
 
 
 @handler(NOTES_JOB)

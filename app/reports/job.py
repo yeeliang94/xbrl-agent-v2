@@ -31,7 +31,7 @@ from app import db
 from app.agents import loop
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.reports import agent, store
 from app.runs import status as run_status
@@ -194,6 +194,16 @@ async def _attempt(run_id: int, job_id: Optional[int], model: Any, max_steps: Op
         message = f"The reports are partly filled, {counted(left, 'field')} not assessed. {outcome.message}"
     _event(run_id, job_id, "done", message, {"status": outcome.status, "not_assessed": left,
                                              "unresolved": open_points, **record["usage"]})
+
+
+@gives_up(REPORTS_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    with db.connect() as conn:
+        setup = store.setup_key(conn, int(job.run_id))
+    try:
+        _fail(int(job.run_id), job.id, setup, sentence)
+    except Superseded:   # a newer job has the stage
+        pass
 
 
 @handler(REPORTS_JOB)

@@ -19,7 +19,8 @@ def test_report_change_restarts_once_and_preserves_people(signed_in):  # noqa: F
         conn.execute("UPDATE stages SET status='working' WHERE run_id=? AND name='reports'", (run_id,))
         store.save_field(conn, run_id, "DIRECTORS_REPORT", "DIR-7",
                          store.FieldWrite("filled", "Person", pages=[3]), store.Actor("person", "Reviewer"))
-    first = queue.claim(("notes", "extract"))
+    others = [SimpleNamespace(kind=k, run_id=run_id) for k in ("notes", "extract")]   # as if at work now
+    first = queue.claim(others)
     deps, _ = agent.build_deps(run_id, job_id=first.id)
     deps.opened.add(3)
     field = tools.FieldValue(field="DIR-6", status="filled", value="2", pages=[3])
@@ -36,8 +37,8 @@ def test_report_change_restarts_once_and_preserves_people(signed_in):  # noqa: F
         assert store.get_field(conn, run_id, "DIRECTORS_REPORT", "DIR-6")["status"] == "not_assessed"
         assert "DIR-6" in {f.field_id for f in store.not_assessed(conn, run_id)}
         assert len(store.field_history(conn, run_id, "DIRECTORS_REPORT", "DIR-6")) == 2
-    assert queue.claim(("notes", "extract")).id != first.id
-    assert queue.claim(("notes", "extract")) is None
+    assert queue.claim(others).id != first.id
+    assert queue.claim(others) is None
 
 
 def test_unit_change_keeps_reports_but_a_replacement_blocks_old_writes(signed_in):  # noqa: F811

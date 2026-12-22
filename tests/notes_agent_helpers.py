@@ -3,6 +3,8 @@ notes agent tests. No model is called: each session follows its own script.
 """
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 from pydantic_ai.messages import ModelRequest, ModelResponse, ToolCallPart, ToolReturnPart, UserPromptPart
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 
@@ -64,6 +66,11 @@ def script(by_session: dict[str, list], seen: dict, on_step=None, before=None):
             name = info.output_tools[0].name
         return ModelResponse(parts=[ToolCallPart(name, args)])
     return FunctionModel(answer)
+
+
+def others(run_id: int, beside: str) -> list:
+    """The filing's `beside` and reports jobs, as if at work now, so the queue gives the one under test."""
+    return [SimpleNamespace(kind=kind, run_id=run_id) for kind in (beside, "reports")]
 
 
 def returns(messages, name: str) -> list:

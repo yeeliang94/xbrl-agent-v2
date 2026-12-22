@@ -96,6 +96,7 @@ class NotesDeps(PageSource):
     refused_finish: bool = False
     finish: Optional[dict] = None
     asked: Optional[int] = None
+    resume: Any = None                                      # how the session is taken up after an interruption
     warned: set = field(default_factory=set)
     statement: str = PROSE_STATEMENT                       # leave_comment's whole-statement target
     stage: str = "notes"                                    # ask_scope's stage
