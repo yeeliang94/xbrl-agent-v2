@@ -106,6 +106,20 @@ def _by_line(alike: list[dict]) -> list[dict]:
     return sorted(out.values(), key=lambda a: min(a["figure_ids"]))
 
 
+def _waiting(conn: sqlite3.Connection, run_id: int, comment: dict) -> list[sqlite3.Row]:
+    """The filled figures a comment asks about, its one year or every year of the line, that no person has
+    confirmed since it was written. A comment that names no category asks about each category of its field."""
+    t = comment["target"]
+    return conn.execute(
+        "SELECT f.id, f.period, f.dimension_key, f.sign_question FROM figures f WHERE f.run_id = ? AND f.concept_uuid = ? AND f.entity_scope = ? "
+        "AND ? IN ('', f.dimension_key) AND f.period = COALESCE(?, f.period) AND f.value IS NOT NULL "
+        "AND f.status != 'not_disclosed' AND NOT EXISTS (SELECT 1 FROM figure_history h WHERE h.id = "
+        "(SELECT MAX(id) FROM figure_history WHERE figure_id = f.id AND action != 'calculate') "
+        "AND h.action = 'confirm' AND h.actor_kind = 'person' AND h.changed_at >= ?) ORDER BY f.period",
+        (run_id, t["concept_uuid"], t["entity_scope"], t["dimension_key"], t["period"],
+         comment["created_at"])).fetchall()
+
+
 def _unsure_figures(conn: sqlite3.Connection, run_id: int, fields: _Fields, agent_comments: list[dict]
                     ) -> tuple[list[dict], set[int]]:
     """(one item per Unsure field, both years together, the comments those items take in). An agent often marks a
@@ -116,19 +130,28 @@ def _unsure_figures(conn: sqlite3.Connection, run_id: int, fields: _Fields, agen
         alone = r["period"] if r["sign_question"] else None
         rows.setdefault((r["concept_uuid"], r["entity_scope"], r["dimension_key"], alone), []).append(r)
     items, taken = [], set()
-    for (uuid, entity, *_), found in rows.items():
+    for (uuid, entity, dimension, alone), found in rows.items():
         found.sort(key=lambda r: r["period"] != "CY")
-        periods = {r["period"] for r in found}
+        periods, ids = {r["period"] for r in found}, [r["id"] for r in found]
         said = list(dict.fromkeys(r["reason"] for r in found if r["reason"]))
-        for c in agent_comments:
+        # Whole-line comments first: a year one of them brings in takes that year's own comments with it.
+        for c in sorted(agent_comments, key=lambda c: c["target"]["period"] is not None):
             t = c["target"]
-            if (t["concept_uuid"], t["entity_scope"]) == (uuid, entity) and (t["period"] or found[0]["period"]) in periods \
-                    and c["id"] not in taken:
-                taken.add(c["id"])
-                if c["text"] not in said:
-                    said.append(c["text"])
-        items.append({"kind": "unsure", "title": fields.title(uuid, found[0]["period"] if len(found) == 1 else None),
-                      "message": " ".join(said), "figure_ids": [r["id"] for r in found],
+            if (t["concept_uuid"], t["entity_scope"]) != (uuid, entity) or t["dimension_key"] not in ("", dimension) \
+                    or (t["period"] or found[0]["period"]) not in periods or c["id"] in taken:
+                continue
+            # A comment on the whole line asks about a sure year too, so that year joins the question. A sign question
+            # on either side, or another category, is answered apart, and the comment stays its own item.
+            more = [r for r in _waiting(conn, run_id, c) if r["id"] not in ids]
+            if more and (alone or any(r["sign_question"] or r["dimension_key"] != dimension for r in more)):
+                continue
+            ids += [r["id"] for r in more]
+            periods |= {r["period"] for r in more}
+            taken.add(c["id"])
+            if c["text"] not in said:
+                said.append(c["text"])
+        items.append({"kind": "unsure", "title": fields.title(uuid, found[0]["period"] if len(ids) == 1 else None),
+                      "message": " ".join(said), "figure_ids": ids,
                       **fields.where(uuid, found[0]["period"], entity, found[0]["id"])})
     return items, taken
 
@@ -275,7 +298,8 @@ def needs_you(conn: sqlite3.Connection, run_id: int) -> dict:
 def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email: str, also: Sequence[int] = (),
                    comment_ids: Sequence[int] = ()) -> dict:
     """A person says this figure is right, with the same line's other figures in `also`: confirm each, and mark
-    done the agents' comments on that line the person was shown (`comment_ids`), so one answer is enough."""
+    done the agents' comments on that line the person was shown (`comment_ids`), so one answer is enough. A comment
+    that also asks about a year no person has confirmed stays open."""
     actor = store.Actor("person", email)
     figure = store.confirm_figure(conn, run_id, figure_id, actor)
     line = (figure["concept_uuid"], figure["entity_scope"], figure["dimension_key"])
@@ -287,7 +311,9 @@ def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email:
         store.confirm_figure(conn, run_id, other, actor)
     for c in comments.list_comments(conn, run_id, ["open"]) if comment_ids else []:
         if c["id"] in comment_ids and c["author_kind"] == "agent" \
-                and (c["target"]["concept_uuid"], c["target"]["entity_scope"]) == line[:2]:
+                and (c["target"]["concept_uuid"], c["target"]["entity_scope"]) == line[:2] \
+                and c["target"]["dimension_key"] in ("", line[2]) \
+                and not _waiting(conn, run_id, c):
             comments.mark_done(conn, run_id, c["id"], email)
     return figure
 

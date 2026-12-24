@@ -363,6 +363,76 @@ def test_a_sign_question_on_one_year_is_never_answered_with_the_other(signed_in)
     assert [(i["period"], len(i["figure_ids"])) for i in items] == [("CY", 1), ("PY", 1)]
 
 
+def _disputed_line(client, sign_question: int = 0) -> tuple[int, str, int, int, int]:
+    """This year Unsure, last year sure, and an agent's comment on the whole line."""
+    run_id = reviewed_run(client)
+    save(run_id, "FP-s427", "CY", 40, "Accrued expenses", certainty="unsure", reason="Not clear.")
+    save(run_id, "FP-s427", "PY", 30, "Accrued expenses")
+    uuid = field_uuid(run_id, "FP-s427")
+    with db.connect(immediate=True) as conn:
+        ids = dict(conn.execute("SELECT period, id FROM figures WHERE run_id = ? AND concept_uuid = ?", (run_id, uuid)))
+        conn.execute("UPDATE figures SET sign_question = ? WHERE id = ?", (sign_question, ids["PY"]))
+        line = comments.resolve_target(conn, run_id, {"kind": "line", "statement": "SOFP", "concept_uuid": uuid})
+        asked = comments.add_agent_comment(conn, run_id, "figures", line, "The second reading has 35 for last year.")
+    return run_id, uuid, ids["CY"], ids["PY"], asked
+
+
+def _on_field(client, run_id: int, uuid: str) -> list[dict]:
+    return [i for i in client.get(f"/api/runs/{run_id}/needs-you").json()["items"] if i["concept_uuid"] == uuid]
+
+
+def _comment_status(run_id: int, comment_id: int) -> str:
+    with db.connect() as conn:
+        return comments.get(conn, run_id, comment_id)["status"]
+
+
+def test_a_comment_on_a_whole_line_brings_its_sure_year_into_the_question(signed_in):
+    run_id, uuid, this_year, last_year, asked = _disputed_line(signed_in)
+    [item] = _on_field(signed_in, run_id, uuid)
+    assert item["figure_ids"] == [this_year, last_year] and "year" not in item["title"]
+    confirm = f"/api/runs/{run_id}/figures/{this_year}/confirm"
+    # This year alone does not answer a comment that is also about last year.
+    assert signed_in.post(confirm, json={"comments": [asked]}).status_code == 200
+    assert _comment_status(run_id, asked) == "open"
+    assert [i["kind"] for i in _on_field(signed_in, run_id, uuid)] == ["agent_comment"]
+    assert signed_in.post(confirm, json={"also": [last_year], "comments": [asked]}).status_code == 200
+    assert _comment_status(run_id, asked) == "done" and _on_field(signed_in, run_id, uuid) == []
+
+
+def test_a_whole_line_comment_waits_for_a_year_with_a_sign_question(signed_in):
+    run_id, uuid, this_year, last_year, asked = _disputed_line(signed_in, sign_question=1)
+    assert [i["kind"] for i in _on_field(signed_in, run_id, uuid)] == ["unsure", "agent_comment"]
+    for figure, status in ((this_year, "open"), (last_year, "done")):
+        assert signed_in.post(f"/api/runs/{run_id}/figures/{figure}/confirm", json={"comments": [asked]}).status_code == 200
+        assert _comment_status(run_id, asked) == status
+
+
+def test_a_year_a_comment_brings_in_takes_its_own_comments_with_it(signed_in):
+    run_id, uuid, this_year, last_year, _ = _disputed_line(signed_in)
+    with db.connect(immediate=True) as conn:
+        figure = comments.resolve_target(conn, run_id, {"kind": "figure", "figure_id": last_year})
+        comments.add_agent_comment(conn, run_id, "figures", figure, "Is last year restated?")
+    [item] = _on_field(signed_in, run_id, uuid)
+    assert item["figure_ids"] == [this_year, last_year] and "restated" in item["message"]
+
+
+def test_a_comment_naming_no_category_is_answered_once_every_category_is(signed_in):
+    run_id, uuid, first, second, asked = _disputed_line(signed_in)
+    with db.connect() as conn:
+        conn.execute("UPDATE figures SET dimension_key = 'a' WHERE id = ?", (first,))
+        conn.execute("UPDATE figures SET dimension_key = 'b' WHERE id = ?", (second,))
+    assert [i["kind"] for i in _on_field(signed_in, run_id, uuid)] == ["unsure", "agent_comment"]
+    with db.connect() as conn:   # one category only: the comment is part of its question
+        conn.execute("UPDATE figures SET dimension_key = 'a' WHERE id = ?", (second,))
+    [item] = _on_field(signed_in, run_id, uuid)
+    assert item["figure_ids"] == [first, second]
+    with db.connect() as conn:
+        conn.execute("UPDATE figures SET dimension_key = 'b' WHERE id = ?", (second,))
+    for figure, status in ((first, "open"), (second, "done")):
+        assert signed_in.post(f"/api/runs/{run_id}/figures/{figure}/confirm", json={"comments": [asked]}).status_code == 200
+        assert _comment_status(run_id, asked) == status
+
+
 def test_one_line_in_two_categories_is_two_questions():
     line = {"concept_uuid": "u", "entity_scope": "Company", "printed_label": "Management fee"}
     found = needs_you._by_line([{**line, "figure_id": 1, "period": "CY", "dimension_key": "a"},

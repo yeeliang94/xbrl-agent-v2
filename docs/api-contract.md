@@ -1470,9 +1470,16 @@ fields, open agent comments, (notes to check and unplaced notes, from step
   years is one item, with no year in its title, and `figure_ids` holds both.
   An open agent comment on the same field is part of that item: its text
   follows the reason, and it is not listed again.
+  A comment on the whole line brings the line's other filled year into
+  `figure_ids`, unless a person confirmed that year after the comment. With
+  a sign question on either year the comment stays its own item. A comment
+  with no category covers every category of its field, and stays its own item
+  while another category waits.
 - Confirming with `{"also": [19], "comments": [9]}` answers the other year
   and marks those agent comments done. Both must be on the same line; the
   browser sends the comments it showed, so none closes unseen.
+  A comment that also asks about a year no person has confirmed since it
+  was written stays open.
 - An Unsure report field is `"unsure"` too, with the report code as its
   `statement` and the field's `field_id`; its title is the field's label.
 - An agent comment on the notes as a whole is titled by its first sentence,
