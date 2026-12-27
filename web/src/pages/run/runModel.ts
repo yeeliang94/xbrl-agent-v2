@@ -261,7 +261,8 @@ export function commentIsOn(c: Comment, selection: Selection, also: number[] = [
 }
 
 /** Whether a comment is about this figure: on it, on its whole line, or on a year answered together with it (`also`). */
-export function commentIsOnFigure(c: Comment, at: { concept_uuid: string; period: Period | null; entity_scope: EntityScope | null }, also: number[] = []): boolean {
+export function commentIsOnFigure(c: Comment, at: { concept_uuid: string; period: Period | null; entity_scope: EntityScope | null; dimension_key?: string }, also: number[] = []): boolean {
+  if (at.dimension_key !== undefined && c.target.dimension_key && c.target.dimension_key !== at.dimension_key) return false;
   if (c.target.concept_uuid !== at.concept_uuid || (c.target.entity_scope ?? "Company") !== (at.entity_scope ?? "Company")) return false;
   if (c.target.kind === "line") return true;
   return c.target.kind === "figure" && (c.target.period === at.period || (c.target.figure_id != null && also.includes(c.target.figure_id)));

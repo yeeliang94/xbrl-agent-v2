@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import sqlite3
 
@@ -223,3 +224,36 @@ def test_an_unreadable_kept_conversation_never_reaches_the_log(run_id, caplog):
         {"mark": turns.mark, "from": 0, "messages": [{"kind": "SECRET WORDS"}]}))
     assert turns.load() is None
     assert "could not be read" in caplog.text and "SECRET" not in caplog.text
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+async def test_a_stop_while_a_call_waits_its_turn_ends_cleanly_and_frees_its_place(monkeypatch, cancelled):
+    monkeypatch.setattr(stopping, "STOP_POLL_SECONDS", 0.01)
+    gate = resilience._Gate(1)
+    monkeypatch.setattr(resilience, "_gate", lambda: gate)
+    ended: list = []
+    place = gate.place
+
+    @contextlib.asynccontextmanager
+    async def watched(filing):
+        try:
+            async with place(filing):
+                yield
+        except BaseException as exc:
+            ended.append(type(exc))
+            raise
+    async with place("another filing"):
+        monkeypatch.setattr(gate, "place", watched)
+        stop = [False]
+        task = asyncio.create_task(loop.run_agent(_spec(), "Go.", model=FunctionModel(_steps(1)),
+                                                  should_stop=lambda: stop[0]))
+        while not gate.queue:
+            await asyncio.sleep(0.01)
+        if cancelled:
+            task.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await task
+        else:
+            stop[0] = True
+            assert (await task).status == loop.STOPPED
+    assert ended == [asyncio.CancelledError] and gate.free == 1

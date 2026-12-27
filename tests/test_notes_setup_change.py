@@ -7,8 +7,8 @@ from app import db
 from app.catalog import lookup
 from app.jobs import queue, worker
 from app.models import factory
-from app.notes import agent, figure_tools, job
-from tests.notes_agent_helpers import FINAL, others, script
+from app.notes import agent, coverage, figure_tools, job, look_tools, tools
+from tests.notes_agent_helpers import FINAL, confirmed_notes_run, field_ids, others, script
 from tests.test_extraction_job import SETUP, read_run, signed_in  # noqa: F401
 from tests.test_scope_questions import _ask
 
@@ -63,3 +63,30 @@ async def test_unit_change_refills_completed_numeric_notes_once_and_disallows_ol
     assert values() == {"CY": 1, "PY": 2}
     with db.connect() as conn:
         assert job.stage_status(conn, run_id) == "done"
+
+
+def test_nothing_a_notes_session_writes_lands_after_the_setup_changed():
+    run_id = confirmed_notes_run()
+    ids = field_ids(run_id)
+    deps, _ = agent.build_deps(run_id, "placing")
+    ctx = SimpleNamespace(deps=deps)
+    placement = [tools.Placement(number=n, field=ids["catch-all"], blocks=[b], reason="Test.")
+                 for n, b in (("4", "p23b0-p23b2"), ("6", "p24b1-p24b3"))]
+    tools.place_note(ctx, placement[:1])
+
+    def saved():
+        with db.connect() as conn:
+            return [[tuple(r) for r in conn.execute(f"SELECT * FROM {t} WHERE run_id = ?", (run_id,))]
+                    for t in ("notes", "note_reports")]
+    before = saved()
+    assert len(before[0]) == 1
+    note_id = before[0][0][0]
+    deps.looked.add(note_id)
+    with db.connect() as conn:
+        conn.execute("UPDATE run_setup SET version = version + 1 WHERE run_id = ?", (run_id,))
+    for said in (tools.place_note(ctx, placement[1:]),
+                 look_tools.set_look(ctx, [look_tools.LookChange(note_id=note_id, block="p23b0", bold=True)]),
+                 look_tools.flag_formatting(ctx, [look_tools.Flag(note_id=note_id, reason="It differs.")]),
+                 coverage.report_gap(ctx, [coverage.Gap(note="4", pages=[23], reason="Missing.")])):
+        assert "setup changed" in said
+    assert saved() == before

@@ -33,6 +33,10 @@ export interface DetailProps {
 export const otherYears = (together: number[][] | undefined, figureId: number | null | undefined): number[] =>
   (figureId == null ? undefined : together?.find((ids) => ids.includes(figureId)))?.filter((id) => id !== figureId) ?? [];
 
+/** The amounts on screen for the figures Right answers, so the server refuses when one has changed since. */
+export const amountsShown = (row: StatementRow, figureId: number, also: number[]): Record<number, number | null> =>
+  Object.fromEntries(Object.values(row.cells).filter((c) => c.figure_id !== null && (c.figure_id === figureId || also.includes(c.figure_id))).map((c) => [c.figure_id, c.value]));
+
 /** What the agent said about the other years this answer covers, where it is not what it said about this one. */
 export const otherReasons = (row: StatementRow, cell: Cell | undefined, also: number[]): string[] =>
   [...new Set(Object.values(row.cells).filter((c) => c.figure_id !== null && also.includes(c.figure_id) && c.reason && c.reason !== cell?.reason).map((c) => c.reason))];
@@ -147,6 +151,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
   const [verdict, setVerdict] = useState<"" | "right" | "wrong">("");
   const [typed, setTyped] = useState(formatAmount(cell?.value));
   const [error, setError] = useState("");
+  const [refused, setRefused] = useState("");   // why Right was refused: it stays while the new amount loads
   // A figure with no source line (a blank template field, or one cleared of its line) needs its
   // page, and may take the line as printed, before the store will save it.
   const needsSource = editable && row.page === null;
@@ -158,16 +163,25 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     setError("");
   }, [cell?.value, cell?.figure_id]);
 
-  useEffect(() => setVerdict(""), [place.concept_uuid, place.period, place.entity_scope]);
+  useEffect(() => {
+    setVerdict("");
+    setRefused("");
+  }, [place.concept_uuid, place.period, place.entity_scope]);
 
-  async function act(work: () => Promise<unknown>): Promise<boolean> {
+  /** `reload`: also after a refusal, so the person sees what changed. */
+  async function act(work: () => Promise<unknown>, reload = false): Promise<boolean> {
     setError("");
+    setRefused("");
     try {
       await work();
       await onChanged();
       return true;
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (reload) {
+        setVerdict("");
+        setRefused(errorMessage(failure));
+        await onChanged();
+      } else setError(errorMessage(failure));
       return false;
     }
   }
@@ -199,7 +213,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
   const also = otherYears(together, cell?.figure_id);
   function choose(next: "right" | "wrong") {
     setVerdict(next);
-    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!, also, agentComments.map((c) => c.id))).then((saved) => saved && onConfirmed?.());
+    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!, also, agentComments.map((c) => c.id), amountsShown(row, cell.figure_id!, also)), true).then((saved) => saved && onConfirmed?.());
   }
 
   return (
@@ -251,9 +265,9 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
         </>
       )}
       <SourceLine kind={statement.source_kind} place={sourcePlace(statement.source_kind, row, row.page, cell?.source_cell)} />
-      {error && (
+      {(error || refused) && (
         <p className="error" role="alert">
-          {error}
+          {error || refused}
         </p>
       )}
       {editable && cell?.figure_id && (

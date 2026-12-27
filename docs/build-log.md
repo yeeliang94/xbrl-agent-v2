@@ -1160,3 +1160,26 @@ machinery around them wasteful or fragile. The owner asked for every recommendat
 - **Still in the list on Haiku:** some notices about rules mTool cannot draw, and the same source fault told twice.
 - **Not run:** Playwright, Windows, the company gateway, Group or MPERS filings live, models other than Haiku, a
   real outage or server stop during a live filing.
+
+## Pull request 9: Codex and Gemini reviews (27 December 2026)
+
+Both read the whole branch and said "Fix first". Fixed, each with a test that fails on the old code (the last one
+is a test itself):
+
+- **A question about several fields closed after one was confirmed.** Such a comment from the second reading is now
+  marked `several`: only Done closes it, and it is always its own item in For review.
+- **A restart could drop the second reading's comparison unsaid.** The next attempt now says the figures were not
+  compared (`second.say_interrupted`). It does not read them again: the figures are finished either way.
+- **Right could confirm an amount changed since it was shown.** The browser sends the amounts on screen (`seen`),
+  and the server confirms nothing when one differs.
+- **Stopping an agent whose call was waiting** raised an error of its own and could lose one of the 16 places for
+  model calls until a restart.
+- **Notes tools could save after the setup changed.** Placing, formatting, flagging and reporting now refuse, as the
+  figure tools did.
+- **A zero in the second reading was taken for a blank** when wording a difference.
+- **An agent's comment on one category of a numeric note** showed on the note's other categories. No test of its own.
+- **A test that failed now and then** raced two agents; it now waits for the right moment.
+
+Partly taken: Codex asked to tie each kept conversation to a saved database copy on Azure. An agent taken up again is
+already told what is saved now, so it is only told, too, that its last few saves may be missing. Not taken: measuring
+the second reading's database copy on a large database, left until runs grow. The fixes were not reviewed again.

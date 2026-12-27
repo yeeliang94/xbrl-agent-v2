@@ -28,8 +28,9 @@ from app.utils.paths import output_dir, safe_path
 
 logger = logging.getLogger(__name__)
 
-INTERRUPTED = ("Your work was interrupted here and now carries on. Everything you saved is kept, though a person may "
-               "have changed some of it since. Carry on from where you were; do not start again.")
+INTERRUPTED = ("Your work was interrupted here and now carries on. What you saved is kept, but your last few saves "
+               "may be missing and a person may have changed some of it since, so go by what is saved now. Carry on "
+               "from where you were; do not start again.")
 
 
 @dataclass(frozen=True)

@@ -135,6 +135,7 @@ _ADDED_COLUMNS = (
     ("model_calls", "cache_write_tokens", "INTEGER NOT NULL DEFAULT 0"),
     ("pages", "reading_key", "TEXT"),
     ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
+    ("comments", "several", "INTEGER NOT NULL DEFAULT 0"),
 )
 
 

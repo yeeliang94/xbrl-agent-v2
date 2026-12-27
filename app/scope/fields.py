@@ -95,7 +95,7 @@ _SETUP_QUERIES = {
 }
 
 
-STALE_SETUP = "The run's setup changed while you were working, so nothing was saved. Stop now."
+STALE_SETUP = "The run's setup changed while you were working, so this was not saved. Stop now."
 
 
 def setup_changed(conn: sqlite3.Connection, run_id: int, version: Optional[int]) -> bool:

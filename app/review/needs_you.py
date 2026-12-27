@@ -137,7 +137,7 @@ def _unsure_figures(conn: sqlite3.Connection, run_id: int, fields: _Fields, agen
         # Whole-line comments first: a year one of them brings in takes that year's own comments with it.
         for c in sorted(agent_comments, key=lambda c: c["target"]["period"] is not None):
             t = c["target"]
-            if (t["concept_uuid"], t["entity_scope"]) != (uuid, entity) or t["dimension_key"] not in ("", dimension) \
+            if c["several"] or (t["concept_uuid"], t["entity_scope"]) != (uuid, entity) or t["dimension_key"] not in ("", dimension) \
                     or (t["period"] or found[0]["period"]) not in periods or c["id"] in taken:
                 continue
             # A comment on the whole line asks about a sure year too, so that year joins the question. A sign question
@@ -295,12 +295,21 @@ def needs_you(conn: sqlite3.Connection, run_id: int) -> dict:
     return {"items": items, "passed": sum(1 for f in filled if f not in named)}
 
 
+CHANGED = "An amount here has changed since you opened it, so nothing was confirmed. Check it and choose Right again."
+
+
 def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email: str, also: Sequence[int] = (),
-                   comment_ids: Sequence[int] = ()) -> dict:
+                   comment_ids: Sequence[int] = (), seen: Optional[dict[int, Optional[float]]] = None) -> dict:
     """A person says this figure is right, with the same line's other figures in `also`: confirm each, and mark
     done the agents' comments on that line the person was shown (`comment_ids`), so one answer is enough. A comment
-    that also asks about a year no person has confirmed stays open."""
+    that also asks about a year no person has confirmed stays open, and so does one that asks about other fields too:
+    only Done closes that. `seen` holds the amounts on the person's screen, by figure: when one has changed since,
+    nothing is confirmed."""
     actor = store.Actor("person", email)
+    for shown, value in (seen or {}).items():
+        now = conn.execute("SELECT value FROM figures WHERE run_id = ? AND id = ?", (run_id, shown)).fetchone()
+        if now is not None and now["value"] != value:
+            raise store.Refused(CHANGED)
     figure = store.confirm_figure(conn, run_id, figure_id, actor)
     line = (figure["concept_uuid"], figure["entity_scope"], figure["dimension_key"])
     for other in dict.fromkeys(i for i in also if i != figure_id):
@@ -310,7 +319,7 @@ def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email:
             raise store.Refused("Only figures of the same line can be confirmed together.")
         store.confirm_figure(conn, run_id, other, actor)
     for c in comments.list_comments(conn, run_id, ["open"]) if comment_ids else []:
-        if c["id"] in comment_ids and c["author_kind"] == "agent" \
+        if c["id"] in comment_ids and c["author_kind"] == "agent" and not c["several"] \
                 and (c["target"]["concept_uuid"], c["target"]["entity_scope"]) == line[:2] \
                 and c["target"]["dimension_key"] in ("", line[2]) \
                 and not _waiting(conn, run_id, c):

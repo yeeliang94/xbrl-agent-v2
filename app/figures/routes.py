@@ -37,6 +37,7 @@ class EditBody(BaseModel):
 class ConfirmBody(BaseModel):
     also: list[int] = []   # the same line's other years, answered with it
     comments: list[int] = []   # the agents' comments shown beside it, answered with it
+    seen: dict[int, Optional[float]] = {}   # the amounts on the person's screen, by figure id
 
 
 class MoveBody(BaseModel):
@@ -113,7 +114,7 @@ def move_figure(run_id: int, figure_id: int, body: MoveBody, user: User = Depend
 def confirm_figure(run_id: int, figure_id: int, body: Optional[ConfirmBody] = None, user: User = Depends(current_user)):
     body = body or ConfirmBody()
     return _change(run_id, user, lambda conn: {"figure": needs_you.settle_figures(
-        conn, run_id, figure_id, user.email, body.also, body.comments)})
+        conn, run_id, figure_id, user.email, body.also, body.comments, body.seen)})
 
 
 @router.post("/figures/{figure_id}/restore")

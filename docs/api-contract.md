@@ -280,7 +280,7 @@ figure a person typed is found the same way.
 |---|---|---|
 | `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). `history_id` is the change Undo takes |
 | `POST /api/runs/{run_id}/figures/{figure_id}/move` | `{"to_concept_uuid","whole_row"?}` | `{"figures": Figure[]}`, the figures now in the target field |
-| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | optional `{"also": [figure ids], "comments": [comment ids]}` | `{"figure": Figure}` |
+| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | optional `{"also": [figure ids], "comments": [comment ids], "seen": {figure id: amount or null}}` | `{"figure": Figure}` |
 | `GET /api/runs/{run_id}/figures/{figure_id}/history` | | `{"history": HistoryEntry[]}`, oldest first |
 | `POST /api/runs/{run_id}/figures/{figure_id}/restore` | `{"history_id"}` | `{"figure": Figure}` |
 | `POST /api/runs/{run_id}/figures/{figure_id}/undo` | `{"history_id"}` | `{"figure": Figure}`. Undo: the figure goes back exactly as it was before that change. 422 when the figure has changed again since |
@@ -1479,7 +1479,11 @@ fields, open agent comments, (notes to check and unplaced notes, from step
   and marks those agent comments done. Both must be on the same line; the
   browser sends the comments it showed, so none closes unseen.
   A comment that also asks about a year no person has confirmed since it
-  was written stays open.
+  was written stays open. So does one whose words name several fields
+  (`several` on the comment): only Done closes it, and it is always its own item.
+- `seen` holds the amounts on the person's screen. When one has changed since,
+  nothing is confirmed: 422 "An amount here has changed since you opened it,
+  so nothing was confirmed. Check it and choose Right again."
 - An Unsure report field is `"unsure"` too, with the report code as its
   `statement` and the field's `field_id`; its title is the field's label.
 - An agent comment on the notes as a whole is titled by its first sentence,

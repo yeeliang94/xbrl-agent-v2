@@ -15,6 +15,7 @@ at all, the run says so and carries on.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import shutil
 import tempfile
@@ -30,7 +31,7 @@ from app.extraction import agent, compare, progress
 from app.figures import redo, store
 from app.guidance import framing
 from app.review import comments
-from app.runs.events import add_event
+from app.runs.events import add_event, insert
 from app.scope.fields import names_of, setup_version
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir, safe_path
@@ -50,6 +51,28 @@ def _folder() -> Path:
 def clean_up() -> None:
     """Remove the copies a stopped server left behind. Called at start-up, before any job runs."""
     shutil.rmtree(_folder(), ignore_errors=True)
+
+
+def say_interrupted(run_id: int, job_id: Optional[int]) -> None:
+    """Say so where the server stopped after the first agent finished and before the two were compared: those
+    statements are not filled again, so nothing else would tell a person the comparison is missing."""
+    with db.connect(immediate=True) as conn:
+        begun: dict[str, dict] = {}   # by reading: its start, while nothing says how it came out
+        for r in conn.execute("SELECT kind, data_json FROM events WHERE run_id = ? AND source = ? AND kind IN "
+                              "('statement', 'notice') ORDER BY id", (run_id, progress.SOURCE)):
+            data = json.loads(r["data_json"] or "{}")
+            name = data.get("agent") or ""
+            if name.startswith(NAME):
+                begun.pop(name, None)
+                if r["kind"] == "statement":
+                    begun[name] = data
+        done = progress.finished(conn, run_id)
+        for name, data in begun.items():
+            missed = [s for s in data.get("statements") or [] if (s, data["entity"]) in done]
+            if missed:
+                insert(conn, progress.SOURCE, "notice", "The figures were not compared with a second reading: the "
+                       "server stopped before it was done.", run_id=run_id, job_id=job_id,
+                       data={"entity": data["entity"], "agent": name, "statements": missed, "differences": None})
 
 
 def _make_copy(run_id: int, statements: Sequence[str], version: Optional[int]) -> Path:
@@ -98,7 +121,8 @@ class SecondReading:
             logger.warning("Run %s: the second reading could not start.", self.run_id, exc_info=True)
             return
         # "statement" opens this reading's own entry in the activity, and "completed" or "stopped" ends it.
-        await self._say("statement", f"Reading the {names_of(self.statements)} a second time, independently.")
+        await self._say("statement", f"Reading the {names_of(self.statements)} a second time, independently.",
+                        statements=list(self.statements))
         self.task = asyncio.create_task(self._read_to_end(model_id, model, filled))
 
     async def _say(self, kind: str, message: str, **data: Any) -> None:

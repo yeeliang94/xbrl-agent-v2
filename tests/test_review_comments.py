@@ -478,3 +478,18 @@ def test_the_traces_hold_comments_and_rounds_with_their_report(signed_in):
     rounds_saved = json.loads(zf.read("rounds.json"))
     assert rounds_saved[0]["status"] == "done" and rounds_saved[0]["report"]["counts"]["changed"] == 1
     assert json.loads(zf.read("manifest.json"))["not_recorded_yet"] == []
+
+
+def test_right_is_refused_when_an_amount_changed_after_it_was_shown(signed_in):
+    run_id, uuid, this_year, last_year, asked = _disputed_line(signed_in)
+    confirm = f"/api/runs/{run_id}/figures/{this_year}/confirm"
+    body = {"also": [last_year], "comments": [asked], "seen": {str(this_year): 40, str(last_year): 30}}
+    save(run_id, "FP-s427", "PY", 35, "Accrued expenses")
+    refused = signed_in.post(confirm, json=body)
+    assert refused.status_code == 422 and "changed since you opened it" in refused.json()["detail"]
+    assert _comment_status(run_id, asked) == "open"
+    with db.connect() as conn:
+        assert conn.execute("SELECT certainty FROM figures WHERE id = ?", (this_year,)).fetchone()[0] == "unsure"
+    body["seen"][str(last_year)] = 35
+    assert signed_in.post(confirm, json=body).status_code == 200
+    assert _comment_status(run_id, asked) == "done"

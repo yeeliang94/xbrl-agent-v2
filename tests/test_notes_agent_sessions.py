@@ -236,14 +236,13 @@ async def test_a_scope_question_from_the_figures_session_stops_placing_and_no_fo
     run_id = confirmed_notes_run()
     ids = field_ids(run_id)
 
+    placed = asyncio.Event()
+
     async def after_the_question(session, done):
-        if session == "numeric" and done == 0:   # it asks once placing has placed, so the test does not race
-            for _ in range(100):
-                with db.connect() as conn:
-                    if conn.execute("SELECT COUNT(*) FROM notes WHERE run_id = ?", (run_id,)).fetchone()[0] == 3:
-                        return
-                await asyncio.sleep(0.02)
+        if session == "numeric" and done == 0:   # it asks once placing is at its next step, so the test does not race
+            await asyncio.wait_for(placed.wait(), 30)
         if session == "placing" and done == 1:
+            placed.set()
             for _ in range(100):
                 with db.connect() as conn:
                     if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ?", (run_id,)).fetchone():
@@ -277,17 +276,15 @@ async def test_an_answer_that_lands_before_the_last_session_ends_restarts_once_t
 
     answered: list[bool] = []
     session_starts: list[str] = []
+    placed = asyncio.Event()
 
     async def answer_once_asked(session, done):
         if done == 0:
             session_starts.append(session)
-        if session == "numeric" and done == 0 and not answered:   # it asks once placing has placed
-            for _ in range(100):
-                with db.connect() as conn:
-                    if conn.execute("SELECT COUNT(*) FROM notes WHERE run_id = ?", (run_id,)).fetchone()[0] == 3:
-                        break
-                await asyncio.sleep(0.02)
+        if session == "numeric" and done == 0 and not answered:   # it asks once placing is at its next step
+            await asyncio.wait_for(placed.wait(), 30)
         if session == "placing" and done == 1 and not answered:
+            placed.set()
             for _ in range(100):
                 with db.connect() as conn:
                     if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ? AND status = 'open'",

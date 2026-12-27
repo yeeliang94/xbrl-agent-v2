@@ -111,7 +111,7 @@ export const api = {
   moveFigure: (id: number, figureId: number, to: string, wholeRow: boolean) =>
     request<{ figures: Figure[] }>("POST", `${runPath(id)}/figures/${figureId}/move`, { to_concept_uuid: to, whole_row: wholeRow }),
   /** `also`: the same line's other years; `comments`: the agents' comments shown beside it. Both are answered with it. */
-  confirmFigure: (id: number, figureId: number, also: number[] = [], comments: number[] = []) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/confirm`, also.length || comments.length ? { also, comments } : undefined),
+  confirmFigure: (id: number, figureId: number, also: number[] = [], comments: number[] = [], seen: Record<number, number | null> = {}) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/confirm`, { also, comments, seen }),
   comments: (id: number) => request<{ comments: Comment[] }>("GET", `${runPath(id)}/comments`).then((r) => r.comments),
   addComment: (id: number, comment: NewComment) => request<{ comment: Comment }>("POST", `${runPath(id)}/comments`, comment),
   removeComment: (id: number, commentId: number) => request<void>("DELETE", `${runPath(id)}/comments/${commentId}`),

@@ -25,6 +25,7 @@ from app.extraction.tools import _match as match_score
 from app.notes import coverage, source, store
 from app.notes.state import NotesDeps
 from app.runs.events import clean_note
+from app.scope.fields import STALE_SETUP, setup_changed
 
 MAX_QUERIES = 12
 MAX_MATCHES = 6
@@ -409,6 +410,8 @@ def place_note(ctx: RunContext[NotesDeps], placements: list[Placement], note: Op
     for p in placements:
         try:
             with db.connect(immediate=True) as conn:   # one short write each
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 out.append(f"- {_place_one(conn, deps, p)}")
         except store.Refused as exc:
             out.append(f"- Note {p.number or p.title}: not placed. {exc}")

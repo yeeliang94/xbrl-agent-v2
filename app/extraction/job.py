@@ -336,6 +336,7 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
     if stop_requested(run_id):   # stopped while it waited to start
         _stopped(run_id, job_id)
         return
+    await asyncio.to_thread(second.say_interrupted, run_id, job_id)
     with db.connect() as conn:   # the setup may have changed since the job was queued (a scope answer)
         version = setup_version(conn, run_id)
         current = targets(conn, run_id)

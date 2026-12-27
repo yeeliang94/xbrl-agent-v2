@@ -25,6 +25,7 @@ from app.notes import blocks as note_blocks, render, store
 from app.notes.coverage import MAX_PREVIEWS
 from app.notes.state import NotesDeps
 from app.notes.tools import actor
+from app.scope.fields import STALE_SETUP, setup_changed
 from app.utils.atomic_io import write_bytes_atomic
 from app.utils.paths import output_dir
 
@@ -190,6 +191,8 @@ def set_look(ctx: RunContext[NotesDeps], changes: list[LookChange], note: Option
             continue
         try:
             with db.connect(immediate=True) as conn:
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 problem = apply_looks(conn, deps.run_id, note_id, group, actor(deps), deps.outline.readable(note or ""))
             if problem:
                 out.append(f"- Note id {note_id}: not changed. {problem}")
@@ -330,6 +333,8 @@ def flag_formatting(ctx: RunContext[NotesDeps], flags: list[Flag]) -> str:
             continue
         try:
             with db.connect(immediate=True) as conn:
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 current = store.get_note(conn, deps.run_id, f.note_id)
                 store.set_look(conn, deps.run_id, f.note_id, current["blocks"], actor(deps),
                                format_state="check_formatting", format_reason=reason, reason=reason)

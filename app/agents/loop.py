@@ -392,10 +392,13 @@ async def run_agent(
                             next_task = asyncio.create_task(agent_run.next(node))
                             watch_task = asyncio.create_task(stopping.watch(should_stop))
                             try:
-                                async with timer:
-                                    done, pending = await asyncio.wait(
-                                        {next_task, watch_task}, return_when=asyncio.FIRST_COMPLETED
-                                    )
+                                try:
+                                    async with timer:
+                                        done, pending = await asyncio.wait(
+                                            {next_task, watch_task}, return_when=asyncio.FIRST_COMPLETED
+                                        )
+                                finally:
+                                    clock.timer = None   # it has ended: a call cut off while it waits must not set it
                             except BaseException:
                                 for t in (next_task, watch_task):
                                     t.cancel()

@@ -6,7 +6,7 @@ import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
 import { CommentBox } from "./CommentBox";
-import { AgentComments, otherReasons, otherYears } from "./FigureDetail";
+import { AgentComments, amountsShown, otherReasons, otherYears } from "./FigureDetail";
 import { noteFlags, noteName, TIER_WHY } from "./noteList";
 import { cellTargets, keepUnsure, notePart, selectionName, unsureIn, unsureItems, type NoteSelection } from "./noteModel";
 import { commentIsOnFigure, formatAmount } from "./runModel";
@@ -62,7 +62,7 @@ function FigureSide({ runId, note, sel, together, comments, busy, onChanged }: {
   useEffect(() => setVerdict(""), [sel.row, sel.column]);
   if (!row || !column) return null;
   const also = otherYears(together, cell?.figure_id);
-  const asked = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOnFigure(c, { concept_uuid: cell?.concept_uuid ?? row.concept_uuid, period: column.period, entity_scope: column.entity_scope }, also));
+  const asked = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOnFigure(c, { concept_uuid: cell?.concept_uuid ?? row.concept_uuid, period: column.period, entity_scope: column.entity_scope, dimension_key: row.dimension_key }, also));
   const reason = cell?.reason || row.reason;
   const unsure = cell?.certainty === "unsure";
   async function right() {
@@ -70,10 +70,12 @@ function FigureSide({ runId, note, sel, together, comments, busy, onChanged }: {
     if (!cell?.figure_id) return;
     setError("");
     try {
-      await api.confirmFigure(runId, cell.figure_id, also, asked.map((c) => c.id));
+      await api.confirmFigure(runId, cell.figure_id, also, asked.map((c) => c.id), amountsShown(row!, cell.figure_id, also));
       await onChanged();
     } catch (failure) {
+      setVerdict("");
       setError(errorMessage(failure));
+      await onChanged();   // so the person sees what changed
     }
   }
   async function comment(text: string) {

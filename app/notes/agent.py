@@ -134,7 +134,8 @@ def build_deps(run_id: int, session: str, *, job_id: Optional[int] = None, previ
         standing = _standing(conn, deps) if session != "look" else []
         deps.resume = resume.Resume(
             f"{deps.name}|{sorted(group)}|{deps.setup_version}|{progress.basis(conn, run_id)}",
-            "Saved now:\n" + "\n".join(standing) if standing else "")
+            "Saved now:\n" + "\n".join(standing) if standing else "Preview each note before you rely on a change you made to "
+            "its look." if session == "look" else "Nothing is saved now.")
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],
                     "setup_changed": bool(r["setup_changed"])} for r in _answers(conn, run_id)]
         sections = _sections(conn, deps, family)

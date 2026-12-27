@@ -634,7 +634,8 @@ CREATE TABLE IF NOT EXISTS comments (
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     closed_by         TEXT,                              -- who accepted, undid or marked it done
-    report_id         INTEGER                            -- a comment on the notes about one report (note_reports.id)
+    report_id         INTEGER,                           -- a comment on the notes about one report (note_reports.id)
+    several           INTEGER NOT NULL DEFAULT 0         -- 1: asks about more fields than its target, so only Done closes it
 );
 CREATE INDEX IF NOT EXISTS ix_comments_run ON comments(run_id, status);
 

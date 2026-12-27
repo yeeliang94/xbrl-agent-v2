@@ -25,6 +25,7 @@ PERIODS = ("CY", "PY")
 class Difference:
     field: object      # the outline field the comment is on
     text: str
+    several: bool = False   # the text asks about more fields than `field`
 
 
 def _settled(row: Optional[dict]) -> bool:
@@ -34,6 +35,14 @@ def _settled(row: Optional[dict]) -> bool:
 
 def _value(row: Optional[dict]) -> Optional[float]:
     return row["value"] if row is not None else None
+
+
+def _blank(amounts: dict[str, Optional[float]]) -> bool:
+    return all(v is None for v in amounts.values())   # a zero is an amount
+
+
+def _match(a: dict[str, Optional[float]], b: dict[str, Optional[float]]) -> bool:
+    return all((a[p] is None) == (b[p] is None) and abs((a[p] or 0.0) - (b[p] or 0.0)) < SAME for p in a)
 
 
 def _words(amounts: dict[str, Optional[float]]) -> str:
@@ -70,11 +79,10 @@ def _moved(open_: dict, outline: Outline) -> list[Difference]:
     statement. Taken out of `open_`."""
     out = []
     for fid, (f, a, b) in list(open_.items()):
-        if any(b.values()) or not any(a.values()):
+        if not _blank(b) or not any(a.values()):
             continue
         others = [oid for oid, (o, oa, ob) in open_.items() if o.statement == f.statement and oid != fid
-                  and not any(oa.values()) and set(ob) == set(a)
-                  and all(abs((ob[p] or 0) - (a[p] or 0)) < SAME for p in a)]
+                  and _blank(oa) and set(ob) == set(a) and _match(a, ob)]
         if len(others) != 1:   # with several, which one it moved to is a guess: each is shown as it is
             continue
         other = others[0]
@@ -88,14 +96,14 @@ def _moved(open_: dict, outline: Outline) -> list[Difference]:
 def _one(outline: Outline, face, group: list) -> Difference:
     f, a, b = next((g for g in group if any(g[1].values())), group[0])
     if len(group) == 1:
-        opposite = any(a.values()) and all(abs((a[p] or 0) + (b[p] or 0)) < SAME for p in a)
+        opposite = any(a.values()) and _match(a, {p: None if v is None else -v for p, v in b.items()})
         return Difference(f, "A second, independent reading of the report has "
                              + (f"the opposite sign here ({_words(b)}). Check the sign." if opposite else
                                 f"{_words(b)} here, where this has {_words(a)}. Check the report."))
     listed = "; ".join(f"{outline.person_name(g)}: {_words(x)} here, {_words(y)} there" for g, x, y in group[:LISTED])
     more = f"; and {len(group) - LISTED} more" if len(group) > LISTED else ""
     return Difference(f, f"A second, independent reading of the report fills "
-                         f"\"{outline.person_name(face)}\" differently. {listed}{more}. Check which is right.")
+                         f"\"{outline.person_name(face)}\" differently. {listed}{more}. Check which is right.", several=True)
 
 
 def leave(conn: sqlite3.Connection, run_id: int, entity: str, actor: str, statements: Sequence[str],
@@ -109,7 +117,7 @@ def leave(conn: sqlite3.Connection, run_id: int, entity: str, actor: str, statem
     for d in found[:MOST]:
         comments.add_agent_comment(conn, run_id, actor, {
             "kind": "line", "statement": d.field.statement, "concept_uuid": d.field.concept_uuid, "period": None,
-            "entity_scope": entity, "dimension_key": ""}, d.text[:comments.MAX_TEXT])
+            "entity_scope": entity, "dimension_key": ""}, d.text[:comments.MAX_TEXT], several=d.several)
     if len(found) > MOST:
         rest = ", ".join(dict.fromkeys(str(d.field.name) for d in found[MOST:]))
         comments.add_agent_comment(conn, run_id, actor, {

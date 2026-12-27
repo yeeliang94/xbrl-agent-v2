@@ -2,6 +2,7 @@
 comment only where the two differ."""
 from __future__ import annotations
 
+import asyncio
 import json
 from types import SimpleNamespace
 
@@ -91,8 +92,6 @@ async def test_a_second_reading_that_fails_costs_the_filing_nothing(run_id, monk
 
 
 async def test_a_slow_second_reading_is_not_waited_for(run_id, monkeypatch):
-    import asyncio
-
     async def slow(_messages, _info):
         await asyncio.sleep(60)
     monkeypatch.setattr(second, "WAIT_SECONDS", 0.05)
@@ -101,8 +100,6 @@ async def test_a_slow_second_reading_is_not_waited_for(run_id, monkeypatch):
 
 
 async def test_its_entry_ends_when_the_first_agent_stops_to_ask(run_id, monkeypatch):
-    import asyncio
-
     async def slow(_messages, _info):
         await asyncio.sleep(60)
     await asyncio.wait_for(_run(run_id, [ASK], FunctionModel(slow), monkeypatch), 20)
@@ -177,3 +174,43 @@ def test_equal_amounts_in_two_statements_are_two_differences():
 def test_a_blank_is_not_a_zero(first, other):
     [difference] = compare.differences(_fields("SOFP"), ("SOFP",), first, other)
     assert "nothing" in difference.text and "sign" not in difference.text
+
+
+@pytest.mark.parametrize("first, other", [(_held(u0=0), {}), (_held(u0=300), _held(u0=0, u1=300))])
+def test_a_zero_is_not_taken_for_a_blank_field(first, other):
+    found = compare.differences(_fields("SOFP", "SOFP"), ("SOFP",), first, other)
+    assert not any("put this amount in" in d.text or "opposite sign" in d.text for d in found)
+
+
+async def test_a_question_about_several_fields_is_closed_by_done_only(run_id, signed_in, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(compare, "differences", lambda outline, *_: [
+        compare.Difference(outline.get("FP-s404"), "Two fields differ. Check which is right.", several=True)])
+    await _run(run_id, _saves("FP-s404"), _saves("FP-s404"), monkeypatch)
+    [comment] = _comments(run_id)
+    with db.connect() as conn:
+        figure = conn.execute("SELECT id FROM figures WHERE run_id = ? AND concept_uuid = ? AND period = 'CY'",
+                              (run_id, comment["concept_uuid"])).fetchone()[0]
+    right = f"/api/runs/{run_id}/figures/{figure}/confirm"
+    assert signed_in.post(right, json={"comments": [comment["id"]]}).status_code == 200
+    assert len(_comments(run_id)) == 1
+    assert signed_in.post(f"/api/runs/{run_id}/comments/{comment['id']}/done").status_code == 200
+    assert _comments(run_id) == []
+
+
+def test_lines_split_differently_under_one_heading_are_a_question_about_several_fields():
+    fields = _fields("SOFP", "SOFP")
+    fields.above = lambda _f: fields.fields["f0"]
+    [found] = compare.differences(fields, ("SOFP",), _held(u0=100, u1=200), _held(u0=150, u1=150))
+    assert found.several and "Line 0" in found.text and "Line 1" in found.text
+
+
+async def test_a_comparison_cut_off_by_a_restart_is_said_once(run_id, monkeypatch):
+    async def killed(self, *_):
+        raise asyncio.CancelledError()
+    monkeypatch.setattr(second.SecondReading, "compare_with", killed)
+    with pytest.raises(asyncio.CancelledError):
+        await _run(run_id, _saves("FP-s404"), _saves("FP-s404"), monkeypatch)
+    for _ in range(2):   # the statements are finished, so the next attempts have nothing to fill
+        await job.run_extraction(run_id, model=script([], []))
+    said = [e["message"] for e in list_events(run_id=run_id) if "not compared" in e["message"]]
+    assert len(said) == 1 and "the server stopped" in said[0]

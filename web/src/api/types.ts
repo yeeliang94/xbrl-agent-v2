@@ -337,6 +337,8 @@ export interface StatementRow {
   other_fields?: { concept_uuid: string | null; field_label: string; places?: Record<string, string> }[];
   entity_scope?: EntityScope | null;
   period?: Period | null;
+  /** A numeric note's row: the category its figures are in, or "". */
+  dimension_key?: string;
   /** Excel runs: the sheet the line is on, and its row when it could be told. */
   source?: { sheet: string; row: number | null };
 }
@@ -441,6 +443,8 @@ export interface Comment {
     report_id?: number | null;
   };
   text: string;
+  /** Its words ask about more fields than its target, so only Done closes it. */
+  several?: boolean;
   scope: CommentScope;
   status: CommentStatus;
   outcome: Outcome | null;
