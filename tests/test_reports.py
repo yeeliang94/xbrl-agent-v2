@@ -198,6 +198,12 @@ def test_the_routes_list_edit_and_clear_with_revisions(signed_in):
     narrative = signed_in.patch(f"/api/runs/{run_id}/reports/AUDITORS_REPORT/AUD-5",
                                 json={"blocks": ["p5b0-p5b2"], "revision": 0})
     assert narrative.status_code == 200 and "We have audited" in narrative.json()["field"]["html"]
+    wording = f"/api/runs/{run_id}/reports/AUDITORS_REPORT/AUD-5/confirm"
+    assert signed_in.post(wording, json={"revision": 0}).status_code == 409
+    kept = signed_in.post(wording, json={"revision": 1})
+    assert kept.status_code == 200 and kept.json()["field"]["html"] == narrative.json()["field"]["html"]
+    nothing = signed_in.post(f"{url}/confirm", json={"revision": 1})
+    assert nothing.status_code == 422 and "no saved wording" in nothing.json()["detail"]
     cleared = signed_in.post(f"{url}/clear", json={"revision": 1})
     assert cleared.status_code == 200 and cleared.json()["field"]["status"] == "cleared"
     history = signed_in.get(f"{url}/history").json()["history"]

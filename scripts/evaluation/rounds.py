@@ -167,8 +167,10 @@ def score(data: Path, label: str) -> dict:
                 "case": case.id, "attempt": row["attempt"], "group": case.group, "company": case.company,
                 "tags": case.tags(), "run_id": row.get("run_id"), "finished": finished, "outcome": row.get("outcome"),
                 "corrections": corrections,
-                # Not one figure, note or setup answer for a person to change, and none left unread or undone.
-                "no_editing": finished and row["outcome"] in WHOLE and not corrections and not after["rows"]
+                # Not one figure, note or setup answer for a person to change, no question for them to answer, and
+                # nothing left unread or undone.
+                "no_editing": finished and row["outcome"] in WHOLE and not corrections
+                and not row.get("questions") and not after["rows"]
                 and not after["not_read"] and said["ready"] == 1.0
                 and not said["ready_not_checked"] and not said["not_in_the_list"],
                 "cost_usd": row.get("cost_usd"),

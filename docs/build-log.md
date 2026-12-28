@@ -1276,3 +1276,18 @@ section 14 of `docs/evaluation-plan.md`. In the app:
   a guard around the check when a stage fails (both errors are already in the log), and a tighter end for a note when
   the next heading cannot be read (its words are only counted when they are in no field).
 - These fixes were not reviewed again.
+
+## Codex and Greptile on the pull request (29 December 2026)
+
+Seven comments, all checked against the code. In the app:
+
+- **A report's wording could not be confirmed.** Wording saved from a page read only in part went to For review, where the
+  only ways out were to leave it or clear it. It now has Confirm: the words stay and the item goes. The field reads
+  "Unsure" until then, and its report counts it.
+- **A page past the listed ones** that a note was placed from is now also checked for having been read in full.
+- **A heading printed again on the next page**, without "continued", no longer moves a note's start there when the title
+  stands on its first listed page. On 77 saved filings (1,211 notes) no note's start or end moved.
+- **Not taken:** ignoring a note's number and title together when they stand far from its listed pages. The list's pages
+  can be wrong, and the full heading is the better evidence.
+
+The kit's part is in section 15 of `docs/evaluation-plan.md`.

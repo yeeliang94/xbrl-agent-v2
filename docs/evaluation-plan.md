@@ -303,3 +303,17 @@ Links inside a pair's folder are now refused too. On nine saved filings of the t
 
 **Not taken:** rebuilding the column reading in two passes. The four faults had small causes, and the real filings show
 no false alarm. If work's PDFs bring more of them, that is the next thing to do. These fixes were not reviewed again.
+
+## 15. Codex and Greptile on the pull request
+
+They reviewed it on 28 December 2026. Fixed, each with a test:
+
+- A note's heading printed at the top of three or more of its pages was taken for a running header and removed
+  everywhere, so the note could not be checked. Its first place now stays.
+- A note taken out of its field still counted as filed, though mTool never gets it.
+- A filing where a setup question was answered counted as needing nothing edited.
+- Wrong figures nobody was pointed to were left out, unsaid, for a filing that finished only in the new round. The
+  comparison now gives their number.
+
+**Not taken:** letting those figures block "better". A filing that failed is no better than one with a wrong figure
+that nobody was pointed to, so fixing a failure would hardly ever count as a gain.

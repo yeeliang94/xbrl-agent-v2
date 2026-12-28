@@ -34,7 +34,8 @@ from app.notes import render
 from app.notes.blocks import NoteBody, parse
 from app.runs import events
 
-__all__ = ["Actor", "Refused", "FieldNotFound", "StaleEdit", "FieldWrite", "save_field", "clear_field",
+__all__ = ["Actor", "Refused", "FieldNotFound", "StaleEdit", "FieldWrite", "save_field", "confirm_wording",
+           "clear_field",
            "run_reports", "get_field", "field_history", "narrative_text", "fill_values"]
 
 SOURCE = "reports"
@@ -176,7 +177,7 @@ def _state(row: Optional[sqlite3.Row]) -> Optional[dict]:
 
 
 def _write(conn: sqlite3.Connection, run_id: int, f: ReportField, new: dict, actor: Actor, action: str,
-           expected_revision: Optional[int]) -> dict:
+           expected_revision: Optional[int], *, confirmed: bool = False) -> dict:
     old = _row(conn, run_id, f.report, f.element_id)
     revision = old["revision"] if old is not None else 0
     if expected_revision is not None and int(expected_revision) != revision:
@@ -203,7 +204,9 @@ def _write(conn: sqlite3.Connection, run_id: int, f: ReportField, new: dict, act
         (run_id, field_row, action, actor.kind, actor.name, json.dumps(_state(old)) if old is not None else None,
          json.dumps(after), stamp)).lastrowid)
     where = report_name(f.report).lower()
-    if new["status"] == "filled":
+    if confirmed:
+        message = f"Confirmed {f.label} in the {where}."
+    elif new["status"] == "filled":
         message = f"Saved {f.label} in the {where}."
     elif new["status"] == "cleared":
         message = f"Cleared {f.label} in the {where}."
@@ -254,6 +257,19 @@ def save_field(conn: sqlite3.Connection, run_id: int, report: str, field: str, w
     elif not reason:
         raise Refused(f"{f.label}: say in the reason why the field is left empty.")
     return _write(conn, run_id, f, new, actor, "save" if actor.kind == "agent" else "edit", expected_revision)
+
+
+def confirm_wording(conn: sqlite3.Connection, run_id: int, report: str, field: str, actor: Actor, *,
+                    expected_revision: Optional[int] = None) -> dict:
+    """A person checked a report's saved wording against the page: it stays, and stops waiting for review."""
+    f = _field(conn, run_id, report, field)
+    if actor.kind != "person":
+        raise Refused("Only a person confirms a report's wording.")
+    saved = _state(_row(conn, run_id, f.report, f.element_id))
+    if saved is None or saved["status"] != "filled" or not saved["blocks"]:
+        raise Refused(f"{f.label} has no saved wording to confirm.")
+    new = {**{k: saved[k] for k in ("status", "value", "blocks", "pages")}, "reason": ""}
+    return _write(conn, run_id, f, new, actor, "edit", expected_revision, confirmed=True)
 
 
 def clear_field(conn: sqlite3.Connection, run_id: int, report: str, field: str, actor: Actor, *,

@@ -115,7 +115,8 @@ Run a round before the change and one after it, on the same cases. Then `compare
   and is always the answer under five companies. Several years of one company count as one.
 - Only two measures can make a change better: figures recovered and note text kept. The other four can only make it
   worse. With six chances to win, luck alone would often look like progress.
-- More wrong figures that nobody was pointed to than before block the change. The page shows both counts.
+- More wrong figures that nobody was pointed to than before block the change. The page shows both counts. Those on
+  filings that finished only in the new round are shown apart and block nothing.
 - Both rounds are scored again first, so they use the same settled answers.
 - Repeats reuse the pages already read, so `--repeat` shows how the agents vary, not how reading varies.
 

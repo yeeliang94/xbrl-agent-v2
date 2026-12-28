@@ -83,6 +83,9 @@ def compare(old: dict, new: dict) -> dict:
                           **verdict([b - a for a, b in pairs])}
     counts = [(a, b) for c in both if (a := _unflagged(before[c])) is not None and (b := _unflagged(after[c])) is not None]
     unflagged = [sum(side) for side in zip(*counts)] or [0, 0]
+    # Finished only in the new round: said beside the verdict. A filing that failed is no better than one with a wrong
+    # figure, so finishing it never blocks a gain.
+    first_time = sum(b for c in both if _unflagged(before[c]) is None and (b := _unflagged(after[c])) is not None)
     blocked = unflagged[1] > unflagged[0] + 1e-9     # not rounded: with many repeats a rise can be small
     if any(m["verdict"] == WORSE for m in measures.values()):
         overall = WORSE
@@ -95,5 +98,6 @@ def compare(old: dict, new: dict) -> dict:
         return sorted({f"{commit(f)}, " + "/".join(sorted(set((f["models"] or {}).values()))) for c in both for f in rounds[c]})
     return {"old": old["label"], "new": new["label"], "cases": both, "only_old": len(set(before) - set(after)),
             "only_new": len(set(after) - set(before)), "measures": measures, "blocked": blocked, "unflagged": [round(n, 2) for n in unflagged],
+            "unflagged_first_time": round(first_time, 2),
             "unfinished": [sum(not f["finished"] for c in both for f in r[c]) for r in (before, after)],
             "old_ran_on": settings(before), "new_ran_on": settings(after), "overall": overall}

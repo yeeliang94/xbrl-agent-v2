@@ -110,8 +110,9 @@ def test_a_failed_filing_is_zero_in_every_table_and_a_corrected_one_needed_editi
     _round(data, "two", [run])
     _round(data, "three", [run], setup_corrections=[{"field": "level"}])
     _round(data, "four", [run], outcome="partial")
-    scored = [rounds.score(data, label)["filings"][0] for label in ("two", "three", "four")]
-    assert [f["no_editing"] for f in scored] == [True, False, False]
+    _round(data, "five", [run], questions=[{"field": "level", "value": "Company"}])
+    scored = [rounds.score(data, label)["filings"][0] for label in ("two", "three", "four", "five")]
+    assert [f["no_editing"] for f in scored] == [True, False, False, False]
     assert scored[0]["figures"]["not_read"] == 0   # mTool's own marker rows and repeated totals are nobody's entries
 
 
@@ -413,6 +414,12 @@ def test_more_wrong_figures_nobody_was_pointed_to_block_a_gain_and_fewer_do_not(
     broken = _scored("b", new, [2])
     broken["filings"][0]["finished"] = False
     assert compare.compare(_scored("a", old, [1]), broken)["blocked"] is True
+    # One that finishes for the first time is a gain even with a wrong figure, which is said beside the verdict.
+    failed = _scored("a", old)
+    failed["filings"][0]["finished"] = False
+    result = compare.compare(failed, _scored("b", new, [1]))
+    assert (result["overall"], result["unflagged"], result["unflagged_first_time"]) == ("better", [0, 0], 1)
+    assert "1 more on filings that finished only in the new one" in report.comparison(result)
 
 
 def test_one_companys_filings_count_once_and_a_side_measure_alone_is_no_gain():

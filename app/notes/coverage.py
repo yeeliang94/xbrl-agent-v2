@@ -111,8 +111,8 @@ def status(conn, deps: NotesDeps) -> Status:
                               f"{n['field']['label']}" + (f" (part {n['part']} of {n['parts']})" if n["parts"] > 1
                                                           else "") for n in here)
             span = spans[i]
-            judged, missing = source.unplaced(span, {b["id"] for n in here for b in n["blocks"]}, held, listed,
-                                              headers)
+            own = {b["id"] for n in here for b in n["blocks"]}
+            judged, missing = source.unplaced(span, own, held, listed, headers)
             placed_words, missing_parts = _parts(here)
             gaps = []
             if missing:
@@ -124,7 +124,8 @@ def status(conn, deps: NotesDeps) -> Status:
                 point = f"Note {label}: {placed_words}; {'; '.join(gaps)}."
                 out.open.append(point)
                 out.by_note[i] = point
-            unread = source.unread(deps.contents, listed)   # no one can place these words, so only a person is told
+            # No one can place words that were not read, so only a person is told.
+            unread = source.unread(deps.contents, listed, (page for page, _ in source.parse_refs(sorted(own), deps.contents)[0]))
             if gaps or unread:
                 out.left_out.append(([n["id"] for n in here], missing, missing_parts, unread))
         elif i in kinds:

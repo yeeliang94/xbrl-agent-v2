@@ -207,7 +207,8 @@ def comparison(result: dict) -> str:
     lines = [f"# {result['new']} against {result['old']}", "",
              f"Overall: {result['overall']}." + (" Wrong figures that nobody was pointed to went up, so it cannot be called better." if result["blocked"] else ""),
              "Wrong figures nobody was pointed to, on filings that finished in both: "
-             f"{result['unflagged'][0]:g} old, {result['unflagged'][1]:g} new, averaged over repeats.",
+             f"{result['unflagged'][0]:g} old, {result['unflagged'][1]:g} new, averaged over repeats."
+             + (f" {result['unflagged_first_time']:g} more on filings that finished only in the new one." if result["unflagged_first_time"] else ""),
              f"{len(result['cases'])} cases in both rounds. {result['only_old']} only in the old one, {result['only_new']} only in the new one.",
              f"Not finished: {result['unfinished'][0]} old, {result['unfinished'][1]} new.",
              f"Old ran on {'; '.join(result['old_ran_on'])}. New ran on {'; '.join(result['new_ran_on'])}.", ""]

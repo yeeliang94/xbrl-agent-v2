@@ -62,8 +62,9 @@ def body_units(body: blocks.NoteBody) -> list[Unit]:
 
 
 def run_notes(conn: sqlite3.Connection, run_id: int) -> list[RunNote]:
+    """The notes in a field. mTool never gets one that was taken out of its field, so it counts as not filed."""
     return [RunNote(r["note_number"], r["title"], r["node_uuid"], body_units(blocks.parse(json.loads(r["blocks_json"]))))
-            for r in conn.execute("SELECT * FROM notes WHERE run_id = ? ORDER BY part, node_uuid, position, id", (run_id,))]
+            for r in conn.execute("SELECT * FROM notes WHERE run_id = ? AND node_uuid IS NOT NULL ORDER BY part, node_uuid, position, id", (run_id,))]
 
 
 def _number(text: str) -> str:

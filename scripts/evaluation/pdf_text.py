@@ -119,7 +119,9 @@ def _edge_keys(line: str, page: int) -> set[str]:
 
 
 def _without_edges(found: list[Page]) -> list[Page]:
-    """Running headers, footers and page numbers are left out: no note holds them."""
+    """Running headers, footers and page numbers are left out: no note holds them. A note's heading may be printed
+    again on each of its pages: its first place is kept, where the note starts."""
+    headings: set[str] = set()
     seen, placed = Counter(), Counter()
     for page in found:
         page.printed = page.lines
@@ -132,7 +134,9 @@ def _without_edges(found: list[Page]) -> list[Page]:
         for i, line in enumerate(page.lines):
             if (i < EDGE or i >= last) and (_PAGE_NUMBER.fullmatch(line) or _is_words(line)
                                          and max(seen[k] for k in _edge_keys(line, page.number)) >= REPEATED):
-                continue
+                if not heading_of(line) or seen[" ".join(line.lower().split())] < REPEATED or line in headings:
+                    continue
+                headings.add(line)
             if i in twice and _is_words(line):
                 page.unsure.add(len(kept))
             kept.append(line)

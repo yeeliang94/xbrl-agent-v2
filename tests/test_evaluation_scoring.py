@@ -291,6 +291,23 @@ def test_an_invented_note_costs_something_and_a_printed_one_missing_from_the_lis
     assert printed["nothing_added"] == 1.0 and [n["printed"] for n in printed["not_in_the_list"]] == [True]
 
 
+def test_a_note_taken_out_of_its_field_was_not_filed(filing):
+    number, title, _, body = NOTES[-1]
+    rest = NOTES[:-1]
+    row = _note(number, _notes(filing, rest, extra=[(number, title, None, body)]))
+    assert (row["checks"]["found"], row["checks"]["complete"], row["kept"], row["ready"]) == (False, False, 0.0, False)
+
+
+def test_a_notes_heading_printed_on_each_of_its_pages_still_starts_it():
+    def page(number, top):
+        return pdf_text.Page(number, ["ABC Holdings Sdn. Bhd.", top, *(f"Passage {i}{'xyzw'[number - 1]} says something" for i in "abcdefghijkl")], True)
+    found = pdf_text._without_edges([page(1, "1. Corporate information"), *(page(n, "2. Significant accounting policies") for n in (2, 3, 4))])
+    assert [p.lines[0] for p in found] == ["1. Corporate information", "2. Significant accounting policies",
+                                           "Passage az says something", "Passage aw says something"]
+    listed_ = [Note("1", "Corporate information", 1, 1), Note("2", "Significant accounting policies", 2, 4)]
+    assert len(pdf_text.note_units(found, listed_)[1]) == 36
+
+
 def test_table_rows_at_the_edge_of_pages_are_not_taken_for_a_running_header():
     def page(number, row, footer):
         lines = ["Test Sdn. Bhd. annual report", row, *(f"Body line {number} {i} of words" for i in "abcdefghijkl"), footer]

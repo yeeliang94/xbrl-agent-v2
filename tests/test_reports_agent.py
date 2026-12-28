@@ -293,6 +293,11 @@ def test_wording_with_a_page_not_read_in_full_waits_for_a_person(page, change):
     with db.connect() as conn:
         waiting = [i for i in needs_you.report_items(conn, run_id) if i["field_id"] == "DIR-5"]
         assert [i["message"] for i in waiting] == ["Page 3 could not be read in full, so words may be missing here."]
+        before = store.get_field(conn, run_id, "DIRECTORS_REPORT", "DIR-5")
+        after = store.confirm_wording(conn, run_id, "DIRECTORS_REPORT", "DIR-5", store.Actor("person", "ann@firm.com"),
+                                      expected_revision=before["revision"])
+        assert (after["html"], after["pages"], after["reason"]) == (before["html"], before["pages"], "")
+        assert not needs_you.report_items(conn, run_id)
         store.clear_field(conn, run_id, "DIRECTORS_REPORT", "DIR-5", store.Actor("person", "ann@firm.com"))
         assert not needs_you.report_items(conn, run_id)
 

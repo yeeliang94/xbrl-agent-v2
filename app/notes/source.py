@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass
-from typing import Optional
+from typing import Iterable, Optional
 
 from app.notes.copy import block_id, table_grid
 
@@ -90,7 +90,8 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
     """Where each listed note's own heading stands, as (page, index), or None when no page prints it plainly.
     Number and title together are that heading, best on its listed pages. One alone counts only on its first
     listed page and as a heading, since a sub-heading or a numbered point often repeats another note's title or
-    number. So does a line of text far from those pages, such as a list of the notes."""
+    number. So does a line of text far from those pages, such as a list of the notes. Its title on that page goes
+    before both together on a later one, which is the heading printed again."""
     first = min((n["first_page"] for n in notes), default=0)
     lines = [b for b in reading_order(contents, first, max(contents, default=0))
              if b.data.get("type") in ("heading", "paragraph") and not _continued(b.data)]
@@ -103,9 +104,10 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
                 continue
             if b.data["type"] != "heading" and not note["first_page"] - 1 <= b.page <= note["last_page"] + 1:
                 continue
-            rank = (not all(named), not note["first_page"] <= b.page <= note["last_page"], b.page, b.index)
+            later = b.page > note["first_page"] if all(named) else not named[1]
+            rank = (later, not all(named), not note["first_page"] <= b.page <= note["last_page"], b.page, b.index)
             best = min(best or rank, rank)
-        out.append(best[2:] if best else None)
+        out.append(best[3:] if best else None)
     return out
 
 
@@ -176,10 +178,10 @@ def parse_refs(refs: list[str], contents: dict[int, dict]) -> tuple[list[tuple[i
     return list(dict.fromkeys(out)), None
 
 
-def unread(contents: dict[int, dict], note: dict) -> list[int]:
-    """The note's listed pages the Reader could not read, or read only in part. A blank page was read, so it is not
-    one of them."""
-    return [p for p in range(note["first_page"], note["last_page"] + 1)
+def unread(contents: dict[int, dict], note: dict, used: Iterable[int] = ()) -> list[int]:
+    """The note's listed pages, and any others its placed words are `used` from, that the Reader could not read, or
+    read only in part. A blank page was read, so it is not one of them."""
+    return [p for p in sorted({*range(note["first_page"], note["last_page"] + 1), *used})
             if p not in contents or (contents[p] or {}).get("part_read")]
 
 

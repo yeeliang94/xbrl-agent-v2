@@ -2747,6 +2747,7 @@ The screens wait on an owner-approved prototype (10f).
 |---|---|---|
 | `GET /api/runs/{run_id}/reports` | | `{"stage": {"status", "error"} \| null, "reports": Report[]}`: all three reports, every field in template order |
 | `PATCH /api/runs/{run_id}/reports/{report}/{field}` | `{"revision", "status"?, "value"?, "blocks"?, "pages"?, "reason"?}` | `{"field": ReportField}` with `history_id` |
+| `POST /api/runs/{run_id}/reports/{report}/{field}/confirm` | `{"revision"}` | `{"field": ReportField}` with `history_id` |
 | `POST /api/runs/{run_id}/reports/{report}/{field}/clear` | `{"revision", "reason"?}` | `{"field": ReportField}` with `history_id` |
 | `GET /api/runs/{run_id}/reports/{report}/{field}/history` | | `{"history": ReportFieldChange[]}`, oldest first |
 
@@ -2761,6 +2762,10 @@ The screens wait on an owner-approved prototype (10f).
   filled short field takes `value`; the narrative takes `blocks`, block ids
   or ranges from the run's pages (`["p5b0-p5b2"]`), whose words code copies,
   as for notes. An empty field needs `reason`.
+- Confirm is for wording the agent saved from a page that could not be read
+  in full. The wording and its pages stay, `reason` is emptied and the field
+  leaves For review. Refused 422 when nothing is saved: "<Label> has no saved
+  wording to confirm."
 - Clear empties a field on purpose (`status` `"cleared"`): the fill leaves
   its cell blank. Only a person clears.
 - Every write adds a history row and an event. A person's write is kept:
@@ -2799,7 +2804,7 @@ The screens wait on an owner-approved prototype (10f).
   with the house style, as mTool gets it) and `fit` (`{"tier", "chars",
   "limit"}`), both null until it is filled.
 
-`ReportFieldChange` is `{"id", "action" ("save", "edit" or "clear"),
+`ReportFieldChange` is `{"id", "action" ("save", "edit" or "clear"; a confirm is an "edit"),
 "actor_kind", "actor_name", "changed_at", "before", "after"}`; `before` is
 null for a field's first assessment.
 

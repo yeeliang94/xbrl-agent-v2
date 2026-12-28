@@ -89,6 +89,12 @@ def test_a_note_listed_a_page_early_starts_at_its_own_heading():
     assert span(contents) == ["p2b0", "p2b1"]
 
 
+def test_a_heading_printed_again_on_the_next_page_is_not_where_a_note_starts():
+    contents = pages([head("4. Leases"), words("Offices."), head("Financial instruments"), words("Text.")],
+                     [head("5. Financial instruments"), words("More.")], [], [])
+    assert span(contents) == ["p1b2", "p1b3", "p2b0", "p2b1"] and span(contents, 0) == ["p1b0", "p1b1"]
+
+
 def test_a_first_page_whose_heading_cannot_be_read_is_never_dropped():
     note = [listed("5", "Financial instruments", 1, 2)]
     for later in ("5. Financial instruments (continued)", "5. Financial instruments", "5. We defaulted."):
@@ -229,6 +235,19 @@ async def test_a_page_not_read_in_full_is_told_to_the_agent_and_to_a_person(chan
     deps, message = agent.build_deps(run_id, "placing")
     assert "(Page 24 could not be read in full, so words are missing here. View it, and report a gap.)" in message
     _place(run_id, ["p23b0-p23b2"])
+    _check(run_id)
+    [item] = _waiting(run_id)
+    assert item["message"].startswith("In no field: page 24, which could not be read in full.")
+
+
+async def test_a_page_past_the_listed_ones_that_a_note_was_placed_from_must_have_been_read():
+    run_id = confirmed_notes_run()
+    with db.connect() as conn:
+        conn.execute("UPDATE pages SET content_json = json_set(content_json, '$.part_read', json('true')) WHERE page = 24")
+    _place(run_id, ["p23b0-p23b2"])
+    _check(run_id)
+    assert not _waiting(run_id)
+    _place(run_id, ["p23b0-p23b2", "p24b0"])
     _check(run_id)
     [item] = _waiting(run_id)
     assert item["message"].startswith("In no field: page 24, which could not be read in full.")
