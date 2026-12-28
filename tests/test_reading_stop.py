@@ -13,7 +13,7 @@ from app.jobs import worker
 from app.models import factory
 from app.reading import transcribe
 from app.runs.events import list_events
-from tests import pdf_samples, reading_fakes as fakes
+from tests import reading_fakes as fakes
 from tests.conftest import OWNER, login, make_user
 
 PAGES = 9
@@ -30,8 +30,7 @@ def signed_in(client):
 def upload(client, pages: int = PAGES) -> int:
     doc = pymupdf.open()
     for number in range(1, pages + 1):
-        pdf_samples.add_text_page(doc)
-        doc[-1].insert_text((60, 820), f"Page {number}", fontsize=8)   # identical pages would share a reading
+        fakes.add_short_page(doc, number)
     data = doc.tobytes()
     doc.close()
     response = client.post("/api/runs", files={"file": ("t.pdf", io.BytesIO(data), "application/pdf")})

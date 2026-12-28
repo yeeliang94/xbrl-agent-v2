@@ -14,13 +14,19 @@ from tests import pdf_samples
 TITLES = {1: "Contents", 2: "Statement of financial position", 3: "Notes to the financial statements"}
 
 
+def add_short_page(doc: pymupdf.Document, number: int) -> None:
+    """A page with about as little print as the fake answers hold, so none looks read only in part. It prints its
+    own number, as real pages do, so no two read the same."""
+    page = doc.new_page(width=595, height=842)
+    page.insert_textbox((60, 60, 535, 110), pdf_samples.STAMP, fontsize=7)
+    page.insert_text((60, 820), f"Page {number}", fontsize=8)
+
+
 def build_pdf(blank_last: bool = True) -> bytes:
     """Three text pages and, by default, a blank fourth page."""
     doc = pymupdf.open()
     for number in range(1, 4):
-        pdf_samples.add_text_page(doc)
-        # Each page prints its own number, as real pages do, so no two read the same.
-        doc[-1].insert_text((60, 820), f"Page {number}", fontsize=8)
+        add_short_page(doc, number)
     if blank_last:
         doc.new_page(width=595, height=842)
     data = doc.tobytes()

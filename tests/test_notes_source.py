@@ -191,11 +191,11 @@ async def test_a_page_that_could_not_be_read_is_told_to_the_agent_and_to_a_perso
         conn.execute("UPDATE pages SET content_json = NULL, read_error = 'test' WHERE page = 24")
         conn.execute("UPDATE run_notes SET last_page = 24 WHERE run_id = ? AND number = '4'", (run_id,))
     deps, message = agent.build_deps(run_id, "placing")
-    assert "(Page 24 could not be read, so its words are missing here. View it, and report a gap.)" in message
+    assert "(Page 24 could not be read in full, so words are missing here. View it, and report a gap.)" in message
     _place(run_id, ["p23b0-p23b2"])
     _check(run_id)
     [item] = _waiting(run_id)
-    assert item["message"].startswith("In no field: page 24, which could not be read.")
+    assert item["message"].startswith("In no field: page 24, which could not be read in full.")
 
 
 async def test_a_note_with_no_number_clears_when_a_person_confirms_it():

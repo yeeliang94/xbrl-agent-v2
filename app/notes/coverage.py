@@ -158,7 +158,7 @@ def _left_out(blocks: list[source.Block], parts: list[int], unread: list[int]) -
                     + (f", starting with \u201c{first}\u201d" if first else ""))
     if parts:
         said.append(f"part {', '.join(map(str, parts))}")
-    said += [f"page {p}, which could not be read" for p in unread]
+    said += [f"page {p}, which could not be read in full" for p in unread]
     return f"{store.LEFT_OUT} {'; '.join(said)}. mTool will not get what is in no field."
 
 

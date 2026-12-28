@@ -210,6 +210,25 @@ def render_page_jpeg(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: 
     return pix.tobytes("jpeg", jpg_quality=quality)
 
 
+# Pixels darker than this count as print when a page's print is measured: a scan's grey background does not.
+_PRINT_BELOW = 150
+_PRINT_MAP = bytes(1 if v < _PRINT_BELOW else 0 for v in range(256))
+_PRINT_DPI = 100
+
+
+def print_marks(path: str, page_num: int) -> int:
+    """How much is printed on a page: the strokes met going along every line of pixels, at 100 DPI. It grows
+    with the letters on the page (about 13 a letter in ordinary type), and rules and solid areas add little."""
+    doc = pymupdf.open(path)
+    try:
+        page = doc[page_num - 1]
+        zoom = min(_PRINT_DPI / 72, (MAX_PIXELS / max(1.0, abs(page.rect.width * page.rect.height))) ** 0.5)
+        gray = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY)
+        return bytes(gray.samples).translate(_PRINT_MAP).count(b"\x00\x01")
+    finally:
+        doc.close()
+
+
 def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:
     """The PDF page's native embedded text layer, if any (empty for pure scans)."""
     doc = pymupdf.open(path)

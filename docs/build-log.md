@@ -1231,6 +1231,22 @@ Of 61 saved filings of Docs 1 to 3, 27 notes had words in no field and nobody wa
 - **Live on Haiku:** 12 filings of Docs 1 to 3 ($1.91). Every block the Reader captured for a placed note was filed, bar
   one repeated heading. In both Doc 1 filings the listed cash flow notes were placed nowhere, and For review says so.
   The last fixes (after Codex's second review) were checked on tests and saved filings, not live.
-- **Found, not fixed: pages the Reader copies only in part.** In 7 of 960 saved page readings the answer held little
-  more than the page's heading, with no error, so every later step takes the rest as not printed. Two pages of Doc 3
-  lost text this way in the last live round. The coverage check cannot see it.
+- **Found: pages the Reader copies only in part.** In 7 of 960 saved page readings the answer held little more than
+  the page's heading, with no error, so every later step takes the rest as not printed. Fixed next, see below.
+
+## Pages read whole, or said not to be (28 December 2026)
+
+Of 1,583 saved page readings on Haiku, 12 failed as malformed and 10 kept only a heading.
+
+- **The cause was the form, not the scan.** One block shape served headings, paragraphs, lists and tables, with every
+  field optional. Claude 5.5 and earlier write fields in order and cannot go back to one they skipped, so a heading
+  that skipped `text` had nowhere left to put its words. It came back empty, or as "x". Told to correct it, the model
+  often sent only the heading.
+- **The fix.** Each kind of block now has its own shape, and every field asked for is required (`app/reading/content.py`,
+  `_ASKED`). What is stored has not changed. The instructions add one sentence: a corrected answer is the whole page.
+- **The check** (`app/reading/part_read.py`) sets a page's letters against the print in its picture. Whole pages hold
+  0.046 to 0.1 letters per mark of print, part-read ones under 0.01, so the line sits at 0.02. A page under it is read
+  once more, afresh. If it is still short, the agents are told to view it, Activity says "Page 24 could not be read in
+  full.", and a note on it goes to For review. It never fails a page: a photograph also has marks and no letters.
+- **What it cannot see:** a page missing a few lines, or one with under about 200 letters.
+- `READING_VERSION` is 2, so pages read before are read again in a new filing.

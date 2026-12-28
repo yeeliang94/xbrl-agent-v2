@@ -169,8 +169,10 @@ def parse_refs(refs: list[str], contents: dict[int, dict]) -> tuple[list[tuple[i
 
 
 def unread(contents: dict[int, dict], note: dict) -> list[int]:
-    """The note's listed pages the Reader could not read. A blank page was read, so it is not one of them."""
-    return [p for p in range(note["first_page"], note["last_page"] + 1) if p not in contents]
+    """The note's listed pages the Reader could not read, or read only in part. A blank page was read, so it is not
+    one of them."""
+    return [p for p in range(note["first_page"], note["last_page"] + 1)
+            if p not in contents or (contents[p] or {}).get("part_read")]
 
 
 def page_headers(contents: dict[int, dict]) -> set[str]:

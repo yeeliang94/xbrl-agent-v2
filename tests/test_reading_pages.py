@@ -4,8 +4,10 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pymupdf
 import pytest
 from pydantic import ValidationError
+from pydantic_ai.messages import ModelResponse, ToolCallPart
 from pydantic_ai.models.function import FunctionModel
 
 from app import db
@@ -14,7 +16,8 @@ from app.documents import store as documents
 from app.documents.pdf_check import inspect_pdf
 from app.models import usage as model_usage
 from app.reading import job, store, transcribe
-from app.reading.content import Block, PageContent
+from app.reading.content import Block, PageContent, as_reading
+from app.reading.instructions import page_index
 from tests import reading_fakes as fakes
 from tests.conftest import OWNER, make_user
 
@@ -83,6 +86,17 @@ def test_a_heading_with_its_words_in_html_or_items_is_read_as_its_text(given):
 def test_a_page_with_content_needs_its_blocks():
     with pytest.raises(ValidationError, match="give its blocks"):
         PageContent(folio="3", rotation=0, kind="notes", blocks=[])
+
+
+def test_the_model_is_asked_for_every_words_field_and_offered_no_wrong_one():
+    """Live runs, December 2026: Claude Haiku 5.5 skipped a heading's optional text, could not go back to it, and
+    left the words out."""
+    schema = PageContent.model_json_schema()
+    shapes = {s["properties"]["type"]["enum"][0]: s for s in schema["$defs"]["Block"]["anyOf"]}
+    assert {kind: list(s["properties"]) for kind, s in shapes.items()} == {
+        "heading": ["type", "level", "text"], "paragraph": ["type", "text"], "list": ["type", "items"],
+        "table": ["type", "html"]}
+    assert all(s["required"] == list(s["properties"]) for s in [schema, *shapes.values()])
 
 
 # Transcription -------------------------------------------------------------
@@ -350,3 +364,70 @@ async def test_a_reading_is_reused_only_in_the_same_owners_runs():
     mine = make_reading_run()
     await transcribe_only(mine, fakes.transcriber(calls=calls))
     assert calls == []
+
+
+# A page read only in part ---------------------------------------------------
+
+FULL = {"folio": "9", "kind": "notes", "title": "Notes", "blocks": [
+    {"type": "heading", "level": 1, "text": "Notes"}, {"type": "paragraph", "text": "The company leases its office. " * 40}]}
+HEADING_ONLY = {**FULL, "blocks": FULL["blocks"][:1]}
+
+
+def dense_run() -> int:
+    """A run of one page, full of print."""
+    doc = pymupdf.open()
+    page = doc.new_page(width=595, height=842)
+    for line in range(40):
+        page.insert_text((60, 80 + line * 16), "The company leases its office for a term of three years.", fontsize=10)
+    return make_reading_run(doc.tobytes())
+
+
+def answering(*answers: dict):
+    """A model that gives these answers in turn, and keeps what each call was sent."""
+    sent: list[str] = []
+
+    def answer(messages, info) -> ModelResponse:
+        sent.append(str(messages[-1].parts))
+        return ModelResponse(parts=[ToolCallPart(info.output_tools[0].name, json.dumps(answers[len(sent) - 1]))])
+    return FunctionModel(answer), sent
+
+
+async def test_a_page_read_only_in_part_is_read_again_and_the_fuller_reading_is_kept():
+    run_id = dense_run()
+    model, sent = answering(HEADING_ONLY, FULL)
+
+    await transcribe_only(run_id, model)
+
+    content = stored_pages(run_id)[1][0]
+    assert len(sent) == 2 and "left out most of what is printed" in sent[1]
+    assert len(content["blocks"]) == 2 and "part_read" not in content
+    record = json.loads(next(transcribe.records_dir(run_id).glob("page-001-*.json")).read_text(encoding="utf-8"))
+    assert len(record["calls"]) == 2 and record["read_again"]["messages"]   # both readings are kept
+
+
+@pytest.mark.parametrize("second", [HEADING_ONLY, {"kind": "nonsense"}])
+async def test_a_page_still_read_only_in_part_is_kept_and_said_to_be(second):
+    run_id = dense_run()
+    model, _ = answering(HEADING_ONLY, second, second)
+
+    await transcribe_only(run_id, model)
+
+    content = stored_pages(run_id)[1][0]
+    assert content["part_read"] is True and content["blocks"][0]["text"] == "Notes"
+    assert "Only part of this page was read" in as_reading(content)
+    with db.connect() as conn:
+        assert "only part of it was read, so view the page" in page_index(store.map_pages(conn, run_id),
+                                                                          store.page_contents(conn, run_id))
+        assert conn.execute("SELECT reading_key FROM pages JOIN documents d ON d.id = document_id "
+                            "WHERE d.run_id = ?", (run_id,)).fetchone()[0] is None   # a later run reads it again
+    messages = [e["message"] for e in __import__("app.runs.events", fromlist=["x"]).list_events(run_id=run_id)]
+    assert "Page 1 could not be read in full." in messages
+
+
+async def test_a_page_read_whole_is_read_once():
+    run_id = dense_run()
+    model, sent = answering(FULL)
+
+    await transcribe_only(run_id, model)
+
+    assert len(sent) == 1

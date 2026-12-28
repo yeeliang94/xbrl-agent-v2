@@ -103,7 +103,7 @@ def note_text(deps: NotesDeps, position: int, holder: dict[str, str], whole: lis
             described[0] += f" [placed: {holder[block.id]}]"
         lines += described
     last = span[-1]
-    lines += [f"(Page {p} could not be read, so its words are missing here. View it, and report a gap.)"
+    lines += [f"(Page {p} could not be read in full, so words are missing here. View it, and report a gap.)"
               for p in source.unread(deps.contents, note)]
     if len(span) < len(whole):
         lines.append(f"(Shown up to {last.id}; the note may go on. Read the next page.)")

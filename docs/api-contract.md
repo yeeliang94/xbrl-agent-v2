@@ -805,7 +805,8 @@ sentence, the run's status is `"failed"`, and finished pages are kept.
 Progress is the `read` stage plus the run's events (`GET
 /api/runs/{run_id}/events`, Step 1). Reading writes events such as
 "Reading 38 pages.", "Read page 21 of 38.", "Page 2 is blank.", "Page 7
-could not be read: <reason>", the Reader's own steps and tools, then one
+could not be read: <reason>", "Page 9 could not be read in full." (most of
+its words are missing, after a second try), the Reader's own steps and tools, then one
 event per statement found ("Financial position on page 13.",
 "Comprehensive income is not printed.") and "The document map is saved."
 

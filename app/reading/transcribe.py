@@ -5,6 +5,9 @@ Every later agent reads this instead of paying to read the picture again
 The fixed instructions come first and the page's own picture last, so the
 provider's prompt cache serves the shared part of every call.
 
+A page whose answer holds far fewer letters than its picture shows print is
+read once more (`part_read.py`).
+
 A page with no ink needs no call. A malformed answer gets one retry, with
 the problem in plain sentences (PydanticAI sends the validation errors back,
 and `content.py` words them). A page that still fails, or cannot even be
@@ -40,7 +43,7 @@ from app.documents import pdf_viewer
 from app.models import factory, usage as model_usage
 from pydantic import BaseModel, Field
 
-from app.reading import closer_look
+from app.reading import closer_look, part_read
 from app.reading.content import TURN_FOR_TEXT_TOP, PageContent, TextTop, blank_page
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
@@ -50,7 +53,7 @@ logger = logging.getLogger(__name__)
 
 SOURCE = "transcription"
 # Part of every page's reading key: raise it when reading changes in a way the instructions do not show.
-READING_VERSION = 1
+READING_VERSION = 2
 CONCURRENCY = 8
 PAGE_TIMEOUT_SECONDS = 180.0
 # Closer looks per filing: each holds a reading slot for up to three minutes, so a poor scan with doubts on
@@ -127,6 +130,8 @@ kind is what the page mainly holds: cover, contents, directors_report, statement
 statutory_declaration, auditors_report, statement (a primary statement: financial position, profit or \
 loss, comprehensive income, changes in equity or cash flows), notes, or other. title is the page's \
 main heading.
+
+When you are asked to correct an answer, return the whole page again, never only the part that was wrong.
 """
 
 
@@ -172,6 +177,8 @@ class PageResult:
     calls: int = 0
     reading_key: Optional[str] = None   # how this page was read; matching pages reuse the reading
     reused_from: Optional[dict] = None  # {"run", "page"} of the earlier reading taken, with no model call
+    again_messages: list = field(default_factory=list)   # the second reading of a page read only in part
+    again_error: Optional[str] = None                     # the second reading failed; the first was kept
     check_messages: list = field(default_factory=list)   # the turn check's own conversation
     check_error: Optional[str] = None                     # the turn check failed; the first turn was kept
     closer_messages: list = field(default_factory=list)   # the closer look's own conversation
@@ -247,6 +254,8 @@ def _keep_records(run_id: Optional[int], model_id: str, result: "PageResult", me
                   {"duration_ms": d, "error": mask(e) if e else e, "tokens": model_usage.tokens(r.usage) if r is not None else None}
                   for d, r, e in calls],
               "messages": _dumped(messages)}
+    if result.again_messages or result.again_error:
+        record["read_again"] = {"error": result.again_error, "messages": _dumped(result.again_messages)}
     if result.check_messages or result.check_error:
         record["turn_check"] = {"error": result.check_error, "messages": _dumped(result.check_messages)}
     closer = (result.content or {}).get("closer_look")
@@ -321,9 +330,10 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
                 header += _WITH_TEXT_LAYER.format(text=text_layer)
             prompt = [header, BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
             # Each call has its own limit; the rest is for waiting out an outage, so a page is not lost to it.
-            run = await asyncio.wait_for(agent.run(prompt),
-                                         timeout=PAGE_TIMEOUT_SECONDS + resilience.OUTAGE_PATIENCE)
-            content = run.output.model_dump()
+            patience = PAGE_TIMEOUT_SECONDS + resilience.OUTAGE_PATIENCE
+            run = await asyncio.wait_for(agent.run(prompt), timeout=patience)
+            content, result.again_error = await part_read.read_whole(
+                agent, prompt, pdf_path, page, run.output.model_dump(), run_id, result.again_messages, timeout=patience)
             if content["rotation"]:
                 turn = await _check_turn(agent, model_id, pdf_path, page, total, content["rotation"], result,
                                          run_id)
@@ -342,7 +352,7 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
                     logger.info("Run %s page %s: no closer look; the filing's %s are taken.", run_id, page,
                                 MAX_CLOSER_LOOKS)
             result.content = content
-            if result.check_error or (content.get("closer_look") or {}).get("error"):
+            if result.check_error or content.get("part_read") or (content.get("closer_look") or {}).get("error"):
                 result.reading_key = None   # a check that failed is tried again next time, not reused
         except (asyncio.TimeoutError, resilience.CallTookTooLong):
             result.error = "The model took too long to read this page."
