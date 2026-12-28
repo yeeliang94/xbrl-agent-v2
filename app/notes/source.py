@@ -90,24 +90,25 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
     """Where each listed note's own heading stands, as (page, index), or None when no page prints it plainly.
     Number and title together are that heading, best on its listed pages. One alone counts only on its first
     listed page and as a heading, since a sub-heading or a numbered point often repeats another note's title or
-    number. So does a line of text far from those pages, such as a list of the notes. Its title on that page goes
-    before both together on a later one, which is the heading printed again."""
+    number. So does a line of text far from those pages, such as a list of the notes. When both
+    together stand only on a later page, its title on the first one goes before them: they are its heading again."""
     first = min((n["first_page"] for n in notes), default=0)
     lines = [b for b in reading_order(contents, first, max(contents, default=0))
              if b.data.get("type") in ("heading", "paragraph") and not _continued(b.data)]
     out: list[Optional[tuple[int, int]]] = []
     for note in notes:
-        best = None
+        best = title = None
         for b in lines:
             named = _named(b.data, note)
             if not any(named) or not all(named) and (b.page, b.data["type"]) != (note["first_page"], "heading"):
                 continue
             if b.data["type"] != "heading" and not note["first_page"] - 1 <= b.page <= note["last_page"] + 1:
                 continue
-            later = b.page > note["first_page"] if all(named) else not named[1]
-            rank = (later, not all(named), not note["first_page"] <= b.page <= note["last_page"], b.page, b.index)
+            if named[1] and b.page == note["first_page"] and b.data["type"] == "heading":
+                title = title or (b.page, b.index)
+            rank = (not all(named), not note["first_page"] <= b.page <= note["last_page"], b.page, b.index)
             best = min(best or rank, rank)
-        out.append(best[3:] if best else None)
+        out.append(title if title and best[2] > note["first_page"] else best[2:] if best else None)
     return out
 
 

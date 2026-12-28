@@ -140,6 +140,8 @@ def misses(scored: dict, case: Optional[str] = None) -> list[str]:
             continue
         for field in f["corrections"]:
             out.append(f"{name}: setup corrected: {field}")
+        for field in f["questions"]:
+            out.append(f"{name}: asked a person about: {field}")
         for r in f["figures"]["rows"]:
             year = "this year" if r["year"] == "CY" else "last year"
             out.append(f"{name}: {r['statement']}: {r['field']}, {year}: {KIND_WORDS[r['kind']]}"

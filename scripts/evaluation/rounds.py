@@ -157,6 +157,7 @@ def score(data: Path, label: str) -> dict:
             settled = settled_of(data, case)
             finished = bool(row.get("run_id")) and not row.get("error") and row.get("outcome") in ENDED
             run_id, corrections = row["run_id"] if finished else 0, [c["field"] for c in row.get("setup_corrections") or []]
+            questions = [q["field"] for q in row.get("questions") or []]
             before, after = (figures.score(conn, run_id, ref, given, flags.get(str(run_id))) for given in ((), settled["figures"]))
             said = notes.score(conn, run_id or None, ref, case.notes, printed, settled["notes"])
             for one in (after, *after["statements"].values()) if not finished else ():   # it submitted nothing
@@ -166,11 +167,11 @@ def score(data: Path, label: str) -> dict:
             filings.append({
                 "case": case.id, "attempt": row["attempt"], "group": case.group, "company": case.company,
                 "tags": case.tags(), "run_id": row.get("run_id"), "finished": finished, "outcome": row.get("outcome"),
-                "corrections": corrections,
+                "corrections": corrections, "questions": questions,
                 # Not one figure, note or setup answer for a person to change, no question for them to answer, and
                 # nothing left unread or undone.
                 "no_editing": finished and row["outcome"] in WHOLE and not corrections
-                and not row.get("questions") and not after["rows"]
+                and not questions and not after["rows"]
                 and not after["not_read"] and said["ready"] == 1.0
                 and not said["ready_not_checked"] and not said["not_in_the_list"],
                 "cost_usd": row.get("cost_usd"),

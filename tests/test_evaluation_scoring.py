@@ -306,6 +306,11 @@ def test_a_notes_heading_printed_on_each_of_its_pages_still_starts_it():
                                            "Passage az says something", "Passage aw says something"]
     listed_ = [Note("1", "Corporate information", 1, 1), Note("2", "Significant accounting policies", 2, 4)]
     assert len(pdf_text.note_units(found, listed_)[1]) == 36
+    # It starts halfway down a page: the repeats on the next pages are no part of its text.
+    middle = page(1, "1. Corporate information")
+    middle.lines[7:7] = ["2. Significant accounting policies"]
+    found = pdf_text._without_edges([middle, *(page(n, "2. Significant accounting policies") for n in (2, 3, 4))])
+    assert [line for p in found for line in p.lines].count("2. Significant accounting policies") == 1
 
 
 def test_table_rows_at_the_edge_of_pages_are_not_taken_for_a_running_header():

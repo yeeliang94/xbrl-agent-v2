@@ -134,8 +134,9 @@ def _without_edges(found: list[Page]) -> list[Page]:
         for i, line in enumerate(page.lines):
             if (i < EDGE or i >= last) and (_PAGE_NUMBER.fullmatch(line) or _is_words(line)
                                          and max(seen[k] for k in _edge_keys(line, page.number)) >= REPEATED):
-                if not heading_of(line) or seen[" ".join(line.lower().split())] < REPEATED or line in headings:
+                if line in headings or not heading_of(line) or seen[" ".join(line.lower().split())] < REPEATED:
                     continue
+            if heading_of(line):
                 headings.add(line)
             if i in twice and _is_words(line):
                 page.unsure.add(len(kept))

@@ -113,6 +113,7 @@ def test_a_failed_filing_is_zero_in_every_table_and_a_corrected_one_needed_editi
     _round(data, "five", [run], questions=[{"field": "level", "value": "Company"}])
     scored = [rounds.score(data, label)["filings"][0] for label in ("two", "three", "four", "five")]
     assert [f["no_editing"] for f in scored] == [True, False, False, False]
+    assert report.misses(rounds.score(data, "five")) == ["case-001 #1: asked a person about: level"]
     assert scored[0]["figures"]["not_read"] == 0   # mTool's own marker rows and repeated totals are nobody's entries
 
 

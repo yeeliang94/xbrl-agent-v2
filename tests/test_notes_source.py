@@ -93,6 +93,10 @@ def test_a_heading_printed_again_on_the_next_page_is_not_where_a_note_starts():
     contents = pages([head("4. Leases"), words("Offices."), head("Financial instruments"), words("Text.")],
                      [head("5. Financial instruments"), words("More.")], [], [])
     assert span(contents) == ["p1b2", "p1b3", "p2b0", "p2b1"] and span(contents, 0) == ["p1b0", "p1b1"]
+    # Its number stands in the heading that starts it, and its title alone in a sub-heading further down.
+    contents = pages([head("4. Leases"), words("Offices."), head("5. Financial instruments and risks"), words("Text."),
+                      head("Financial instruments"), words("More.")], [], [], [])
+    assert span(contents)[0] == "p1b2"
 
 
 def test_a_first_page_whose_heading_cannot_be_read_is_never_dropped():
