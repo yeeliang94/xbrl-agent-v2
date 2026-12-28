@@ -104,7 +104,7 @@ function columns(onDelete: (run: Run) => void): Column<Run>[] {
     },
     // Until setup names the company, a run is known by its file.
     { key: "file", header: "File", muted: true, width: "var(--runs-file-w)", render: (run) => run.filename || DASH },
-    { key: "year", header: "Year", width: "var(--runs-year-w)", render: (run) => (run.year === null ? DASH : <span className="mono">{run.year}</span>) },
+    { key: "year", header: "Year", align: "right", width: "var(--runs-year-w)", render: (run) => (run.year === null ? DASH : <span className="mono">{run.year}</span>) },
     { key: "filing", header: "Filing", width: "var(--runs-filing-w)", render: (run) => [run.standard, run.level].filter(Boolean).join(", ") || DASH },
     {
       key: "status",
@@ -284,7 +284,7 @@ export function RunsPage({ user }: { user: User }) {
         </div>
         <div className="runs-foot">
           {user.is_admin && (
-            <Button variant="quiet" onClick={() => setDrafts(true)}>
+            <Button onClick={() => setDrafts(true)}>
               Clear abandoned drafts
             </Button>
           )}

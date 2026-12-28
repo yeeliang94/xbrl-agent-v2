@@ -52,7 +52,8 @@ OUTAGE_PATIENCE = 600.0   # how long one call waits, in all, for a service that 
 # How long one call may take: the first try, then the second. The longest call in 45 benchmark filings took
 # 86 seconds.
 CALL_LIMITS: tuple[float, ...] = (240.0, 300.0)
-MAX_CALLS = 16            # model calls under way at once, on the whole server
+_DEFAULT_MAX_CALLS = 16
+MAX_CALLS = _DEFAULT_MAX_CALLS            # model calls under way at once, on the whole server
 _RETRYABLE_STATUSES = frozenset({408, 409, 429})
 _OUTAGE_STATUSES = frozenset({429, 502, 503, 504, 529})
 # Models that have answered since the server started. One that never has may be set up wrongly, so a person
@@ -78,21 +79,30 @@ class _Gate:
     fewest calls under way, then to the call that has waited longest, so one filing never crowds out another."""
 
     def __init__(self, places: int) -> None:
-        self.free = places
+        self.limit = places
+        self.in_flight = 0
         self.busy: Counter = Counter()
         self.queue: list[tuple[Any, asyncio.Future]] = []
 
+    @property
+    def free(self) -> int:
+        return max(0, self.limit - self.in_flight)
+
+    def set_limit(self, places: int) -> None:
+        self.limit = max(1, places)
+        self._hand_out()
+
     def _hand_out(self) -> None:
         self.queue = [w for w in self.queue if not w[1].done()]
-        while self.free and self.queue:
+        while self.in_flight < self.limit and self.queue:
             filing, place = min(self.queue, key=lambda w: self.busy[w[0]])
             self.queue.remove((filing, place))
-            self.free -= 1
+            self.in_flight += 1
             self.busy[filing] += 1
             place.set_result(None)
 
     def _give_back(self, filing: Any) -> None:
-        self.free += 1
+        self.in_flight = max(0, self.in_flight - 1)
         self.busy[filing] -= 1
         if not self.busy[filing]:
             del self.busy[filing]
@@ -117,10 +127,20 @@ class _Gate:
             self._give_back(filing)
 
 
+def _current_max_calls() -> int:
+    if MAX_CALLS != _DEFAULT_MAX_CALLS:
+        return MAX_CALLS
+    from app.settings import store as settings_store
+    return settings_store.technical_limits()["max_concurrent_calls"]
+
+
 def _gate() -> _Gate:
     here = asyncio.get_running_loop()
+    cap = _current_max_calls()
     if here not in _gates:
-        _gates[here] = _Gate(MAX_CALLS)
+        _gates[here] = _Gate(cap)
+    else:
+        _gates[here].set_limit(cap)
     return _gates[here]
 
 

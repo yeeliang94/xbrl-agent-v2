@@ -93,6 +93,14 @@ In step 0 the list is empty.
     "smallest_table_font_pt": 8,
     "double_underline": "thick_bottom_border",
     "bold_totals": false
+  },
+  "login": {"idle_timeout_minutes": 60, "max_attempts": 5, "lockout_minutes": 15},
+  "limits": {
+    "document_upload_mb": 100,
+    "workbook_upload_mb": 25,
+    "max_concurrent_calls": 16,
+    "agent_max_steps": 120,
+    "agent_max_minutes": 120
   }
 }
 ```
@@ -236,7 +244,7 @@ figure a person typed is found the same way.
 
 ```json
 {
-  "figure_id": 12, "concept_uuid": "…", "value": 389200, "printed": 389200,
+  "figure_id": 12, "revision": 1, "concept_uuid": "…", "value": 389200, "printed": 389200,
   "stated": null, "certainty": "sure", "reason": "", "edited": false,
   "origin": "agent", "writable": true, "agent_writable": true, "lines_sum": null,
   "sign_question": false, "comparison": null
@@ -267,9 +275,14 @@ figure a person typed is found the same way.
   figure since (the comparatives check's rule). `sign_question` is true
   while the reading differs in sign only. A person settles either by
   confirming the figure (step 10e).
+- `revision` is the figure row's current revision number (or null when no
+  figure row exists yet). Sent back on `POST /api/runs/{run_id}/figures`
+  (0 when creating a new figure) so concurrent edits return 409 instead of
+  silently overwriting.
 - `agent_writable` is `writable`, and also false for a figure a person typed
-  into the workbook (`origin` `"typed_in_workbook"`): an agent may only
-  comment on it.
+  into the workbook (`origin` `"typed_in_workbook"`) or edited in the app
+  (`edited` true): an agent may only comment on it unless a comment in a
+  correction round specifically targets that figure or line (hard stop 10).
 - `lines_sum` is, for a total saved with no breakdown, what the lines saved
   under it add up to (null when none holds a number). It is null on every
   other cell. The total keeps its own value; the grid marks the difference.
@@ -278,7 +291,7 @@ figure a person typed is found the same way.
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). `history_id` is the change Undo takes |
+| `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?,"revision"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). When `revision` is sent and does not match the current row, returns 409. `history_id` is the change Undo takes |
 | `POST /api/runs/{run_id}/figures/{figure_id}/move` | `{"to_concept_uuid","whole_row"?}` | `{"figures": Figure[]}`, the figures now in the target field |
 | `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | optional `{"also": [figure ids], "comments": [comment ids], "seen": {figure id: amount or null}}` | `{"figure": Figure}` |
 | `GET /api/runs/{run_id}/figures/{figure_id}/history` | | `{"history": HistoryEntry[]}`, oldest first |
@@ -335,9 +348,8 @@ figure a person typed is found the same way.
 `"calculate"`, `"flag"` or `"import"`. `before` is null for a new figure; `before` and
 `after` hold the figure's fields and printed lines.
 
-**Refusals.** These nine are the only hard stops (agent-lessons section 7,
-for the owner to confirm; the ninth is the owner's decision). Each is the
-whole `detail`:
+**Refusals.** These ten are the only hard stops (agent-lessons section 7;
+the ninth and tenth are the owner's decisions). Each is the whole `detail`:
 
 1. A value in a heading: "`<field>` is a heading and cannot hold a value, so save the figure on a line under it."
 2. A typed value on a calculated total: "`<field>` is added up from the lines under it, so save those lines, or save this total as printed or as a total with no breakdown." An agent saves only on lines, never on a total, which mTool works out with its formula (owner, 1 December 2026): a typed value or a total with no breakdown from an agent is refused with "`<field>` is worked out by the template's formula, so save its amount on the lines under it; you may also record the amount the report prints as printed, so the checks compare the two." A person may still keep a total with no breakdown, and an import keeps one a person typed over the formula.
@@ -348,6 +360,7 @@ whole `detail`:
 7. Prior year on first financial statements: "These are the company's first financial statements, so there is no prior year to save." A figure kept from last year's workbook: "This prior-year figure is kept as filed in last year's workbook, so leave a comment if the report shows a different amount."
 8. A sign-only difference with last year, by an agent: "Only a person can settle a sign-only difference with last year's workbook, so leave a comment for the reviewer."
 9. A figure a person typed into the workbook, by an agent (save, clear or move): "A person typed this figure into the workbook, so leave a comment for the reviewer rather than changing it."
+10. A figure a person edited in the app, by an agent (save, clear or move) unless a comment in the active correction round specifically targets that figure or line (owner, 28 December 2026): "A person edited this figure, so leave a comment for the reviewer rather than changing it."
 
 A total saved with no breakdown is not forced to agree with lines saved
 under it later: the printed-totals check reports the difference as a
@@ -441,7 +454,8 @@ returns 404 `{"detail": "There is no such run."}`.
   own field labels (a workbook in the app's template layout). A cell is
   never matched by position alone.
 - Refusals, 422 unless noted: "Choose an .xlsx or .xlsm workbook.", "This
-  file is empty.", "This file is over 25 MB." (413), "This file could not be
+  file is empty.", "This file is over <limit> MB." (413, default 25 MB;
+  configured on Settings → System → Limits), "This file could not be
   read as an Excel workbook.", "Nothing in this workbook matches the run's
   templates, so check that it was filled for this run's statements."
 
@@ -704,7 +718,8 @@ returns 404 `{"detail": "There is no such run."}`.
   "<file> makes more than 500 pages, so upload the financial statements on
   their own.", "<file> unpacks to more than 300 MB, so upload the financial
   statements on their own." (checked before the file is parsed), "This file is empty.", "<file> is <n> MB. The largest file a
-  run can take is 100 MB." (413),
+  run can take is <limit> MB." (413, default 100 MB; configured on
+  Settings → System → Limits),
   "This file could not be read as a PDF." (a PDF header, but PyMuPDF cannot
   open it or it has no pages), "This PDF has more than 500 pages, so
   upload the financial statements on their own.", "Page <n> is larger than
@@ -2533,7 +2548,8 @@ is no such run."}`.
 - The fill runs as the job `fill`, one attempt. The browser asks for the
   fill about once a second until `job_status` is `"ready"` or `"failed"`.
 - Refusals, 409 unless noted: "Choose an .xlsx or .xlsm mTool template."
-  (422), "This file is empty." (422), "This file is over 25 MB." (413),
+  (422), "This file is empty." (422), "This file is over <limit> MB." (413,
+  default 25 MB; configured on Settings → System → Limits),
   "Confirm the run's setup before preparing the mTool file.", "The run is
   still working, so prepare the mTool file when it finishes." (reading,
   extraction, a scope question or a correction round is queued or
@@ -2550,10 +2566,13 @@ is no such run."}`.
   "template_filename": "SeriMaju_MFRS_Company_2025.xlsx", "template_sha256": "…",
   "compatibility": "known", "status": "needs review", "output_sha256": "…",
   "created_by": "ana@firm.com", "created_at": "…", "started_at": "…", "finished_at": "…",
-  "downloaded_at": null,
+  "downloaded_at": null, "stale": false,
   "receipt": FillReceipt
 }
 ```
+
+- `stale` is true when figures, notes or report fields changed (excluding
+  confirmations and recalculations) after this ready fill started.
 
 - `job_status` is `"queued"`, `"filling"`, `"ready"` or `"failed"`.
   `error` is the plain sentence of a fill that failed, for example "This
@@ -2629,7 +2648,7 @@ confirmed, before extraction starts.
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/runs/{run_id}/starting-workbook` | multipart `file` (.xlsx or .xlsm, up to 25 MB) | `{"starting_workbook": StartingWorkbook}`. At setup only. Attaching again replaces the file and the record |
+| `POST /api/runs/{run_id}/starting-workbook` | multipart `file` (.xlsx or .xlsm, up to `limits.workbook_upload_mb`, default 25 MB) | `{"starting_workbook": StartingWorkbook}`. At setup only. Attaching again replaces the file and the record |
 | `GET /api/runs/{run_id}/starting-workbook` | | `{"starting_workbook": StartingWorkbook \| null}` |
 | `DELETE /api/runs/{run_id}/starting-workbook` | | 204. At setup only |
 

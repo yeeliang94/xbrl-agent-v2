@@ -46,7 +46,7 @@ export function QuestionCard({ question, evidence, choices, onChoose, onOther, o
     if (disabled) return;
     function onKey(event: KeyboardEvent) {
       if (typing(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (document.querySelector('dialog[open], [role="dialog"]')) return;
       const n = Number(event.key);
       if (!Number.isInteger(n) || n < 1 || n > last) return;
       event.preventDefault();

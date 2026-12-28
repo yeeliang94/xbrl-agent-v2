@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { StatementColumn, StatementRow } from "../../api";
+import { EDIT_CONFLICT } from "./FigureTable";
 import { StatementGrid } from "./StatementGrid";
 import { sofp } from "./fixtures";
 
@@ -96,5 +97,18 @@ describe("Typing over figures while saves are on their way", () => {
     fireEvent.keyDown(field, { key: "Enter" });
     await waitFor(() => expect(onEdit).toHaveBeenCalledTimes(1));
     expect(onEdit.mock.calls[0][0].label).toBe("Cash and bank balances");
+  });
+
+  it("closes the editor and stays on the same cell after an edit conflict", async () => {
+    const onEdit = vi.fn<Edit>(async () => EDIT_CONFLICT);
+    const { onSelect, figure } = grid(onEdit);
+    fireEvent.keyDown(figure("Cash and bank balances", "This year"), { key: "Enter" });
+    const field = screen.getByRole("textbox", { name: "Cash and bank balances, This year" });
+    fireEvent.change(field, { target: { value: "999" } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    await waitFor(() => expect(screen.queryByRole("textbox")).toBeNull());
+    await flush();
+    expect(document.activeElement).toBe(figure("Cash and bank balances", "This year"));
+    expect(onSelect).toHaveBeenCalledTimes(1);
   });
 });

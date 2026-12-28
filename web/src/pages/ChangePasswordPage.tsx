@@ -54,7 +54,12 @@ export function ChangePasswordPage({ onChanged, onLogout }: { onChanged: (user: 
           {error}
         </p>
       )}
-      <Button type="submit" variant="primary" disabled={busy || !current || !next || !repeat}>
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={busy || !current || !next || !repeat}
+        why={!current || !next || !repeat ? "Fill in all three password fields first." : undefined}
+      >
         Change password
       </Button>
       <Button variant="quiet" onClick={onLogout}>

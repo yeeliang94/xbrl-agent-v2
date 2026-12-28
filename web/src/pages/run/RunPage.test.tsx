@@ -637,7 +637,7 @@ describe("Run screen", () => {
       fireEvent.click(screen.getByRole("button", { name: "Save" }));
       await waitFor(() =>
         expect(posts(fetch, "/api/runs/1/figures")).toEqual([
-          { concept_uuid: "ip", period: "CY", entity_scope: "Company", value: 1250000, page: 7, printed_label: "Investment properties" },
+          { concept_uuid: "ip", period: "CY", entity_scope: "Company", value: 1250000, page: 7, printed_label: "Investment properties", revision: 0 },
         ]),
       );
     });

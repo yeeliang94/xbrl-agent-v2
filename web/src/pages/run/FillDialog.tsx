@@ -120,6 +120,13 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
     setSending(true);
     setError("");
     try {
+      if (!fill.stale) {
+        const latest = await api.fill(runId, fill.id);
+        if (latest.stale) {
+          setFill(latest);
+          return;
+        }
+      }
       await api.downloadFill(runId, fill);
     } catch (failure) {
       setError(errorMessage(failure));
@@ -158,6 +165,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
   if (fill?.job_status === "ready" && fill.receipt) {
     const { counts, template } = fill.receipt;
     const compatibility = template.compatibility ?? "known";
+    const stale = Boolean(fill.stale);
     const check = fill.status === "needs review" || compatibility !== "known";
     const templateWords = TEMPLATE_WORDS[compatibility] ?? "Check the template";
     const toCheck = fill.investigation === "done" && (fill.placements_open ?? 0) > 0;
@@ -169,29 +177,40 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
     const byReason = new Map<string, Line[]>();
     for (const line of lines) byReason.set(line.reason, [...(byReason.get(line.reason) ?? []), line]);
     const groups = [...byReason];
+    const title = stale ? "mTool workbook is out of date" : check ? "mTool workbook needs a check" : "mTool workbook filled";
     return (
       <Dialog
         open={open}
-        title={check ? "mTool workbook needs a check" : "mTool workbook filled"}
+        title={title}
         onClose={onClose}
         actions={
           <>
             <Button variant="quiet" onClick={onClose}>
               Close
             </Button>
-            <Button variant={toCheck ? "outline" : "primary"} disabled={sending} onClick={download}>
+            <Button variant={toCheck || stale ? "outline" : "primary"} disabled={sending} onClick={download}>
               Download
             </Button>
             {toCheck && (
-              <Button variant="primary" onClick={() => setChecking(true)}>
+              <Button variant={stale ? "outline" : "primary"} onClick={() => setChecking(true)}>
                 Check placements
+              </Button>
+            )}
+            {stale && (
+              <Button variant="primary" disabled={sending} onClick={starting ? start : () => input.current?.click()}>
+                {starting ? "Fill again" : "Fill fresh workbook"}
               </Button>
             )}
           </>
         }
       >
+        {stale && (
+          <p className="meta" role="status">
+            Figures, notes or reports changed after this workbook was filled.
+          </p>
+        )}
         <p className="fill-done">
-          {!check && counts.written > 0 && (
+          {!check && !stale && counts.written > 0 && (
             <svg viewBox="0 0 16 16" aria-hidden="true">
               <path d="M3.5 8.5l3 3 6-7" />
             </svg>
@@ -311,7 +330,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
           <Button variant="quiet" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={!file || filling} onClick={start}>
+          <Button variant="primary" disabled={!file || filling} why={!file ? "Choose an mTool workbook first." : undefined} onClick={start}>
             Fill workbook
           </Button>
         </>

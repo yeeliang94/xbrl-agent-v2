@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { saving } from "../../saving";
-import { api, errorMessage, type Cell, type Comment, type CommentScope, type Statement, type StatementColumn, type StatementRow } from "../../api";
+import { ApiError, api, errorMessage, type Cell, type Comment, type CommentScope, type Statement, type StatementColumn, type StatementRow } from "../../api";
 import { Button } from "../../components/Button";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
@@ -168,8 +168,8 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     setRefused("");
   }, [place.concept_uuid, place.period, place.entity_scope]);
 
-  /** `reload`: also after a refusal, so the person sees what changed. */
-  async function act(work: () => Promise<unknown>, reload = false): Promise<boolean> {
+  /** `reload`: also after a refusal (or matching error), so the person sees what changed. */
+  async function act(work: () => Promise<unknown>, reload: boolean | ((failure: unknown) => boolean) = false): Promise<boolean> {
     setError("");
     setRefused("");
     try {
@@ -177,7 +177,8 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
       await onChanged();
       return true;
     } catch (failure) {
-      if (reload) {
+      const shouldReload = typeof reload === "function" ? reload(failure) : reload;
+      if (shouldReload) {
         setVerdict("");
         setRefused(errorMessage(failure));
         await onChanged();
@@ -204,10 +205,11 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     } else if (!cell?.figure_id) {
       source = { page: row.page ?? undefined, printed_label: row.printed_label ?? row.label };
     }
+    const revision = cell?.revision ?? 0;
     void act(async () => {
-      const saved = await saving(() => api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source }));
+      const saved = await saving(() => api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source, revision }));
       toast(updatedToast(runId, savedOf(saved), onChanged, toast));
-    });
+    }, (failure) => failure instanceof ApiError && failure.status === 409);
   }
 
   const also = otherYears(together, cell?.figure_id);

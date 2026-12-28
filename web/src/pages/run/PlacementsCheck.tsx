@@ -68,6 +68,7 @@ export function PlacementsCheck({
       open={open}
       wide
       title="Check placements"
+      dismissOnOutsideClick={false}
       onClose={onCancel}
       actions={
         <>

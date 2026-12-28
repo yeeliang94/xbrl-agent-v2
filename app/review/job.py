@@ -100,7 +100,8 @@ def _settle(round_id: int, run_id: int, number: int, outcome: loop.AgentOutcome,
     record = _record(run_id, number, outcome, deps, seconds)
     usage = record["usage"]
     if outcome.error:
-        logger.warning("Run %s: the Reviewer's error in round %s: %s", run_id, number, outcome.error)
+        logger.warning("Run %s: the Reviewer ended round %s with %s; see the run's transcript.",
+                       run_id, number, outcome.error.split(":", 1)[0])
     logger.info("Run %s: correction round %s ended %s after %s steps in %.0f s, %s write calls, cost $%.4f.",
                 run_id, number, outcome.status, outcome.steps, seconds, deps.writes, usage["cost_usd"] or 0.0)
     if outcome.status == loop.COMPLETED:

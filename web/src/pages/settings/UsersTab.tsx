@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type AdminUser, type User } from "../../api";
 import { Button } from "../../components/Button";
@@ -11,8 +11,24 @@ import { RoleOptions } from "./RoleOptions";
 import { UserDialog } from "./UserDialog";
 import { firstName, roleName, roleOf, stamp, type Role } from "./words";
 
-const COLUMNS: Column<AdminUser>[] = [
-  { key: "name", header: "Name", nowrap: true, render: (u) => u.name || u.email },
+const columns = (onOpen: (user: AdminUser) => void): Column<AdminUser>[] => [
+  {
+    key: "name",
+    header: "Name",
+    nowrap: true,
+    render: (u) => (
+      <button
+        type="button"
+        className="pick-name"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen(u);
+        }}
+      >
+        {u.name || u.email}
+      </button>
+    ),
+  },
   { key: "email", header: "Email", muted: true, render: (u) => u.email },
   { key: "role", header: "Role", render: (u) => roleName(roleOf(u)) },
   { key: "status", header: "Status", render: (u) => <Status kind={u.disabled ? "neutral" : "finished"}>{u.disabled ? "Disabled" : "Active"}</Status> },
@@ -73,7 +89,7 @@ export function UsersTab({ me }: { me: User }) {
           Add user
         </Button>
       </div>
-      <Table columns={COLUMNS} rows={users} rowKey={(u) => u.email} onRowClick={(u) => setOpen({ kind: "user", email: u.email })} />
+      <Table columns={columns((u) => setOpen({ kind: "user", email: u.email }))} rows={users} rowKey={(u) => u.email} onRowClick={(u) => setOpen({ kind: "user", email: u.email })} />
       {open?.kind === "add" && (
         <AddUserDialog
           onClose={() => setOpen(null)}
@@ -130,6 +146,7 @@ function AddUserDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (us
     <Dialog
       open
       title="Add user"
+      dismissOnOutsideClick={false}
       onClose={onClose}
       actions={
         <>
@@ -162,12 +179,16 @@ function AddUserDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (us
 /** The temporary password of a new or reset account. The server gives it once, so it is shown once. */
 function TemporaryPasswordDialog({ user, password, onClose }: { user: AdminUser; password: string; onClose: () => void }) {
   const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  useEffect(() => () => clearTimeout(timer.current), []);
   const who = firstName(user);
 
   async function copy() {
     try {
       await navigator.clipboard.writeText(password);
       setCopied(true);
+      clearTimeout(timer.current);
+      timer.current = setTimeout(() => setCopied(false), 2000);
     } catch {
       // The password stays on screen to be copied by hand.
     }
@@ -177,6 +198,7 @@ function TemporaryPasswordDialog({ user, password, onClose }: { user: AdminUser;
     <Dialog
       open
       title={`Temporary password for ${who}`}
+      dismissOnOutsideClick={false}
       onClose={onClose}
       actions={
         <Button variant="primary" onClick={onClose}>
@@ -187,7 +209,10 @@ function TemporaryPasswordDialog({ user, password, onClose }: { user: AdminUser;
       <div className="secret">
         <span>{password}</span>
         <Button onClick={copy}>
-          {copied ? "Copied" : "Copy"}
+          <span className="btn-steady-wrap">
+            <span className="btn-steady-size" aria-hidden="true">Copied</span>
+            <span>{copied ? "Copied" : "Copy"}</span>
+          </span>
         </Button>
       </div>
       <p className="meta">

@@ -20,7 +20,8 @@ export async function saveFigure(runId: number, statement: Statement, row: State
   if (value === (cell?.value ?? null)) return null;
   const place = cellPlace(statement, row, column);
   const source = cell?.figure_id ? {} : { page: row.page ?? undefined, printed_label: row.printed_label ?? row.label };
-  const saved = await api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source });
+  const revision = cell?.revision ?? 0;
+  const saved = await api.editFigure(runId, { concept_uuid: place.concept_uuid, period: place.period, entity_scope: place.entity_scope, value, ...source, revision });
   return savedOf(saved);
 }
 

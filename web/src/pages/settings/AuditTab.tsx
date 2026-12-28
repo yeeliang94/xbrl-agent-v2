@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { Skeleton } from "../../components/Skeleton";
 import { api, errorMessage, type AuditEntry, type AuditGroup, type AuditPage } from "../../api";
 import { Button } from "../../components/Button";
+import { Hint, hintFor } from "../../components/Hint";
 import { Panel } from "../../components/Panel";
 import { Select, type SelectOption } from "../../components/Select";
 import { Table, type Column } from "../../components/Table";
@@ -17,11 +18,41 @@ const GROUPS: SelectOption[] = [
   { value: "issues", label: "Issues" },
 ];
 
+function AuditDetail({ entry }: { entry: AuditEntry }) {
+  const hint = useId();
+  const ref = useRef<HTMLSpanElement>(null);
+  const [cut, setCut] = useState(false);
+  const text = auditDetail(entry);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const measure = () => setCut(el.scrollWidth > el.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [text]);
+  if (!text) return null;
+  return (
+    <>
+      <span ref={ref} className="cut-hint" tabIndex={cut ? 0 : undefined} {...(cut ? hintFor(hint) : {})}>
+        {text}
+      </span>
+      {cut && (
+        <Hint id={hint} kind="card">
+          {text}
+        </Hint>
+      )}
+    </>
+  );
+}
+
 const COLUMNS: Column<AuditEntry>[] = [
   { key: "when", header: "When", muted: true, nowrap: true, render: (e) => stamp(e.at) },
   { key: "person", header: "Person", nowrap: true, render: auditPerson },
   { key: "action", header: "Action", nowrap: true, render: auditAction },
-  { key: "detail", header: "Detail", muted: true, cut: true, render: auditDetail },
+  { key: "detail", header: "Detail", muted: true, cut: true, render: (e) => <AuditDetail entry={e} /> },
 ];
 
 /** Who did what, newest first, by person and by kind of action, twenty to a page. Admins only. */
@@ -100,6 +131,18 @@ export function AuditTab() {
                 }}
               />
             </div>
+            {filtered && (
+              <Button
+                variant="quiet"
+                onClick={() => {
+                  setActor("");
+                  setGroup("");
+                  setPage(0);
+                }}
+              >
+                Clear filters
+              </Button>
+            )}
           </>
         )}
       </div>

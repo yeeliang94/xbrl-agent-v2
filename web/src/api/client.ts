@@ -84,5 +84,5 @@ export async function downloadFile(path: string, filename: string): Promise<void
 
 export function errorMessage(error: unknown): string {
   if (error instanceof ApiError) return error.message;
-  return "Something went wrong.";
+  return "The request did not finish. Try again.";
 }

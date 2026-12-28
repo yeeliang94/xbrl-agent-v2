@@ -227,7 +227,7 @@ def answers_block(answers: list[dict]) -> list[str]:
 
 
 STARTING = (
-    "A person attached a starting workbook, most often last year's mTool file rolled forward. The figures it holds "
+    "A person attached a starting workbook, most often last year's mTool workbook rolled forward. The figures it holds "
     "are already saved, listed below by field. Last year's figures are kept as filed, and this year's figures a "
     "person typed are kept fixed: no save changes them. Last year's fields suggest where this company's lines "
     "belong. Keep both years on the same row where the old classification still fits, and combine the same "

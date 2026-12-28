@@ -28,6 +28,10 @@ def test_settings_defaults(client):
             "double_underline": "thick_bottom_border", "bold_totals": False,
         },
         "login": {"idle_timeout_minutes": 60, "max_attempts": 5, "lockout_minutes": 15},
+        "limits": {
+            "document_upload_mb": 100, "workbook_upload_mb": 25,
+            "max_concurrent_calls": 16, "agent_max_steps": 120, "agent_max_minutes": 120,
+        },
     }
 
 

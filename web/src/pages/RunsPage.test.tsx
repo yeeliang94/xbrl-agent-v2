@@ -292,7 +292,7 @@ describe("Deleting a run", () => {
 
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Delete Contoh Logistik Sdn. Bhd. 2025?");
-    expect(dialog.getByText("This removes its 412 figures and 18 notes, the uploaded PDF and filled workbook, and the run log. This cannot be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes its 412 figures and 18 notes, the uploaded file and filled workbook, and the run log. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Delete run" }));
 
     expect(await screen.findByText("Run deleted.")).toBeInTheDocument();
@@ -306,7 +306,7 @@ describe("Deleting a run", () => {
     render(<RunsPage user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("This removes its 1 figure and 1 note, the uploaded PDF, and the run log. This cannot be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes its 1 figure and 1 note, the uploaded file, and the run log. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Cancel" }));
     expect(screen.queryByRole("dialog")).toBeNull();
     expect(asked(spy, "DELETE")).toEqual([]);
@@ -321,7 +321,7 @@ describe("Deleting a run", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Delete run" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Delete Rekaan Solar AFS 2026.pdf?");
-    expect(dialog.getByText("This removes the uploaded PDF and everything read from it. This cannot be undone.")).toBeInTheDocument();
+    expect(dialog.getByText("This removes the uploaded file and everything read from it. This cannot be undone.")).toBeInTheDocument();
   });
 
   it("says a working run cannot be deleted yet and offers no delete", async () => {
@@ -390,15 +390,15 @@ describe("Clearing abandoned drafts", () => {
     fireEvent.click(await screen.findByRole("button", { name: "Clear abandoned drafts" }));
     const dialog = within(await screen.findByRole("dialog"));
     expect(dialog.getByRole("heading")).toHaveTextContent("Clear abandoned drafts?");
-    expect(await dialog.findByText("4 runs are still at setup and have not been touched for 30 days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
+    expect(await dialog.findByText("4 runs are still at setup and have not been touched for 30 days or more. Their uploaded files and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
     expect(dialog.getByRole("button", { name: "Clear 4 drafts" })).toBeEnabled();
 
     pickOption(dialog.getByLabelText("Not touched for"), "7");
     expect(await dialog.findByText("No runs at setup are that old.")).toBeInTheDocument();
-    expect(dialog.getByRole("button", { name: "Clear 0 drafts" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Clear 0 drafts" })).toHaveAttribute("aria-disabled", "true");
 
     pickOption(dialog.getByLabelText("Not touched for"), "90");
-    expect(await dialog.findByText("1 run is still at setup and has not been touched for 90 days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
+    expect(await dialog.findByText("1 run is still at setup and has not been touched for 90 days or more. Their uploaded files and everything read from them are removed. This cannot be undone.")).toBeInTheDocument();
     fireEvent.click(dialog.getByRole("button", { name: "Clear 1 draft" }));
 
     expect(await screen.findByText("1 draft cleared.")).toBeInTheDocument();
@@ -415,6 +415,6 @@ describe("Clearing abandoned drafts", () => {
     render(<RunsPage user={admin} />);
     fireEvent.click(await screen.findByRole("button", { name: "Clear abandoned drafts" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("Only an admin can do this.");
-    expect(screen.getByRole("button", { name: "Clear 0 drafts" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Clear 0 drafts" })).toHaveAttribute("aria-disabled", "true");
   });
 });

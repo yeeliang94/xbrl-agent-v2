@@ -18,7 +18,7 @@ from pydantic_ai import RunContext
 from app.figures import store
 from app.notes import figure_tools
 from app.review.state import ReviewDeps
-from app.review.tools import _bad_ids, _grouped, _report_text
+from app.review.tools import _allowed_edits, _bad_ids, _grouped, _report_text
 
 
 class ReviewNoteFigure(figure_tools.NoteFigure):
@@ -45,7 +45,7 @@ def save_note_figures(ctx: RunContext[ReviewDeps], figures: list[ReviewNoteFigur
         if problem:
             out.append(problem)
             continue
-        with store.tagged(deps.round_id, ids):
+        with store.tagged(deps.round_id, ids, allow_edited=_allowed_edits(deps, ids)):
             out.append(figure_tools.save_figures(ctx, group, note))
         note = None
     return "\n".join(out + ["", _report_text(deps)])
@@ -63,7 +63,7 @@ def clear_note_figures(ctx: RunContext[ReviewDeps], figures: list[ReviewNoteFigu
         if problem:
             out.append(problem)
             continue
-        with store.tagged(deps.round_id, ids):
+        with store.tagged(deps.round_id, ids, allow_edited=_allowed_edits(deps, ids)):
             out.append(figure_tools.clear_figures(ctx, group))
     return "\n".join(out + ["", _report_text(deps)])
 

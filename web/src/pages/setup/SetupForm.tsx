@@ -208,9 +208,24 @@ export function SetupForm({ runId, document, setup, map, onRead }: { runId: numb
     );
   }
 
+  const notReadyWhy = workbookBusy
+    ? "Wait for the starting workbook to finish uploading."
+    : waiting.length > 0
+      ? "Answer the setup question above first."
+      : !guidance.payload
+        ? "Wait for filing guidance to load."
+        : form.company.trim() === "" || form.yearEnd === ""
+          ? "Enter the company name and year end first."
+          : undefined;
+
   return (
     <>
-      <SetupHeader ready={!!guidance.payload && form.company.trim() !== "" && form.yearEnd !== "" && waiting.length === 0 && !workbookBusy} starting={starting} onStart={start} />
+      <SetupHeader
+        ready={!!guidance.payload && form.company.trim() !== "" && form.yearEnd !== "" && waiting.length === 0 && !workbookBusy}
+        notReadyWhy={notReadyWhy}
+        starting={starting}
+        onStart={start}
+      />
       <div className="setup" ref={split.ref} style={split.style}>
         {split.splitter}
         <div className="setup-form" ref={formTop}>

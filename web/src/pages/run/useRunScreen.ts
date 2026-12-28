@@ -46,6 +46,11 @@ export function useRunScreen() {
   const [filter, setFilter] = useState<Filter>("all");
   const [selection, setSelection] = useState<Selection>(null);
   const [tab, setTab] = useState<Tab | null>(null);
+  const userPickedTab = useRef(false);
+  const pickTab = (next: Tab) => {
+    userPickedTab.current = true;
+    setTab(next);
+  };
   // The agent comment opened from For review, shown first on the Comments tab.
   const [firstComment, setFirstComment] = useState<number | null>(null);
   const [noteView, setNoteView] = useState<NoteView | null>(null);
@@ -196,7 +201,7 @@ export function useRunScreen() {
   return {
     loaded,
     opened,
-    why, arrival, section, setSection, order, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, firstComment,
+    why, arrival, section, setSection, order, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, pickTab, userPickedTab, firstComment,
     noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote,
     openSection, placeOnSheet, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck, openTemplate,
   };
@@ -207,7 +212,7 @@ export type RunScreen = ReturnType<typeof useRunScreen>;
 /** What follows the loaded run on its own: the first statement, the order a line opened from a list needs,
  * the side panel tab when a stage starts or ends, and the address and tab name, both ways. */
 export function useRunScreenSync(screen: RunScreen, { runId, run, statements, statement, view }: { runId: number; run: RunDetail | null; statements: StatementCode[]; statement: Statement | null; view: string | null }) {
-  const { arrival, selection, shownOrder: order, sheet, section, noteView, setOrder, setSection, setTab, showNote, openSection, placeOnSheet } = screen;
+  const { arrival, selection, shownOrder: order, sheet, section, noteView, setOrder, setSection, setTab, userPickedTab, showNote, openSection, placeOnSheet } = screen;
 
   // A line opened from a list that the report does not print (a template total, a split line) is not among
   // the As printed rows: the template order shows it, so the person lands on it either way. A field kept on
@@ -259,7 +264,8 @@ export function useRunScreenSync(screen: RunScreen, { runId, run, statements, st
   }, [section, noteView, sheet, runId]);
 
 
-  // A stage or round that starts shows Activity; one that ends shows what it left.
+  // Initial default tab follows the run's state. Starting work always opens Activity (owner, 1 Dec 2026);
+  // finishing work never hijacks a tab the person explicitly picked from the tab bar.
   const before = useRef<RunStatus | null>(null);
   useEffect(() => {
     if (!run) return;
@@ -267,7 +273,10 @@ export function useRunScreenSync(screen: RunScreen, { runId, run, statements, st
     before.current = run.status;
     if (was === null) setTab((t) => t ?? (isBusy(run) ? "activity" : "needs"));
     else if (was === run.status) return;
-    else if (isBusy(run)) setTab("activity");
+    else if (isBusy(run)) {
+      userPickedTab.current = false;
+      setTab("activity");
+    } else if (userPickedTab.current) return;
     else if (was === "correcting") setTab("comments");
     else if (was === "ready" || was === "extracting") setTab("needs");
   }, [run]);

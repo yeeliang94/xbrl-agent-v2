@@ -20,11 +20,27 @@ const FILTERS: { value: Filter; label: string }[] = [
 const reporter = (issue: Issue) => issue.reporter_name || issue.reporter_email;
 const state = (issue: Issue) => <Status kind={issue.status === "open" ? "attention" : "finished"}>{issue.status === "open" ? "Open" : "Closed"}</Status>;
 
-const COLUMNS: Column<Issue>[] = [
-  { key: "id", header: "No.", render: (i) => i.id },
+const columns = (onOpen: (issue: Issue) => void): Column<Issue>[] => [
+  { key: "id", header: "No.", align: "right", render: (i) => i.id },
   { key: "when", header: "Reported", muted: true, nowrap: true, render: (i) => stamp(i.created_at) },
   { key: "who", header: "Person", nowrap: true, render: reporter },
-  { key: "text", header: "What went wrong", cut: true, render: (i) => i.text },
+  {
+    key: "text",
+    header: "What went wrong",
+    cut: true,
+    render: (i) => (
+      <button
+        type="button"
+        className="pick-name cut-btn"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen(i);
+        }}
+      >
+        {i.text}
+      </button>
+    ),
+  },
   { key: "run", header: "Run", muted: true, nowrap: true, render: (i) => i.run_label.split(",")[0] },
   { key: "status", header: "Status", render: state },
 ];
@@ -70,7 +86,7 @@ export function IssuesTab() {
   const chosen = issues.find((i) => i.id === openId);
   let empty = "";
   if (issues.length === 0) empty = "No issues reported.";
-  else if (shown.length === 0) empty = `No ${filter} issues`;
+  else if (shown.length === 0) empty = `No ${filter} issues.`;
 
   return (
     <Panel className="sec">
@@ -78,7 +94,7 @@ export function IssuesTab() {
         <h2>Issues</h2>
         {issues.length > 0 && <Segmented label="Show" options={FILTERS} value={filter} onChange={setFilter} />}
       </div>
-      {empty ? <p className="empty">{empty}</p> : <Table columns={COLUMNS} rows={shown} rowKey={(i) => String(i.id)} onRowClick={(i) => setOpenId(i.id)} />}
+      {empty ? <p className="empty">{empty}</p> : <Table columns={columns((i) => setOpenId(i.id))} rows={shown} rowKey={(i) => String(i.id)} onRowClick={(i) => setOpenId(i.id)} />}
       {chosen && (
         <IssueDialog
           issue={chosen}
@@ -143,7 +159,7 @@ function IssueDialog({ issue, onClose, onChanged, onDeleted }: IssueDialogProps)
         actions={
           <>
             <Button variant="quiet" onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={remove}>
+            <Button variant="destructive" disabled={busy} onClick={remove}>
               Delete issue
             </Button>
           </>
@@ -163,10 +179,11 @@ function IssueDialog({ issue, onClose, onChanged, onDeleted }: IssueDialogProps)
       wide
       title={`Issue ${issue.id}`}
       titleAside={state(issue)}
+      dismissOnOutsideClick={false}
       onClose={onClose}
       actions={
         <>
-          <Button variant="quiet" disabled={busy} onClick={() => setConfirming(true)}>
+          <Button disabled={busy} onClick={() => setConfirming(true)}>
             Delete
           </Button>
           <span className="spacer" />

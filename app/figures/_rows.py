@@ -12,20 +12,49 @@ from app.figures._hard_stops import Line
 
 # The correction round and comments the writes in a block serve (see `tagged`).
 _TAG: ContextVar[Optional[tuple[int, tuple[int, ...]]]] = ContextVar("figure_write_tag", default=None)
+# Figures or lines a comment in the current correction call specifically asks the Reviewer to change:
+# (concept_uuid, period_or_None, entity_scope_or_None, dimension_key_or_None). Used by hard stop 10.
+_ALLOWED_EDITS: ContextVar[frozenset[tuple[str, Optional[str], Optional[str], Optional[str]]]] = ContextVar(
+    "figure_allowed_person_edits", default=frozenset())
 
 STATE_FIELDS = ("concept_uuid", "value", "status", "children_status", "origin", "stated_value",
                 "locked", "certainty", "reason", "sign_question", "person_edited")
 
 
+def _norm_target(target: tuple) -> tuple[str, Optional[str], Optional[str], Optional[str]]:
+    if len(target) == 3:
+        return (target[0], target[1], target[2], None)
+    return (target[0], target[1], target[2], target[3])
+
+
 @contextmanager
-def tagged(round_id: int, comment_ids: Sequence[int] = ()) -> Iterator[None]:
+def tagged(round_id: int, comment_ids: Sequence[int] = (), *,
+           allow_edited: Sequence[tuple] = ()) -> Iterator[None]:
     """Every history row written in this block, totals recalculated included,
     carries the round's id and the comments it served."""
     token = _TAG.set((int(round_id), tuple(sorted({int(c) for c in comment_ids}))))
+    allow_token = _ALLOWED_EDITS.set(frozenset(_norm_target(t) for t in allow_edited))
     try:
         yield
     finally:
         _TAG.reset(token)
+        _ALLOWED_EDITS.reset(allow_token)
+
+
+def edited_allowed(key: tuple[str, str, str, str]) -> bool:
+    """True when a comment in the active Reviewer call specifically targets this figure or its line."""
+    concept_uuid, period, entity_scope, dims = key
+    for c_uuid, c_period, c_entity, c_dims in _ALLOWED_EDITS.get():
+        if c_uuid != concept_uuid:
+            continue
+        if c_period is not None and c_period != period:
+            continue
+        if c_entity is not None and c_entity != entity_scope:
+            continue
+        if c_dims is not None and c_dims != dims:
+            continue
+        return True
+    return False
 
 
 def lines_of(conn: sqlite3.Connection, figure_id: int) -> list[Line]:

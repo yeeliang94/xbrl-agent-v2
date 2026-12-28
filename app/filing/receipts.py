@@ -218,8 +218,31 @@ def receipt(report: dict, not_found: frozenset = frozenset()) -> dict:
                          "reasons": template.get("reasons") or []}}
 
 
+def _latest_change_at(conn: sqlite3.Connection, run_id: int) -> Optional[str]:
+    """Latest content-changing timestamp for figures, notes or report fields on this run.
+    Confirmations and recalculations change no values written to mTool, so they do not stale a fill."""
+    row = conn.execute(
+        "SELECT MAX(ts) FROM ("
+        "  SELECT MAX(changed_at) AS ts FROM figure_history WHERE run_id = ? AND action NOT IN ('calculate', 'confirm', 'flag') "
+        "  UNION ALL SELECT MAX(changed_at) AS ts FROM note_history WHERE run_id = ? AND action != 'confirm' "
+        "  UNION ALL SELECT MAX(updated_at) AS ts FROM report_fields WHERE run_id = ?"
+        ")",
+        (run_id, run_id, run_id),
+    ).fetchone()
+    return row[0] if row else None
+
+
+def is_stale(conn: sqlite3.Connection, run_id: int, row: sqlite3.Row, *,
+             latest_change: Optional[str] = None, _known: bool = False) -> bool:
+    """True when figures, notes or reports changed after this ready fill started."""
+    if row["job_status"] != "ready" or not row["started_at"]:
+        return False
+    latest = latest_change if _known else _latest_change_at(conn, run_id)
+    return latest is not None and latest > row["started_at"]
+
+
 def public(row: sqlite3.Row, *, with_receipt: bool = False, not_found: frozenset = frozenset(),
-           placements_open: Optional[int] = None) -> dict:
+           placements_open: Optional[int] = None, stale: Optional[bool] = None) -> dict:
     """`Fill` (docs/api-contract.md, Step 8 and Step 12). No file path leaves the server. `not_found` and
     `placements_open` come from the investigation's own store (step 12), read by the route."""
     out = {"id": row["id"], "run_id": row["run_id"], "job_status": row["job_status"], "error": row["error"],
@@ -228,6 +251,8 @@ def public(row: sqlite3.Row, *, with_receipt: bool = False, not_found: frozenset
            "created_by": row["created_by"], "created_at": row["created_at"], "started_at": row["started_at"],
            "finished_at": row["finished_at"], "downloaded_at": row["downloaded_at"],
            "investigation": row["investigation"], "investigation_error": row["investigation_error"]}
+    if stale is not None:
+        out["stale"] = stale
     if with_receipt:
         report = json.loads(row["report_json"]) if row["report_json"] else None
         out["receipt"] = receipt(report, not_found) if report else None
@@ -243,8 +268,9 @@ _LIST_COLUMNS = ("id, run_id, job_status, error, template_filename, template_sha
 
 def list_fills(conn: sqlite3.Connection, run_id: int) -> list[dict]:
     """The run's fills, oldest first, without their receipts (the report is not read)."""
-    return [public(r) for r in conn.execute(f"SELECT {_LIST_COLUMNS} FROM fills WHERE run_id = ? ORDER BY id",
-                                            (run_id,))]
+    rows = conn.execute(f"SELECT {_LIST_COLUMNS} FROM fills WHERE run_id = ? ORDER BY id", (run_id,)).fetchall()
+    latest = _latest_change_at(conn, run_id) if any(r["job_status"] == "ready" for r in rows) else None
+    return [public(r, stale=is_stale(conn, run_id, r, latest_change=latest, _known=True)) for r in rows]
 
 
 def download_name(row: sqlite3.Row) -> str:

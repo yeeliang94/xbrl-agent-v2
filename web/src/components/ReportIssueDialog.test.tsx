@@ -23,7 +23,7 @@ describe("Report an issue, from the shell", () => {
     fireEvent.click(screen.getByRole("button", { name: "Report an issue" }));
     const dialog = screen.getByRole("dialog");
     expect(await within(dialog).findByText("Demo Durian Trading Sdn Bhd, FY2025")).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Send" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Send" })).toHaveAttribute("aria-disabled", "true");
 
     fireEvent.change(within(dialog).getByLabelText("What went wrong"), { target: { value: "  The cash flow statement shows last year in both columns.  " } });
     const picture = new File(["png"], "screenshot-25-nov.png", { type: "image/png" });

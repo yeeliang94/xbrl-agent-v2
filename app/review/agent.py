@@ -142,6 +142,13 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
             deps.comment_ids.append(c["id"])
             deps.scopes[c["id"]] = c["scope"]
             deps.entities[c["id"]] = c["entity_scope"] if c["target_kind"] in ("figure", "line") else None
+            if c["target_kind"] in ("figure", "line") and c["concept_uuid"]:
+                deps.targets[c["id"]] = (
+                    c["concept_uuid"],
+                    c["period"] if c["target_kind"] == "figure" else None,
+                    c["entity_scope"],
+                    c["dimension_key"] or None,
+                )
             if c["status"] == "answered":
                 deps.answered[c["id"]] = c["outcome"]
             if c["target_kind"] == "note":

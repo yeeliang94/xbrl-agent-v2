@@ -61,12 +61,11 @@ function CellEditor({ start, typed, label, onSave, onCancel }: { start: string; 
             onCancel();
           } else if (e.key === "Tab") void save("stay");
         }}
-        // Leaving the field saves it; a figure that cannot be read is put back as it was.
+        // Leaving the field saves it; an unreadable amount stays visible beside its error (Escape cancels).
         onBlur={() => {
           if (done.current) return;
           if (parseAmount(text) === undefined) {
-            done.current = true;
-            onCancel();
+            setError(WRITE_AS);
           } else void save("stay");
         }}
       />

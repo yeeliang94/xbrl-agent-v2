@@ -50,6 +50,7 @@ def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[flo
         or bool(figure and figure["children_status"] == "aggregate_only"))
     return {
         "figure_id": figure["id"] if figure else None,
+        "revision": figure.get("revision") if figure else None,
         "concept_uuid": concept.concept_uuid,
         "value": figure["value"] if figure else None,
         "printed": printed,
@@ -59,7 +60,7 @@ def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[flo
         "edited": bool(figure and figure["person_edited"]),
         "origin": figure["origin"] if figure else None,
         "writable": writable,
-        "agent_writable": writable and not (figure and figure["origin"] == "typed_in_workbook"),
+        "agent_writable": writable and not (figure and (figure["origin"] == "typed_in_workbook" or figure["person_edited"])),
         "lines_sum": figure.get("lines_sum") if figure else None,
         "no_lines": bool(figure and figure.get("no_lines")),
         # A last-year figure kept from the starting workbook: the report's comparative as the agent read

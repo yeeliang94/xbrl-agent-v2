@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { saving as track } from "../../saving";
 import { api, ApiError, errorMessage, type ReportField } from "../../api";
 import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
 import { PagePicture } from "../../components/PagePicture";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
@@ -21,9 +22,11 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
   const [typed, setTyped] = useState(field?.value ?? "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
 
   useEffect(() => {
     setTyped(field?.value ?? "");
+    setConfirmClear(false);
   }, [field?.field_id, field?.revision, field?.value]);
   useEffect(() => setError(""), [field?.field_id]);
 
@@ -82,7 +85,7 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
           </Button>
         )}
         {field.status !== "cleared" && field.status !== "not_assessed" && (
-          <Button variant="quiet" size="small" disabled={locked} onClick={clear}>
+          <Button size="small" disabled={locked} onClick={() => setConfirmClear(true)}>
             Clear
           </Button>
         )}
@@ -93,6 +96,30 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
         </p>
       )}
       {field.pages.length > 0 && <PagePicture runId={runId} page={field.pages[0]} />}
+      <Dialog
+        open={confirmClear}
+        title={`Clear ${field.label}?`}
+        onClose={() => setConfirmClear(false)}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setConfirmClear(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              disabled={locked}
+              onClick={() => {
+                setConfirmClear(false);
+                clear();
+              }}
+            >
+              Clear field
+            </Button>
+          </>
+        }
+      >
+        <p>This leaves the field blank in the filing.</p>
+      </Dialog>
     </div>
   );
 }

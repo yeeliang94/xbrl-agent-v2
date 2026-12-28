@@ -30,7 +30,7 @@ from app.figures._hard_stops import Line
 from app.figures._reads import current_figures, public as _public, run_figures
 from app.figures._totals import parts_sum, recalculate_totals
 
-__all__ = ["Actor", "Line", "Refused", "FigureWrite", "save_figure", "save_figures", "edit_by_person",
+__all__ = ["Actor", "Line", "Refused", "Conflict", "FigureWrite", "save_figure", "save_figures", "edit_by_person",
            "import_figure", "import_figures", "clear_figure", "move_figure", "confirm_figure", "restore_figure",
            "mark_sign_question", "run_figures", "current_figures", "get_figure", "figure_history", "recalculate",
            "put_back", "figure_state", "tagged", "NOT_A_NUMBER"]
@@ -41,6 +41,10 @@ NO_PAGE = "Give the page this amount is printed on."
 
 class Refused(ValueError):
     """A write the store will not make. `str()` is one plain sentence."""
+
+
+class Conflict(Refused):
+    """Someone else changed the figure before this edit landed."""
 
 
 @dataclass(frozen=True)
@@ -118,6 +122,8 @@ def _apply(conn: sqlite3.Connection, family: lookup.RunFamily, w: FigureWrite, a
                                           bool(existing and existing["locked"]) and actor.kind != "import")
     refusal = refusal or stops.typed_in_workbook(existing["origin"] if existing else None, actor.kind,
                                                  _rows.typed_import(existing))
+    refusal = refusal or stops.person_edited(bool(existing and existing["person_edited"]), actor.kind,
+                                             _rows.edited_allowed(key))
     refusal = refusal or stops.sign_question(bool(existing and existing["sign_question"]), actor.kind)
     if refusal is None and not clearing:
         refusal = stops.calculated_total(label, concept.is_total, w.total, agent=actor.kind == "agent")
@@ -196,7 +202,7 @@ def save_figure(conn: sqlite3.Connection, run_id: int, write: FigureWrite, actor
 def edit_by_person(conn: sqlite3.Connection, run_id: int, actor: Actor, *, concept_uuid: str, period: str,
                    entity_scope: str, value: Optional[float], dimensions: Optional[dict[str, str]] = None,
                    page: Optional[int] = None, printed_label: Optional[str] = None,
-                   reason: Optional[str] = None) -> dict:
+                   reason: Optional[str] = None, revision: Optional[int] = None) -> dict:
     """A person's edit of one figure, found by its whole key, categories included.
 
     An existing figure keeps its printed lines. On a one-line figure a sent
@@ -207,6 +213,10 @@ def edit_by_person(conn: sqlite3.Connection, run_id: int, actor: Actor, *, conce
     concept = _field(conn, family, concept_uuid)
     key = _key(conn, family, FigureWrite(concept_uuid, period, entity_scope, value, dimensions=dimensions))
     existing = _rows.get(conn, run_id, *key)
+    if revision is not None:
+        current = existing["revision"] if existing is not None else 0
+        if current != revision:
+            raise Conflict("Someone else changed this figure first. Check the latest figure before saving again.")
     lines = _rows.lines_of(conn, existing["id"]) if existing is not None else []
     if not lines and value is not None:
         # A wholly blank field: the person names where the amount is printed. The label defaults to the field's.
@@ -333,11 +343,20 @@ def move_figure(conn: sqlite3.Connection, run_id: int, figure_id: int, to_concep
         return [get_figure(conn, run_id, figure_id)]
     if source.is_total:
         raise Refused(stops.calculated_total(source.plain_label, True, None))
+    target_field = _field(conn, family, to_concept_uuid)
+    target_refusal = _field_refusal(target_field)
+    if target_refusal:
+        raise Refused(target_refusal)
     for row in rows:  # judged before anything is written, so a refused move changes nothing
         target = _rows.get(conn, run_id, to_concept_uuid, row["period"], row["entity_scope"], row["dimension_key"])
+        src_key = (row["concept_uuid"], row["period"], row["entity_scope"], row["dimension_key"])
+        dst_key = (to_concept_uuid, row["period"], row["entity_scope"], row["dimension_key"])
         refusal = (stops.typed_in_workbook(row["origin"], actor.kind, _rows.typed_import(row))
                    or stops.typed_in_workbook(target["origin"] if target is not None else None, actor.kind,
-                                              _rows.typed_import(target)))
+                                              _rows.typed_import(target))
+                   or stops.person_edited(bool(row["person_edited"]), actor.kind, _rows.edited_allowed(src_key))
+                   or stops.person_edited(bool(target is not None and target["person_edited"]), actor.kind,
+                                          _rows.edited_allowed(dst_key)))
         if refusal:
             raise Refused(refusal)
     moved: list[int] = []

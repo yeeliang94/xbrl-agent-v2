@@ -12,6 +12,8 @@ export interface DialogProps {
   wide?: boolean;
   /** Shown at the right of the title, e.g. a status. */
   titleAside?: ReactNode;
+  /** False keeps a stray click outside from discarding unsaved text or a once-only secret. */
+  dismissOnOutsideClick?: boolean;
 }
 
 /** How long the closing fade takes (--exit in tokens.css): the dialog leaves the page after it. */
@@ -21,7 +23,7 @@ const EXIT_MS = 100;
  * The browser closes off the page behind it (no scrolling, clicking or reading it), keeps focus inside,
  * starts on the first button or field, gives focus back to what opened it, and closes it on Escape or a
  * click outside. It sits in the top layer, so nothing covers it and a dropdown inside it opens above it. */
-export function Dialog({ open, title, onClose, children, actions, wide = false, titleAside }: DialogProps) {
+export function Dialog({ open, title, onClose, children, actions, wide = false, titleAside, dismissOnOutsideClick = true }: DialogProps) {
   const box = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   // Stays drawn for the closing fade after `open` turns false.
@@ -56,7 +58,7 @@ export function Dialog({ open, title, onClose, children, actions, wide = false, 
 
   if (!shown) return null;
   return (
-    <dialog ref={box} className={wide ? "dlg wide" : "dlg"} aria-labelledby={titleId} {...{ closedby: "any" }}>
+    <dialog ref={box} className={wide ? "dlg wide" : "dlg"} aria-labelledby={titleId} {...{ closedby: dismissOnOutsideClick ? "any" : "closerequest" }}>
       {titleAside ? (
         <div className="line dlg-title">
           <h2 id={titleId}>{title}</h2>

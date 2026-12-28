@@ -10,7 +10,7 @@ from app import db
 from app.auth.deps import current_user
 from app.auth.store import User
 from app.runs import store as runs
-from app.scoring.routes import MAX_UPLOAD_BYTES, _read_capped
+from app.scoring.routes import _read_capped, workbook_limit_bytes
 from app.starting import store, workbook
 from app.workbook.xlsx_cells import WorkbookUnreadable
 
@@ -27,9 +27,10 @@ def attach(run_id: int, file: UploadFile = File(...), user: User = Depends(curre
     filename = Path(file.filename or "").name
     if not filename.lower().endswith(_SUFFIXES):
         return _error(422, "Choose an .xlsx or .xlsm workbook.")
-    data = _read_capped(file)
+    cap = workbook_limit_bytes()
+    data = _read_capped(file, cap)
     if data is None:
-        return _error(413, f"This file is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.")
+        return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
     if not data:
         return _error(422, "This file is empty.")
     try:

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import json
 import logging
+import traceback
 from typing import Any, Optional, Sequence
 
 from pydantic import ValidationError
@@ -124,11 +125,19 @@ def _refusal(tool: str, error: Exception) -> str:
     return f"{tool}: {'; '.join(where)}"
 
 
+def safe_traceback(exc: BaseException) -> str:
+    """Stack frames and exception type without the message text, so server logs keep a full
+    traceback while document text stays out of the log (AGENTS.md, Record everything)."""
+    frames = "".join(traceback.format_tb(exc.__traceback__))
+    return f"{frames}{type(exc).__name__} (message kept in run transcript)"
+
+
 def hooks(agent_name: str, tool_errors: list[str], refused_calls: Optional[list[str]] = None) -> Hooks:
     """Puts each call in shape, counts the ones the schema still refuses, and turns an unexpected exception
     inside a tool into a retry the agent sees as one plain sentence naming the tool and identifying
-    arguments. The full error goes to the log and the transcript. A tool's own `ModelRetry` refusal passes
-    through untouched."""
+    arguments. The full error goes to the run's transcript; the server log keeps only the error type and
+    stack frames so document text cannot leak into it. A tool's own `ModelRetry` refusal passes through
+    untouched."""
 
     def before_validate(ctx, /, *, call, tool_def, args):
         return in_shape(args, tool_def.parameters_json_schema)
@@ -141,7 +150,9 @@ def hooks(agent_name: str, tool_errors: list[str], refused_calls: Optional[list[
     def on_error(ctx, /, *, call, tool_def, args, error: Exception):
         detail = f"{call.tool_name}: {type(error).__name__}: {error}"
         tool_errors.append(detail)
-        logger.warning("Tool error in %s: %s", agent_name, detail, exc_info=error)
+        # Raw tool errors can carry document text, so full detail stays in the run's transcript only.
+        logger.warning("Tool error in %s (%s): %s; see the run's transcript.\n%s",
+                       agent_name, call.tool_name, type(error).__name__, safe_traceback(error))
         where = _safe_arg_summary(args)
         raise ModelRetry(
             f"The {call.tool_name} tool{where} hit an unexpected problem and did not finish; "

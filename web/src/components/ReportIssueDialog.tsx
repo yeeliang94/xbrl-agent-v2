@@ -63,11 +63,12 @@ export function ReportIssueDialog({ runId, onClose }: { runId: number | null; on
     <Dialog
       open
       title="Report an issue"
+      dismissOnOutsideClick={false}
       onClose={onClose}
       actions={
         <>
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy || !text.trim()} onClick={send}>
+          <Button variant="primary" disabled={busy || !text.trim()} why={!text.trim() ? "Describe what went wrong first." : undefined} onClick={send}>
             Send
           </Button>
         </>

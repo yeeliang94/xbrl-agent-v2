@@ -17,25 +17,34 @@ from app.auth.store import User
 from app.filing import receipts
 from app.filing.investigate import store as placements
 from app.runs import store as runs
+from app.settings import store as settings_store
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/runs/{run_id}/fills")
 
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # as the scoring upload: an mTool workbook is a few hundred KB
+_DEFAULT_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_BYTES = _DEFAULT_UPLOAD_BYTES   # as the scoring upload: an mTool workbook is a few hundred KB
 _CHUNK = 1024 * 1024
 _TYPES = {".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12"}
+
+
+def _upload_limit() -> int:
+    if MAX_UPLOAD_BYTES != _DEFAULT_UPLOAD_BYTES:
+        return MAX_UPLOAD_BYTES
+    return settings_store.technical_limits()["workbook_upload_mb"] * 1024 * 1024
 
 
 def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
 
 
-def _read_capped(upload: UploadFile) -> bytes | None:
+def _read_capped(upload: UploadFile, limit: Optional[int] = None) -> bytes | None:
+    cap = _upload_limit() if limit is None else limit
     chunks, total = [], 0
     while chunk := upload.file.read(_CHUNK):
         total += len(chunk)
-        if total > MAX_UPLOAD_BYTES:
+        if total > cap:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
@@ -49,9 +58,10 @@ def start_fill(run_id: int, file: Optional[UploadFile] = File(None), user: User 
         filename = Path(file.filename or "").name
         if Path(filename).suffix.lower() not in receipts.SUFFIXES:
             return _error(422, receipts.WRONG_TYPE)
-        data = _read_capped(file)
+        cap = _upload_limit()
+        data = _read_capped(file, cap)
         if data is None:
-            return _error(413, "This file is over 25 MB.")
+            return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
         if not data:
             return _error(422, "This file is empty.")
     try:
@@ -90,7 +100,8 @@ def get_fill(run_id: int, fill_id: int, user: User = Depends(current_user)):
             row = receipts.get_row(conn, run_id, fill_id)
             found = placements.not_found_keys(conn, fill_id) if row["investigation"] == "done" else frozenset()
             return {"fill": receipts.public(row, with_receipt=True, not_found=found,
-                                            placements_open=placements.open_count(conn, fill_id))}
+                                            placements_open=placements.open_count(conn, fill_id),
+                                            stale=receipts.is_stale(conn, run_id, row))}
         except runs.RunNotFound as exc:
             return _error(404, str(exc))
         except receipts.FillRefused as exc:

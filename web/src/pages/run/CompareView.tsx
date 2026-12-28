@@ -51,8 +51,23 @@ const scoreColumns = (layouts: Layouts): Column<{ statement: string; score: Scor
   { key: "both", header: "Complete and accurate", align: "right", render: (s) => <span className="mono">{percent(s.score.complete_and_accurate)}</span> },
 ];
 
-const DIFF_COLUMNS: Column<Difference>[] = [
-  { key: "field", header: "Field", render: (d) => placeName(d.field_label, d.period) },
+const diffColumns = (onOpen: (d: Difference) => void): Column<Difference>[] => [
+  {
+    key: "field",
+    header: "Field",
+    render: (d) => (
+      <button
+        type="button"
+        className="pick-name"
+        onClick={(e) => {
+          e.stopPropagation();
+          onOpen(d);
+        }}
+      >
+        {placeName(d.field_label, d.period)}
+      </button>
+    ),
+  },
   { key: "run", header: "Run", align: "right", render: (d) => <span className="mono">{formatAmount(d.run_value) || "-"}</span> },
   { key: "person", header: "Workbook", align: "right", render: (d) => <span className="mono">{formatAmount(d.person_value) || "-"}</span> },
   { key: "kind", header: "Kind", render: (d) => KIND[d.kind] ?? d.kind },
@@ -67,8 +82,26 @@ const NOTE_COUNT_COLUMNS: Column<NotesComparison>[] = [
   { key: "missing", header: "Missing", align: "right", render: (n) => mono(n.missing) },
 ];
 
-const NOTE_COLUMNS: Column<NoteDifference>[] = [
-  { key: "note", header: "Note", render: (d) => d.title },
+const noteColumns = (onNote?: (note: NoteDifference | null) => void): Column<NoteDifference>[] => [
+  {
+    key: "note",
+    header: "Note",
+    render: (d) =>
+      onNote ? (
+        <button
+          type="button"
+          className="pick-name"
+          onClick={(e) => {
+            e.stopPropagation();
+            onNote(d);
+          }}
+        >
+          {d.title}
+        </button>
+      ) : (
+        d.title
+      ),
+  },
   { key: "run", header: "Run’s field", render: (d) => fieldNames(d.run_fields) || "–" },
   { key: "workbook", header: "Workbook’s field", render: (d) => fieldNames(d.workbook_fields) },
   { key: "kind", header: "Kind", nowrap: true, render: (d) => NOTE_KIND[d.kind] },
@@ -79,17 +112,18 @@ type CompareTab = "figures" | "notes";
 const diffKey = (d: Difference) => `${d.kind}|${d.concept_uuid}|${d.period}|${d.entity_scope}|${d.dimension_key}|${d.matrix_col}`;
 
 function FiguresTab({ comparison, layouts, onOpen }: { comparison: Comparison; layouts: Layouts; onOpen: (row: Difference | NotAssessed) => void }) {
+  const cols = diffColumns(onOpen);
   return (
     <>
       <Table columns={scoreColumns(layouts)} rows={comparison.statements} rowKey={(s) => s.statement} />
       <section className="det">
         <h3>Differences</h3>
-        <Table columns={DIFF_COLUMNS} rows={comparison.differences} rowKey={diffKey} onRowClick={onOpen} empty={<p className="empty">No differences.</p>} />
+        <Table columns={cols} rows={comparison.differences} rowKey={diffKey} onRowClick={onOpen} empty={<p className="empty">No differences.</p>} />
       </section>
       {comparison.totals.differences.length > 0 && (
         <section className="det">
           <h3>Totals</h3>
-          <Table columns={DIFF_COLUMNS} rows={comparison.totals.differences} rowKey={diffKey} onRowClick={onOpen} />
+          <Table columns={cols} rows={comparison.totals.differences} rowKey={diffKey} onRowClick={onOpen} />
         </section>
       )}
       {comparison.not_assessed.length > 0 && (
@@ -97,7 +131,25 @@ function FiguresTab({ comparison, layouts, onOpen }: { comparison: Comparison; l
           <h3>Not assessed</h3>
           <Table
             columns={[
-              { key: "statement", header: "Statement", render: (n: NotAssessed) => nameOf(n.statement, layouts) },
+              {
+                key: "statement",
+                header: "Statement",
+                render: (n: NotAssessed) =>
+                  n.concept_uuid !== null ? (
+                    <button
+                      type="button"
+                      className="pick-name"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onOpen(n);
+                      }}
+                    >
+                      {nameOf(n.statement, layouts)}
+                    </button>
+                  ) : (
+                    nameOf(n.statement, layouts)
+                  ),
+              },
               { key: "sentence", header: "Why", render: (n: NotAssessed) => n.sentence },
             ]}
             rows={comparison.not_assessed}
@@ -119,7 +171,7 @@ function NotesTab({ notes, note, onNote }: { notes: NotesComparison | null; note
       <section className="det">
         <h3>Different field or missing</h3>
         <Table
-          columns={NOTE_COLUMNS}
+          columns={noteColumns(onNote)}
           rows={notes.differences}
           rowKey={noteKey}
           onRowClick={onNote}
@@ -196,7 +248,7 @@ export function CompareView({ runId, layouts = {}, onOpen, note = null, onNote }
         <span className="spacer" />
         {workbook && <span className="meta">{workbook.filename}</span>}
         {workbook && (
-          <Button variant="quiet" disabled={busy} onClick={() => setRemoving(true)}>
+          <Button disabled={busy} onClick={() => setRemoving(true)}>
             Remove
           </Button>
         )}
@@ -244,13 +296,13 @@ export function CompareView({ runId, layouts = {}, onOpen, note = null, onNote }
               Cancel
             </Button>
             <Button
-              variant="primary"
+              variant="destructive"
               onClick={() => {
                 setRemoving(false);
                 void act(() => api.removeWorkbook(runId));
               }}
             >
-              Remove
+              Remove workbook
             </Button>
           </>
         }

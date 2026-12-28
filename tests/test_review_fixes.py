@@ -82,7 +82,7 @@ def test_undo_never_wipes_a_persons_edit_made_while_the_round_worked(signed_in):
     with store.tagged(sent["id"], [cid]):
         save(run_id, "FP-s404", "CY", 300, "Trade payables", actor=REVIEWER)
     save(run_id, "FP-s404", "CY", 310, "Trade payables", actor=PERSON)   # a person, mid-round
-    with store.tagged(sent["id"], [cid]):
+    with store.tagged(sent["id"], [cid], allow_edited=[(field_uuid(run_id, "FP-s404"), None, None)]):
         save(run_id, "FP-s404", "CY", 320, "Trade payables", actor=REVIEWER)
     _work(run_id, sent["id"], [], [(cid, "changed", "Used 320.")])
     response = signed_in.post(f"/api/runs/{run_id}/comments/{cid}/undo")

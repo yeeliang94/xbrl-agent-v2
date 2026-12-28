@@ -41,7 +41,12 @@ export function LoginPage({ onSignedIn }: { onSignedIn: (user: User) => void }) 
           {error}
         </p>
       )}
-      <Button type="submit" variant="primary" disabled={busy || !email.trim() || !password}>
+      <Button
+        type="submit"
+        variant="primary"
+        disabled={busy || !email.trim() || !password}
+        why={!email.trim() || !password ? "Enter your email and password first." : undefined}
+      >
         Log in
       </Button>
     </AuthLayout>
