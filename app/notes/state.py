@@ -77,6 +77,7 @@ def notes_outline(numeric: Outline, fields: list[NoteField]) -> NotesOutline:
 class NotesDeps(PageSource):
     family: RunFamily
     outline: NotesOutline
+    setup_version: int
     session: str = "placing"                               # placing, numeric or look (agent.SESSIONS)
     name: str = "placing"                                  # this session's own name, such as look-2
     label: str = ""                                        # its activity name, e.g. "Formatting the notes, 2 of 3"
@@ -95,6 +96,7 @@ class NotesDeps(PageSource):
     refused_finish: bool = False
     finish: Optional[dict] = None
     asked: Optional[int] = None
+    resume: Any = None                                      # how the session is taken up after an interruption
     warned: set = field(default_factory=set)
     statement: str = PROSE_STATEMENT                       # leave_comment's whole-statement target
     stage: str = "notes"                                    # ask_scope's stage

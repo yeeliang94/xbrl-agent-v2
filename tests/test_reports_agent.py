@@ -258,7 +258,7 @@ def test_a_page_counts_as_opened_only_when_its_words_or_picture_were_shown(monke
     asyncio.run(tools.view_pages(ctx, [9]))                  # refused: outside the document
     asyncio.run(tools.zoom_page(ctx, 3, 0.5, 0, 0.2, 1))     # refused: a bad region
     assert deps.opened == {1}
-    monkeypatch.setattr(page_tools.pdf_viewer, "render_page_png", lambda *a, **k: b"png")
+    monkeypatch.setattr(page_tools.pdf_viewer, "render_page_jpeg", lambda *a, **k: b"\xff\xd8\xff")
     asyncio.run(tools.view_pages(ctx, [3]))
     asyncio.run(tools.zoom_page(ctx, 4, 0, 0, 1, 0.5))
     assert deps.opened == {1, 3, 4}

@@ -173,26 +173,26 @@ def test_page_pictures_stay_until_the_first_save_then_are_cut_in_one_go():
 def test_separately_printed_lines_that_end_up_in_one_face_field_get_advice(sofp):
     from types import SimpleNamespace
 
-    from app.extraction import checking
+    from app.extraction import accounting
     from app.extraction.coverage import CoverageLine
 
     outline = sofp[0] if isinstance(sofp, tuple) else sofp
     deps = SimpleNamespace(outline=outline, statement_pages=[5])
     face_lines = [CoverageLine(label="Plant and equipment", page=5, action="written", fields=["FP-s28"]),
                   CoverageLine(label="Motor vehicles", page=5, action="written", fields=["FP-s24"])]
-    advice = checking.shared_face_fields(deps, face_lines)
+    advice = accounting.shared_face_fields(deps, face_lines)
     assert len(advice) == 1 and "FP-s39" in advice[0] and "Motor vehicles" in advice[0]
     # Note lines (not on the statement page) and a single line per face field get no advice.
     note_lines = [CoverageLine(label=x.label, page=17, action="written", fields=x.fields) for x in face_lines]
-    assert checking.shared_face_fields(deps, note_lines) == []
-    assert checking.shared_face_fields(deps, face_lines[:1]) == []
+    assert accounting.shared_face_fields(deps, note_lines) == []
+    assert accounting.shared_face_fields(deps, face_lines[:1]) == []
 
 
 def test_folding_a_printed_face_line_into_payables_shows_the_filed_amount_and_the_empty_face_fields(sofp):
     """Live run, 30 November 2026: deferred income printed on its own went into payables' breakdown."""
     from types import SimpleNamespace
 
-    from app.extraction import checking
+    from app.extraction import accounting
 
     outline = sofp[0]
     deps = SimpleNamespace(outline=outline, statement_pages=[14])
@@ -200,7 +200,7 @@ def test_folding_a_printed_face_line_into_payables_shows_the_filed_amount_and_th
              CoverageLine(label="Other payables and accruals", page=14, action="written", fields=["FP-s427"])]
     payables = outline.fields["FP-s437"]
     saved = {(payables.concept_uuid, "PY"): {"value": 4271921.0}, (payables.concept_uuid, "CY"): {"value": 401922.0}}
-    [advice] = checking.shared_face_fields(deps, lines, saved)
+    [advice] = accounting.shared_face_fields(deps, lines, saved)
     assert "4,271,921 last year" in advice and "Contract liabilities" in advice
     assert "Trade and other non-current payables" not in advice      # another total's face fields are not offered
 
@@ -208,23 +208,49 @@ def test_folding_a_printed_face_line_into_payables_shows_the_filed_amount_and_th
 def test_the_equity_grid_s_year_blocks_get_no_face_line_advice():
     from types import SimpleNamespace
 
-    from app.extraction import checking
+    from app.extraction import accounting
 
     cell = SimpleNamespace(id="CE-6-C", on_face=True, parent=None, used_by=[], kind="line", name="Equity")
-    deps = SimpleNamespace(outline=SimpleNamespace(get=lambda fid: cell), statement_pages=[16])
+    deps = SimpleNamespace(outline=SimpleNamespace(get=lambda fid: cell, above=lambda f: f), statement_pages=[16])
     lines = [CoverageLine(label="As at 1 January 2020", page=16, action="written", fields=["CE-6-C"]),
              CoverageLine(label="As at 1 January 2021", page=16, action="written", fields=["CE-6-C"])]
-    assert checking.shared_face_fields(deps, lines) == []
+    assert accounting.shared_face_fields(deps, lines) == []
 
 
 def test_a_printed_total_skipped_with_amounts_gets_advice_to_save_it_as_printed():
     from types import SimpleNamespace
 
-    from app.extraction import checking
+    from app.extraction import accounting
 
     deps = SimpleNamespace(statement_pages=[14])
     printed = [coverage.Printed("Total liabilities", 14, 0)]
     lines = [CoverageLine(label="Total liabilities", page=14, action="skipped", reason="The template works it out."),
              CoverageLine(label="Current liabilities (heading)", page=14, action="skipped", reason="Heading.")]
-    [advice] = checking.skipped_with_amounts(deps, lines, printed)
+    [advice] = accounting.skipped_with_amounts(deps, lines, printed)
     assert "'Total liabilities'" in advice and 'total "printed"' in advice
+
+
+PAGE = {"kind": "statement", "blocks": [{"type": "table", "html": (
+    "<table><tr><td></td><td>Note</td><td>2025</td><td>2024</td></tr>"
+    "<tr><td>Balance at 1 January 2024</td><td></td><td>50</td><td>400</td></tr>"
+    "<tr><td>Profit for the year</td><td></td><td>20</td><td>70</td></tr>"
+    "<tr><td>Profit for the year</td><td></td><td>30</td><td>90</td></tr>"
+    "<tr><td>Dividends</td><td>7</td><td>(10)</td><td>-</td></tr></table>")}]}
+
+
+def test_saved_figures_account_for_the_lines_they_were_read_from():
+    printed = coverage.printed_lines({6: PAGE}, [6])
+    line = coverage.SavedLine
+    # The first year's profit, and an opening balance named after its column but holding a printed amount.
+    written, left = coverage.from_figures(printed, [
+        line("CE-5-R", "Profit for the year", 6, 70), line("CE-3-R", "Retained earnings, opening", 6, 400)])
+    assert [(w.label, w.fields) for w in written] == [("Balance at 1 January 2024", ["CE-3-R"]),
+                                                      ("Profit for the year", ["CE-5-R"])]
+    assert [coverage.describe(p, printed) for p in left] == [
+        "'Profit for the year' (page 6, the second time it is printed there)", "'Dividends' (page 6)"]
+
+
+def test_a_saved_amount_the_page_does_not_print_accounts_for_nothing():
+    printed = coverage.printed_lines({6: PAGE}, [6])
+    written, left = coverage.from_figures(printed, [coverage.SavedLine("CE-9-R", "Dividends payable", 6, 999)])
+    assert left == printed and written[0].label == "Dividends payable"

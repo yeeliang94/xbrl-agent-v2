@@ -166,7 +166,6 @@ Found in reviews and left on purpose. Do each one in the step named.
 - Agent comments and raise_flag (backend-plan 4.6) are not built.
 - An agent can overwrite a figure a person edited (history keeps it). A
   refusal would be a new hard stop: ask the owner.
-- The worker runs one job at a time. Decide before agents run side by side.
 - Anthropic caching (`anthropic_cache`) and Claude's sandbox are untried:
   no key.
 - The code workbench is calculation only; no files go into the sandbox.

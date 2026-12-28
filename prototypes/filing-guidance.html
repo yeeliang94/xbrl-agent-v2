@@ -1,0 +1,52 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Filing guidance prototype</title>
+<link rel="stylesheet" href="../web/src/styles/tokens.css">
+<style>
+*{box-sizing:border-box}body{margin:0;display:flex;font:var(--text)/1.5 var(--font-sans);color:var(--ink)}
+nav{width:var(--sidebar-w);background:var(--bg);min-height:100vh;padding:24px 16px}
+h1{font-size:var(--text-xl);margin:0}h2,strong,h1{font-weight:600}h2{font-size:inherit;margin:0}
+nav h2{margin:0 16px 24px}button,textarea{font:inherit;color:inherit;border-radius:var(--radius-sm);border:0;background:transparent}
+button{padding:8px 16px;cursor:pointer}button:hover{background:var(--tint)}nav button{display:block;text-align:left;width:100%}
+nav button:hover,button[aria-current=true]{background:var(--chosen)}
+main{padding:48px;width:min(100%,880px)}p,output{color:var(--muted)}section{margin:24px 0}
+textarea{resize:vertical;width:100%;border:1px solid var(--edge);padding:8px;display:block;margin-top:8px;field-sizing:content;min-height:var(--header-h)}
+footer,header{display:flex;gap:16px;align-items:center;justify-content:space-between}
+.primary{background:var(--accent);color:var(--on-ink)}.primary:hover{background:var(--accent-hover)}
+summary{cursor:pointer}details{margin:24px 0}article{margin-top:8px;white-space:pre-wrap}output{display:block;margin-top:16px}
+</style>
+<nav><h2>XBRL Agent</h2><button>Filing setup</button><button>Firm settings</button><button>Saved filing</button></nav>
+<main></main>
+<script>
+const defaults="When cash is reported as one balance, check the notes for a breakdown. If it remains unsplit and the field definition fits, use “Balances with licensed banks”. Explain that this follows firm practice."
+const labels=["Firm conventions","Company conventions","This filing only"]
+const saved=[defaults,"Use the tenancy schedule to identify rental deposits where the report links them to lease agreements.","Check the restated comparative figures against the correction disclosed in note 3."]
+let frozen=saved.slice(),versions=[defaults],page=0
+const root=document.querySelector('main'),nav=[...document.querySelectorAll('nav button')]
+nav.forEach((b,i)=>b.onclick=()=>show(i))
+function show(i){
+page=i;nav.forEach((b,j)=>b.setAttribute('aria-current',i===j))
+root.innerHTML='<h1>'+['Filing setup','Firm settings','Guidance used for this filing'][i]+'</h1><p>'+['Meranti Example Sdn. Bhd. · 31 Dec 2026','Changes apply to future filings.','Meranti Example Sdn. Bhd. · 31 Dec 2026'][i]+'</p>'
+if(i!==1)root.innerHTML+='<details><summary>How the agent applies guidance</summary><p>The audited report and filing requirements come first. For choices they leave open, this filing takes priority, followed by company conventions and then firm conventions. The agent flags any unresolved conflict.</p></details>'
+labels.forEach((name,j)=>{
+if(i===1&&j)return
+const s=document.createElement('section'),edit=i===1||i===0&&j>0
+s.innerHTML='<h2>'+name+'</h2>'
+const a=document.createElement(edit?'textarea':'article'),v=(i===2?frozen:saved)[j]
+if(edit){a.value=v;a.id='f'+j;a.setAttribute('aria-label',name);a.placeholder='No instructions'}else a.textContent=v||'No instructions'
+s.append(a);root.append(s)
+})
+if(i===1){
+root.insertAdjacentHTML('beforeend','<details><summary>Version history</summary></details>')
+versions.forEach((v,n)=>{const a=document.createElement('p');a.textContent='Version '+(n+1)+' — '+(v||'No conventions');root.querySelector('details').append(a)})
+}
+if(i!==2){
+root.insertAdjacentHTML('beforeend','<footer><button id="reset">'+(i?'Restore default':'Clear filing instructions')+'</button><button class="primary">'+(i?'Save changes':'Confirm setup')+'</button></footer><output></output>')
+const field=j=>document.getElementById('f'+j)
+root.querySelector('#reset').onclick=()=>field(i?0:2).value=i?defaults:''
+root.querySelector('.primary').onclick=()=>{
+if(i){saved[0]=field(0).value.trim();versions.push(saved[0]);show(1);root.querySelector('output').textContent='Firm conventions saved.'}
+else{saved[1]=field(1).value.trim();saved[2]=field(2).value.trim();frozen=saved.slice();show(2)}
+}
+}
+}
+show(0)
+</script></html>

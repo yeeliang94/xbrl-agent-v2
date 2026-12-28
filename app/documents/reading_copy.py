@@ -14,7 +14,6 @@ stores them), so an agent takes a number from the file, not from a picture.
 from __future__ import annotations
 
 import io
-import re
 from dataclasses import dataclass, field
 from html import escape
 from typing import Optional
@@ -23,6 +22,7 @@ import pymupdf
 from pymupdf import Story
 
 from app.documents.pdf_check import MAX_PAGES
+from app.reading.amounts import amount_key
 
 HEADING, TEXT, ROW = "heading", "text", "row"
 
@@ -47,24 +47,23 @@ td.ref, th.ref { color: #6B7280; text-align: right; }
 th.col { color: #6B7280; text-align: center; }
 """
 
-# An amount as a statement prints it: digits with commas, brackets or a minus, a dash for nil.
-_AMOUNT = re.compile(r"^\(?-?[\d][\d,]*(\.\d+)?\)?%?$|^[-–—]$")
+_NIL = ("-", "–", "—")
 
 
 def parse_amount(text: str) -> Optional[float]:
-    """The number a shown amount stands for: (1,234) is -1234, 12.5% is 0.125."""
+    """The number a shown amount stands for: (1,234) is -1234, 12.5% is 0.125. Read as page search reads
+    amounts (`app/reading/amounts.py`), so the file and the pages agree on what an amount is."""
     body = text.strip()
-    negative = body.startswith("(") and body.endswith(")") or body.startswith("-")
-    percent = body.endswith("%")
-    digits = body.strip("()-% ").replace(",", "")
-    if not re.fullmatch(r"\d+(\.\d+)?", digits):
+    percent = body.rstrip(")").endswith("%")
+    key = amount_key(body.replace("%", "", 1) if percent else body, signed=True)
+    if key is None:
         return None
-    value = float(digits) / (100 if percent else 1)
-    return -value if negative else value
+    return float(key) / (100 if percent else 1)
 
 
 def looks_numeric(text: str) -> bool:
-    return bool(_AMOUNT.match(text.strip()))
+    """An amount, a percentage or a dash for nil: a cell set to the right."""
+    return text.strip() in _NIL or parse_amount(text) is not None
 
 
 @dataclass

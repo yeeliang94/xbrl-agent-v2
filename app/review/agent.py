@@ -15,7 +15,7 @@ import sqlite3
 from typing import Any, Optional
 
 from app import db
-from app.agents import history, loop, pages, workbench
+from app.agents import history, loop, page_question, pages, workbench
 from app.catalog.lookup import run_family
 from app.catalog.note_fields import run_note_fields
 from app.documents import store as documents
@@ -35,10 +35,10 @@ MAX_SECONDS = 20 * 60
 THINKING = "medium"
 PICTURE_BUDGET = 12
 PICTURE_TOOLS = history.PICTURE_TOOLS | {"preview_notes"}
-TOOLS = (*pages.PAGE_TOOLS, figure_tools.find_fields, figure_tools.show_section, figure_tools.lookup_definitions,
+TOOLS = (*pages.PAGE_TOOLS, page_question.ask_about_page, figure_tools.find_fields, figure_tools.show_section, figure_tools.lookup_definitions,
          figure_tools.add_up, tools.save_figures, tools.clear_figures, tools.move_figures, tools.run_checks,
          tools.answer_comment, leave.leave_comment)
-TEXT_TOOLS = frozenset({"read_pages", "search_pages", "find_fields", "show_section", "lookup_definitions",
+TEXT_TOOLS = history.PAGE_TEXT_TOOLS | frozenset({"find_fields", "show_section", "lookup_definitions",
                         "show_notes", "find_note_fields"})
 PERIOD_WORDS = {"CY": "this year", "PY": "last year"}
 
@@ -152,6 +152,14 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
                     ["Saved now: nothing."] if c["target_kind"] != "statement" else [])
             packet.append({"id": c["id"], "author": c["author_name"], "scope": c["scope"], "where": where,
                            "saved": saved, "thread": json.loads(c["thread_json"] or "[]"), "text": c["text"]})
+        policy = ""
+        if has_notes:
+            from app.notes import last_year
+            choice = last_year.policies_choice(conn, run_id)
+            policy = ("Confirmed setup for comments about accounting policies only. Leave unrelated notes alone.\n"
+                      + last_year.POLICIES[choice])
+            if choice == "as_last_year":
+                policy += "\n" + last_year.GUIDE + "\n" + last_year.placements(conn, run_id)
         placed = note_tools.placed_lines(conn, deps) if has_notes else []
         failing = [f"{r['check_name']} ({r['entity_scope']}): {r['message']}" for r in conn.execute(
             "SELECT check_name, entity_scope, message FROM check_results WHERE run_id = ? AND status = 'failed' "
@@ -168,7 +176,7 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
             + ["Share capital and related-party categories, by member name:",
                *note_figure_tools.figure_tools.category_lines(family.standard)] if numeric else [])),
         placed_notes=placed)
-    return deps, message
+    return deps, message + ("\n" + policy if policy else "")
 
 
 def spec(model_id: str, bench: workbench.Workbench, deps: ReviewDeps, max_steps: int = MAX_STEPS,

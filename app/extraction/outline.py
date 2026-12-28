@@ -108,6 +108,15 @@ class Outline:
         key = "".join(str(field_id).split())
         return self.fields.get(key) or self.fields.get(self.folded.get(key.lower(), ""))
 
+    def above(self, f: Field) -> Field:
+        """The face field a field ends up in: itself if on the face, else the nearest above it, or the last one
+        found when none is on the face."""
+        seen = set()
+        while not f.on_face and f.parent and f.id not in seen and self.get(f.parent) is not None:
+            seen.add(f.id)
+            f = self.get(f.parent)
+        return f
+
     def person_name(self, f: Field) -> str:
         """The field as a person finds it on the screen (`name_fields`)."""
         return self.person_names.get(f.id) or f.name

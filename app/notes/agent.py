@@ -19,11 +19,11 @@ from typing import Any, Callable, Optional
 from pydantic_ai import RunContext
 
 from app import db
-from app.agents import history, loop, pages, workbench
+from app.agents import history, loop, page_question, pages, resume, workbench
 from app.catalog.lookup import run_family
 from app.catalog.note_fields import run_note_fields
 from app.documents import store as documents
-from app.extraction import outline as outline_mod, outline_text
+from app.extraction import outline as outline_mod, outline_text, progress
 from app.extraction.agent import _answers
 from app.extraction.state import budgeted
 from app.guidance import framing
@@ -31,7 +31,7 @@ from app.notes import briefing, coverage, figure_tools, instructions, last_year,
 from app.notes.state import NAME, PROSE_STATEMENT, NotesDeps, notes_outline
 from app.reading import store as reading
 from app.review import leave
-from app.scope import ask
+from app.scope import ask, fields
 
 SESSIONS = ("placing", "numeric", "look")
 MAX_STEPS = {"placing": 60, "numeric": 40, "look": 30}
@@ -39,7 +39,7 @@ MAX_SECONDS = 30 * 60
 THINKING = {"placing": "medium", "numeric": "medium", "look": "low"}   # judging the look needs less
 PICTURE_BUDGET = 12
 ASKED_STOP = "Stopped to ask a person about the scope."
-TEXT_TOOLS = frozenset({"read_pages", "search_pages", "show_note_source", "find_note_fields", "show_note_fields",
+TEXT_TOOLS = history.PAGE_TEXT_TOOLS | frozenset({"show_note_source", "find_note_fields", "show_note_fields",
                         "lookup_definitions", "list_notes"})
 PICTURE_TOOLS = history.PICTURE_TOOLS | {"preview_note"}
 
@@ -51,7 +51,7 @@ class CannotStart(ValueError):
 def leave_comment(ctx: RunContext[NotesDeps], comments: list[leave.AgentComment]) -> str:
     """Leave a comment for a person: on a share capital or related-party figure or line (its field id, with
     the year for one figure), or on the notes as a whole (leave field out, or give a note field id and the
-    comment is filed on the notes, naming the field). Something they should look at that you did not change.
+    comment is filed on the notes, naming the field). A question whose answer could change what is filed.
     Up to 10 at a time."""
     deps = ctx.deps
     groups: dict[str, list[leave.AgentComment]] = {}
@@ -71,7 +71,7 @@ def leave_comment(ctx: RunContext[NotesDeps], comments: list[leave.AgentComment]
     return "\n".join(out) or "Give at least one comment."
 
 
-_COMMON = (*pages.PAGE_TOOLS, tools.list_notes, tools.show_note_source, coverage.report_gap, leave_comment,
+_COMMON = (*pages.PAGE_TOOLS, page_question.ask_about_page, tools.list_notes, tools.show_note_source, coverage.report_gap, leave_comment,
            ask.ask_scope)
 TOOLS = {
     "placing": (*_COMMON, tools.find_note_fields, tools.show_note_fields, tools.lookup_definitions,
@@ -126,11 +126,16 @@ def build_deps(run_id: int, session: str, *, job_id: Optional[int] = None, previ
                                                     "WHERE run_id = ? ORDER BY position", (run_id,))]
         outline = notes_outline(outline_mod.build_numeric_notes(conn, family), run_note_fields(conn, run_id))
         deps = NotesDeps(run_id=run_id, pdf_path=str(path), page_count=total,
+                         setup_version=fields.setup_version(conn, run_id),
                          contents=reading.page_contents(conn, run_id), family=family, outline=outline,
                          session=session, name=name or session, label=label, max_steps=max_steps or MAX_STEPS[session],
                          job_id=job_id, notes_list=notes_list, group=frozenset(group),
                          previews=previews if previews is not None else {})
         standing = _standing(conn, deps) if session != "look" else []
+        deps.resume = resume.Resume(
+            f"{deps.name}|{sorted(group)}|{deps.setup_version}|{progress.basis(conn, run_id)}",
+            "Saved now:\n" + "\n".join(standing) if standing else "Preview each note before you rely on a change you made to "
+            "its look." if session == "look" else "Nothing is saved now.")
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],
                     "setup_changed": bool(r["setup_changed"])} for r in _answers(conn, run_id)]
         sections = _sections(conn, deps, family)
@@ -149,7 +154,8 @@ def spec(model_id: str, deps: NotesDeps, bench: workbench.Workbench, guidance: s
                           tools=[budgeted(t) for t in TOOLS[deps.session]],
                           output_type=coverage.FinishReport, max_steps=deps.max_steps, max_seconds=MAX_SECONDS,
                           retries=4, thinking=THINKING[deps.session], code_tool=bench.on, history_processor=trimmer,
-                          output_validator=coverage.finish, agent=deps.label or None)
+                          output_validator=coverage.finish, agent=deps.label or None,
+                          resume=deps.resume)
 
 
 def open_question(run_id: int) -> bool:

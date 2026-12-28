@@ -4,9 +4,10 @@ A handler is a named function registered in code with `@handler("name")`. It
 receives the claimed `Job`. It may be a plain or an async function. Raising
 any exception counts as a failed attempt.
 
-The worker runs at most two jobs at once, never two of the same kind, so the
-figures agent and the notes agent work side by side (decision record 4,
-item 6). Each job's writes stay short; the note renderer draws one picture
+The worker runs several jobs at once: the figures, notes and reports agents of a
+filing side by side (decision record 4, item 6), two filings at a time, with
+room left for reading, correction rounds and fills (`queue.claim`). Each job's
+writes stay short; the note renderer draws one picture
 at a time behind its own lock.
 """
 from __future__ import annotations
@@ -25,12 +26,13 @@ logger = logging.getLogger(__name__)
 
 Handler = Callable[[queue.Job], Union[None, Awaitable[None]]]
 _HANDLERS: dict[str, Handler] = {}
+_GIVE_UP: dict[str, Callable[[queue.Job, str], object]] = {}
+RESTARTED_TOO_OFTEN = ("The server stopped {n} times while this was working, so it was not started again. What was "
+                       "saved is kept. Try again, or ask an admin to look at the server log.")
 
 POLL_SECONDS = 0.5
-MAX_AT_ONCE = 2
-# Saving a job's outcome is retried this often, this far apart, before the
-# job is left for start-up recovery. The handler is never run again for it.
-SAVE_ATTEMPTS = 3
+# Retry the outcome only, never the paid work. Cancellation still hands off to recovery.
+MAX_SAVE_DELAY = 30.0
 SAVE_RETRY_SECONDS = 0.5
 
 
@@ -43,24 +45,35 @@ def handler(kind: str) -> Callable[[Handler], Handler]:
     return register
 
 
+def gives_up(kind: str):
+    """Registers what ends a kind's work for good, in the run's own records, when its job is given up:
+    a function of the job and the plain sentence saying why."""
+    def register(fn):
+        _GIVE_UP[kind] = fn
+        return fn
+    return register
+
+
 async def _save_outcome(job: queue.Job, save: Callable[..., object], *args, **kwargs) -> None:
-    for attempt in range(1, SAVE_ATTEMPTS + 1):
+    delay = SAVE_RETRY_SECONDS
+    attempt = 0
+    while True:
         try:
             await asyncio.to_thread(save, *args, **kwargs)
+            if attempt:
+                logger.info("Job %s (%s) outcome saved after %s retries.", job.id, job.kind, attempt)
             return
-        except sqlite3.Error as exc:
-            if attempt == SAVE_ATTEMPTS:
-                logger.error(
-                    "Could not save the outcome of job %s (%s) after %s attempts: %s. "
-                    "It stays working until start-up recovery.", job.id, job.kind, attempt, exc)
-                return
-            logger.warning("Saving the outcome of job %s failed, trying again: %s", job.id, exc)
-            await asyncio.sleep(SAVE_RETRY_SECONDS)
+        except sqlite3.OperationalError:
+            attempt += 1
+            logger.exception("Job %s (%s) outcome could not be saved (attempt %s). Retrying in %.1fs.",
+                             job.id, job.kind, attempt, delay)
+            await asyncio.sleep(delay)
+            delay = min(MAX_SAVE_DELAY, delay * 2)
 
 
-async def run_once(*, retry_delay: float = queue.RETRY_DELAY_SECONDS, busy_kinds=()) -> bool:
+async def run_once(*, retry_delay: float = queue.RETRY_DELAY_SECONDS, running=()) -> bool:
     """Claim and run one due job. Returns False when none was due."""
-    job = await asyncio.to_thread(queue.claim, tuple(busy_kinds))
+    job = await asyncio.to_thread(queue.claim, tuple(running))
     if job is None:
         return False
     await _run(job, retry_delay)
@@ -74,6 +87,13 @@ async def _run(job: queue.Job, retry_delay: float = queue.RETRY_DELAY_SECONDS) -
     try:
         if fn is None:
             raise LookupError(f"No handler is registered for jobs of kind {job.kind!r}.")
+        if job.restarted_too_often:
+            sentence = RESTARTED_TOO_OFTEN.format(n=job.restarts)
+            logger.error("Job %s (%s) was cut short by %s server stops; it is given up.", job.id, job.kind,
+                         job.restarts)
+            if job.kind in _GIVE_UP:
+                await _save_outcome(job, _GIVE_UP[job.kind], job, sentence)
+            raise RuntimeError(sentence)
         if inspect.iscoroutinefunction(fn):
             await fn(job)
         else:
@@ -84,7 +104,7 @@ async def _run(job: queue.Job, retry_delay: float = queue.RETRY_DELAY_SECONDS) -
     except Exception as exc:  # noqa: BLE001 - every handler failure is recorded
         logger.warning("Job %s (%s) failed: %s", job.id, job.kind, exc)
         await _save_outcome(job, queue.fail, job.id, f"{type(exc).__name__}: {exc}",
-                            retry_delay=retry_delay)
+                            retry_delay=retry_delay, for_good=job.restarted_too_often)
     else:
         await _save_outcome(job, queue.complete, job.id)
     finally:
@@ -92,11 +112,11 @@ async def _run(job: queue.Job, retry_delay: float = queue.RETRY_DELAY_SECONDS) -
         copies.request_save()   # on Azure, a copy of the database soon after each job
 
 
-async def run_forever(stop: asyncio.Event, *, max_at_once: int = MAX_AT_ONCE) -> None:
+async def run_forever(stop: asyncio.Event, *, max_at_once: int = queue.MAX_AT_ONCE) -> None:
     """The worker loop started with the app: up to `max_at_once` jobs at a
-    time, each of a different kind. On stop, jobs still working are
+    time, chosen by `queue.claim`. On stop, jobs still working are
     cancelled; start-up recovery hands them back."""
-    running: dict[asyncio.Task, str] = {}
+    running: dict[asyncio.Task, queue.Job] = {}
     try:
         while not stop.is_set():
             job = None
@@ -108,7 +128,7 @@ async def run_forever(stop: asyncio.Event, *, max_at_once: int = MAX_AT_ONCE) ->
                 except Exception:  # noqa: BLE001 - a database hiccup must not end the loop
                     logger.exception("The job worker hit an error; it will keep going.")
             if job is not None:
-                running[asyncio.create_task(_run(job))] = job.kind
+                running[asyncio.create_task(_run(job))] = job
                 continue
             waits = [*running, asyncio.ensure_future(stop.wait())]
             done, _ = await asyncio.wait(waits, timeout=POLL_SECONDS, return_when=asyncio.FIRST_COMPLETED)

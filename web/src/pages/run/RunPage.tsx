@@ -45,6 +45,7 @@ import { queueIndex, queueOf, ReviewQueue } from "./ReviewQueue";
 import { RunAction } from "./RunAction";
 import { isStatement, useRunScreen, useRunScreenSync } from "./useRunScreen";
 import { useNoteData } from "./useNoteData";
+import { useRunAlerts } from "./useRunAlerts";
 import { useRunData } from "./useRunData";
 import { sheetsNavOf } from "./sheets";
 import "./RunPage.css";
@@ -101,7 +102,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const screenName = section === null ? "" : isStatement(section) ? statementName(section, layouts[section]) : section === "notes" ? notes.notes.find((n) => noteView?.kind === "note" && n.id === noteView.id)?.title ?? "Notes" : isReport(section) ? reports.data?.reports.find((r) => r.report === section)?.name ?? "" : ({ checks: "Checks", guidance: "Guidance", compare: "Compare", placement: "Placement map" } as Record<string, string>)[section] ?? "";
   useRunScreenSync(screen, { runId, run, statements, statement, view });
   // The browser tab names the screen and the run.
+  const pageTitle = [screenName, run?.company ?? run?.filename, "XBRL Agent"].filter(Boolean).join(" - ");
   usePageTitle(screenName, run?.company ?? run?.filename);
+  useRunAlerts(run, busy, Boolean(question), pageTitle);
 
   // A run whose reading a person stopped has no run screen yet: reading is tried again from the setup page.
   const readStopped = run?.status === "stopped" && (run.stages ?? []).some((s) => s.name === "read" && s.status === "stopped");
@@ -223,6 +226,8 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   // The figure or note open from For review, and its place in that list.
   const queue = extracting ? [] : queueOf(sideNeeds?.items);
   const at = queueIndex(queue, section === "notes" ? null : selection, section === "notes" ? noteView : null, screen.opened);
+  // A line's two years are one question: Right on either answers both.
+  const together = queue.flatMap((i) => (i.figure_ids && i.figure_ids.length > 1 ? [i.figure_ids] : []));
   // Right on a figure in the list opens the next one (or the one before, at the end of the list).
   const onConfirmed = () => {
     const next = at >= 0 ? queue[at + 1] ?? queue[at - 1] : undefined;
@@ -247,9 +252,9 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   } else if (section === "placement") {
     body = <PlacementSide note={notes.notes.find((n) => n.id === mapNote) ?? null} notes={notes.notes} fields={mapFields} placement={placement} busy={busy} working={notesWorking} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (section === "notes" && noteView) {
-    body = <NoteSide runId={runId} data={notes} view={noteView} sel={noteSel} onSelect={selectNote} busy={busy} working={notesWorking} onChanged={data.refresh} onOpenNote={(id) => showNote({ kind: "note", id })} />;
+    body = <NoteSide runId={runId} data={notes} view={noteView} sel={noteSel} onSelect={selectNote} together={together} comments={comments} busy={busy} working={notesWorking} onChanged={data.refresh} onOpenNote={(id) => showNote({ kind: "note", id })} />;
   } else if (statement && code) {
-    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} sheet={sheet} onSheet={(i) => openSheet(i, true)} />;
+    body = <SourceTab runId={runId} statement={statement} selection={selection} why={why} comments={comments} busy={busy} changed={changed} onSelect={select} onChanged={data.refresh} onConfirmed={onConfirmed} together={together} sheet={sheet} onSheet={(i) => openSheet(i, true)} />;
   }
   if (shownTab !== "needs" && shownTab !== "comments" && shownTab !== "activity" && at >= 0 && body) {
     body = (

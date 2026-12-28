@@ -10,7 +10,7 @@ import json
 from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
 
 from app import db
-from app.notes import job as notes_job, store
+from app.notes import agent, job as notes_job, store
 from app.runs.events import list_events
 from app.utils.paths import output_dir
 from tests.notes_agent_helpers import (FINAL, NUMERIC_GAP, QUIET_SESSION, confirmed_notes_run, field_ids,
@@ -21,11 +21,11 @@ PLACE = "place_note"
 
 def placements(ids: dict, numbers=("4", "5", "6")) -> dict:
     wanted = {
-        "4": {"note": "4", "field": ids["Disclosure of property, plant and equipment"], "blocks": ["p23b0-p23b2"],
+        "4": {"number": "4", "field": ids["Disclosure of property, plant and equipment"], "blocks": ["p23b0-p23b2"],
               "reason": "The note is about property, plant and equipment."},
-        "5": {"note": "5", "field": ids["catch-all"], "blocks": ["p23b3-p24b0"],
+        "5": {"number": "5", "field": ids["catch-all"], "blocks": ["p23b3-p24b0"],
               "reason": "No field covers trade receivables, so the catch-all."},
-        "6": {"note": "6", "field": ids["Disclosure of borrowings"], "blocks": ["p24b1-p24b3"],
+        "6": {"number": "6", "field": ids["Disclosure of borrowings"], "blocks": ["p24b1-p24b3"],
               "reason": "The note is about borrowings."},
     }
     return {"placements": [wanted[n] for n in numbers], "note": "Placing the notes in their fields."}
@@ -179,7 +179,7 @@ async def test_set_look_refuses_a_row_that_does_not_exist_and_keeps_the_note():
     run_id = confirmed_notes_run()
     ids = field_ids(run_id)
     seen: dict = {}
-    extra = [(PLACE, {"placements": [{"note": "7", "field": ids["Disclosure of borrowings"], "blocks": ["p24b1"]}]})]
+    extra = [(PLACE, {"placements": [{"number": "7", "field": ids["Disclosure of borrowings"], "blocks": ["p24b1"]}]})]
     steps = {"numeric": NUMERIC_GAP, "placing": placing(ids, extra=extra), "look": [
         ("set_look", {"changes": [{"note_id": 1, "block": "p23b2", "target": "row", "rows": [9], "bold": True},
                                   {"note_id": 3, "block": "p24b1", "target": "row", "rows": [1], "bold": True}]}),
@@ -215,13 +215,15 @@ async def test_a_stopped_run_keeps_its_notes():
         assert conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()[0] == "in_review"
         assert len([n for n in store.run_notes(conn, run_id) if n["field"]]) == 3
 
-    # A retry starts again from the notes already placed: the first message lists them.
+    # A retry takes the conversation up where it stopped, and says what is placed now.
     from app.runs import extraction
+    first = agent.build_deps(run_id, "placing")[1]   # what a session with no conversation kept would start from
     with db.connect(immediate=True) as conn:
         assert extraction.retry_extraction(conn, run_id) is not None
     seen: dict = {}
     await notes_job.run_notes(run_id, model=script({"placing": QUIET_SESSION, "numeric": NUMERIC_GAP}, seen))
-    first = seen["placing"][0][0].parts[-1].content
+    taken_up = str(seen["placing"][0][-1])
+    assert "Your work was interrupted here" in taken_up and "4 Property, plant and equipment" in taken_up
     assert "Already placed or reported in this run" in first and "4 Property, plant and equipment" in first
     assert "p23b2 table, 5 rows x 5 columns: [placed: note id 1 in" in first
     with db.connect() as conn:

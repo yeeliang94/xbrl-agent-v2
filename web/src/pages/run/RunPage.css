@@ -285,6 +285,7 @@
 }
 .cm { background: var(--tint); border-radius: var(--radius); padding: var(--space-4); display: flex; flex-direction: column; gap: var(--space-2); }
 button.loc { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; font: inherit; }
+.cm > .dh:has(> button) { align-items: center; }
 .cm s { color: var(--muted); }
 .lk { border: 0; background: none; padding: 0; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: var(--underline-offset); font: inherit; }
 .lk:hover { color: var(--ink); }
@@ -331,10 +332,14 @@ button.nyi:hover { background: var(--tint); }
 .steps h3 { font-weight: var(--weight-semibold); }
 /* Steps off screen are not laid out until scrolled to (content-visibility), so a long transcript opens fast. */
 .steps .st { display: grid; grid-template-columns: var(--steps-time-w) minmax(0, 1fr); column-gap: var(--space-2); color: var(--muted); content-visibility: auto; contain-intrinsic-size: auto var(--leading); }
-/* A new step fades in at the top. */
-.steps .st { transition: opacity var(--enter); }
-@starting-style { .steps .st.cur { opacity: 0; } }
+/* A new step fades and glides in at the top. */
+.steps .st { transition: opacity var(--enter) var(--ease), transform var(--enter) var(--ease); }
+@starting-style { .steps .st.cur { opacity: 0; transform: translateY(var(--rise)); } }
 .steps .st.cur { color: var(--ink); }
+@media (prefers-reduced-motion: reduce) {
+  .steps .st { transition: none; }
+  @starting-style { .steps .st.cur { opacity: 1; transform: none; } }
+}
 .steps .t { color: var(--faint); }
 .steps .tx { overflow-wrap: anywhere; }
 .steps .qa { display: flex; flex-direction: column; gap: var(--space-2); }
@@ -374,16 +379,9 @@ button.nyi:hover { background: var(--tint); }
 .fill-counts dt { color: var(--muted); }
 .fill-counts dd { margin: 0; text-align: right; font-variant-numeric: tabular-nums; }
 /* A reason is said once; the lines it covers open under it. */
-.fill-group > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h); cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
-.fill-group > summary::-webkit-details-marker { display: none; }
 .fill-group > summary > .mono { margin-left: auto; }
-.fill-group > summary::after { content: ""; flex: none; width: var(--space-2); height: var(--space-2); border-right: var(--hairline) solid var(--muted); border-bottom: var(--hairline) solid var(--muted); rotate: -45deg; transition: rotate var(--enter) var(--ease); }
-.fill-group[open] > summary::after { rotate: 45deg; }
-.fill-group > summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
 .fill-group > ul { margin: 0; padding: 0; list-style: none; max-height: 40vh; overflow: auto; color: var(--muted); }
 .fill-group li { display: flex; align-items: center; min-height: var(--grid-head-h); }
-.fill-group::details-content { height: 0; overflow: clip; transition: height var(--slide) var(--ease), content-visibility var(--slide) allow-discrete; }
-.fill-group[open]::details-content { height: auto; }
 
 /* A report's fields (prototypes/step-10-prototype.html .ftbl) */
 .report-notice { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-4); }

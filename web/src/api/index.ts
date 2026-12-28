@@ -110,7 +110,8 @@ export const api = {
     request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/undo`, { history_id: historyId }).then((r) => r.figure),
   moveFigure: (id: number, figureId: number, to: string, wholeRow: boolean) =>
     request<{ figures: Figure[] }>("POST", `${runPath(id)}/figures/${figureId}/move`, { to_concept_uuid: to, whole_row: wholeRow }),
-  confirmFigure: (id: number, figureId: number) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/confirm`),
+  /** `also`: the same line's other years; `comments`: the agents' comments shown beside it. Both are answered with it. */
+  confirmFigure: (id: number, figureId: number, also: number[] = [], comments: number[] = [], seen: Record<number, number | null> = {}) => request<{ figure: Figure }>("POST", `${runPath(id)}/figures/${figureId}/confirm`, { also, comments, seen }),
   comments: (id: number) => request<{ comments: Comment[] }>("GET", `${runPath(id)}/comments`).then((r) => r.comments),
   addComment: (id: number, comment: NewComment) => request<{ comment: Comment }>("POST", `${runPath(id)}/comments`, comment),
   removeComment: (id: number, commentId: number) => request<void>("DELETE", `${runPath(id)}/comments/${commentId}`),
@@ -131,6 +132,9 @@ export const api = {
   questions: (id: number) => request<{ questions: ScopeQuestion[] }>("GET", `${runPath(id)}/questions`).then((r) => r.questions),
   answerQuestion: (id: number, questionId: number, answer: { choice: number } | { text: string }) =>
     request<{ question: ScopeQuestion; run: Run }>("POST", `${runPath(id)}/question/answer`, { ...answer, question_id: questionId }),
+  previewGuidance: (id: number, company: string) =>
+    request<RunGuidance>("POST", `${runPath(id)}/guidance/preview`, { company }),
+  firmVersion: (version: number) => request<{ guidance: GuidancePage["guidance"] }>("GET", `/api/guidance/firm/versions/${version}`),
   runGuidance: (id: number) => request<RunGuidance>("GET", `${runPath(id)}/guidance`),
   companyGuidance: (companyId: number) => request<GuidancePage>("GET", `/api/companies/${companyId}/guidance`),
   saveCompanyGuidance: (companyId: number, basedOn: number, lines: string[]) =>

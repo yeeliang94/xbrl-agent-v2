@@ -25,6 +25,7 @@ from app.extraction.tools import _match as match_score
 from app.notes import coverage, source, store
 from app.notes.state import NotesDeps
 from app.runs.events import clean_note
+from app.scope.fields import STALE_SETUP, setup_changed
 
 MAX_QUERIES = 12
 MAX_MATCHES = 6
@@ -221,8 +222,8 @@ def lookup_definitions(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
 # Placing -------------------------------------------------------------------------
 
 class Placement(BaseModel):
-    note: str = Field(description="The note's number as printed in the notes list, such as 4 or 12(b); "
-                                  "empty for a note with no number.")
+    number: str = Field(description="The note's number as printed in the notes list, such as 4 or 12(b); "
+                                    "empty for a note with no number.")
     title: str = Field(default="", description="The note's title as printed; leave it empty to use the list's.")
     field: str = Field(description="The note field id, such as LIST-40.")
     blocks: list[str] = Field(description="The source blocks in reading order: ids such as p23b4, or ranges "
@@ -335,9 +336,9 @@ def _place_one(conn, deps: NotesDeps, p: Placement) -> str:
         return refusal
     if not pairs:
         return "Name the note's blocks, such as p23b4-p24b2."
-    listed = coverage.find_listed(deps.notes_list, p.note or p.title)
+    listed = coverage.find_listed(deps.notes_list, p.number or p.title)
     title = " ".join((p.title or (deps.notes_list[listed]["title"] if listed is not None else "")).split())
-    number = " ".join(p.note.split())
+    number = " ".join(p.number.split())
     name = number or title
     reason = deps.outline.readable(p.reason)
     wanted = {f"p{page}b{index}" for page, index in pairs}
@@ -409,12 +410,14 @@ def place_note(ctx: RunContext[NotesDeps], placements: list[Placement], note: Op
     for p in placements:
         try:
             with db.connect(immediate=True) as conn:   # one short write each
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 out.append(f"- {_place_one(conn, deps, p)}")
         except store.Refused as exc:
-            out.append(f"- Note {p.note or p.title}: not placed. {exc}")
+            out.append(f"- Note {p.number or p.title}: not placed. {exc}")
     with db.connect() as conn:
         found = coverage.status(conn, deps)
-    named = dict.fromkeys(i for p in placements if (i := coverage.find_listed(deps.notes_list, p.note or p.title))
+    named = dict.fromkeys(i for p in placements if (i := coverage.find_listed(deps.notes_list, p.number or p.title))
                           is not None)
     still = [found.by_note[i] for i in named if i in found.by_note]
     if still:

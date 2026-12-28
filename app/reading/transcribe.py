@@ -23,6 +23,7 @@ gets one line per page with its timing and never the document's text.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import logging
 import time
 from dataclasses import dataclass, field
@@ -34,11 +35,12 @@ from pydantic_ai.exceptions import UnexpectedModelBehavior
 from pydantic_ai.messages import ModelMessagesTypeAdapter
 
 from app import db
-from app.agents import loop
+from app.agents import loop, resilience, stopping
 from app.documents import pdf_viewer
 from app.models import factory, usage as model_usage
 from pydantic import BaseModel, Field
 
+from app.reading import closer_look
 from app.reading.content import TURN_FOR_TEXT_TOP, PageContent, TextTop, blank_page
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
@@ -47,8 +49,13 @@ from app.utils.paths import output_dir
 logger = logging.getLogger(__name__)
 
 SOURCE = "transcription"
-CONCURRENCY = 4
+# Part of every page's reading key: raise it when reading changes in a way the instructions do not show.
+READING_VERSION = 1
+CONCURRENCY = 8
 PAGE_TIMEOUT_SECONDS = 180.0
+# Closer looks per filing: each holds a reading slot for up to three minutes, so a poor scan with doubts on
+# every page cannot stall the reading; pages past the cap are left for a later run.
+MAX_CLOSER_LOOKS = 16
 THINKING = "low"
 
 # Copied from v1 `ingest/pdf_sidecar.py`: a scan's background is never pure
@@ -112,6 +119,10 @@ Scans can be hard to read. Where a word or number is unclear, write your best re
 and record it in uncertain with what you saw. When no reading is plausible, write [unreadable] in the \
 block and record it. Never guess a number silently.
 
+Where a table prints a total or subtotal, check whether the figures you read add up to it. Never alter \
+a printed figure to make a total balance; if they disagree, look closely at each figure again and record \
+any remaining disagreement in uncertain.
+
 kind is what the page mainly holds: cover, contents, directors_report, statement_by_directors, \
 statutory_declaration, auditors_report, statement (a primary statement: financial position, profit or \
 loss, comprehensive income, changes in equity or cash flows), notes, or other. title is the page's \
@@ -137,7 +148,7 @@ async def _checked_turn(agent, model_id: str, pdf_path: str, page: int, total: i
     upright. Called only for a page the transcription says is turned. The
     check's own messages go into `kept`, failed or not, for the page's record."""
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=CHECK_INSTRUCTIONS, output_type=UprightCheck,
-                          retries=1, thinking=THINKING)
+                          retries=1, thinking=THINKING, cache_history=False)
     checker, _ = loop.build_agent(spec, agent.model)
     png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
     with capture_run_messages() as messages:   # its own context: the page's keeps only the transcription
@@ -159,8 +170,11 @@ class PageResult:
     error_detail: Optional[str] = None   # the full error, for the records
     blank: bool = False
     calls: int = 0
+    reading_key: Optional[str] = None   # how this page was read; matching pages reuse the reading
+    reused_from: Optional[dict] = None  # {"run", "page"} of the earlier reading taken, with no model call
     check_messages: list = field(default_factory=list)   # the turn check's own conversation
     check_error: Optional[str] = None                     # the turn check failed; the first turn was kept
+    closer_messages: list = field(default_factory=list)   # the closer look's own conversation
 
 
 @dataclass
@@ -180,11 +194,11 @@ def is_blank(png: bytes) -> bool:
     return gray.samples.translate(_DARK_PIXEL_MAP).count(b"\x01") == 0
 
 
-async def drained(func: Callable[..., Any], *args: Any) -> Any:
-    """`func(*args)` in a worker thread. When the caller is cancelled
+async def drained(func: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """`func(*args, **kwargs)` in a worker thread. When the caller is cancelled
     meanwhile, wait for the thread to finish before passing the cancellation
     on, so no write is still running once the stage is marked failed."""
-    future = asyncio.ensure_future(asyncio.to_thread(func, *args))
+    future = asyncio.ensure_future(asyncio.to_thread(func, *args, **kwargs))
     try:
         return await asyncio.shield(future)
     except asyncio.CancelledError:
@@ -192,11 +206,13 @@ async def drained(func: Callable[..., Any], *args: Any) -> Any:
         raise
 
 
-def build_agent(model_id: str, model: Any = None):
-    """Raises ValueError (one plain sentence) when no model can be built."""
+def build_agent(model_id: str, model: Any = None, *, run_id: Optional[int] = None):
+    """Raises ValueError (one plain sentence) when no model can be built. Every page of a run
+    shares one cache key, so OpenAI sends the pages to the server that holds the instructions."""
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=INSTRUCTIONS, output_type=PageContent,
-                          retries=1, thinking=THINKING)
-    agent, _ = loop.build_agent(spec, model if model is not None else factory.build_model(model_id))
+                          retries=1, thinking=THINKING, cache_history=False, call_limits=(PAGE_TIMEOUT_SECONDS,))
+    agent, _ = loop.build_agent(spec, model if model is not None else factory.build_model(model_id),
+                                cache_key=f"run-{run_id}-{SOURCE}" if run_id is not None else None)
     return agent
 
 
@@ -233,6 +249,9 @@ def _keep_records(run_id: Optional[int], model_id: str, result: "PageResult", me
               "messages": _dumped(messages)}
     if result.check_messages or result.check_error:
         record["turn_check"] = {"error": result.check_error, "messages": _dumped(result.check_messages)}
+    closer = (result.content or {}).get("closer_look")
+    if result.closer_messages or closer:
+        record["closer_look"] = {**(closer or {}), "messages": _dumped(result.closer_messages)}
     stamp = time.strftime("%Y%m%d-%H%M%S")
     try:
         write_json_atomic(records_dir(run_id) / f"page-{result.page:03d}-{stamp}-{time.time_ns() % 10**6}.json",
@@ -256,22 +275,54 @@ async def _check_turn(agent, model_id: str, pdf_path: str, page: int, total: int
         return turn
 
 
+_WITH_TEXT_LAYER = (
+    "\n\nThis page also has an embedded PDF text layer below. Take exact words and figures from it where it is "
+    "clear; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, "
+    "layout, rules). Record any disagreement between text and picture in uncertain.\n----\n{text}\n----"
+)
+
+
+def reading_key(model_id: str, jpg: bytes, text_layer: str) -> str:
+    """What a page's reading depends on: the picture, its text layer and how it is read."""
+    digest = hashlib.sha256(f"{READING_VERSION}|{model_id}|{THINKING}|{INSTRUCTIONS}|{CHECK_INSTRUCTIONS}|"
+                            f"{closer_look.fingerprint()}".encode())
+    digest.update(jpg)
+    digest.update((text_layer or "").encode())
+    return digest.hexdigest()
+
+
 async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total: int, *,
-                          run_id: Optional[int] = None) -> PageResult:
-    """Read one page. Every failure of this page's own work comes back as a
-    failed result; only a cancellation is raised, after the page's record is kept."""
+                          run_id: Optional[int] = None,
+                          reuse: Optional[Callable[[str], Optional[tuple]]] = None,
+                          closer_allowed: Callable[[], bool] = lambda: True,
+                          on_wait: Optional[Callable[[float], Awaitable[bool]]] = None) -> PageResult:
+    """Read one page. A page read before the same way, in another of the owner's runs, is reused with no model call
+    (`reuse` looks it up). `closer_allowed` says whether the filing's cap leaves room for a closer look. Every failure of this page's own work comes back as a failed result;
+    only a cancellation is raised, after the page's record is kept."""
     started = time.monotonic()
     result = PageResult(page)
-    log = loop.CallLog(run_id, SOURCE, model_id, page=page)
+    log = loop.CallLog(run_id, SOURCE, model_id, page=page, on_wait=on_wait)
     with loop.recording(log), capture_run_messages() as messages:
         try:
-            png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page)
-            if await asyncio.to_thread(is_blank, png):
+            blank, jpg, text_layer = await asyncio.to_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
+            if blank:
                 logger.info("Run %s page %s: blank, no model call.", run_id, page)
                 return PageResult(page, content=blank_page(), blank=True)
-            prompt = [f"PDF page {page} of {total}.", BinaryContent(png, media_type="image/png",
-                                                                     vendor_metadata={"detail": "high"})]
-            run = await asyncio.wait_for(agent.run(prompt), timeout=PAGE_TIMEOUT_SECONDS)
+            result.reading_key = reading_key(model_id, jpg, text_layer)
+            earlier = await asyncio.to_thread(reuse, result.reading_key) if reuse else None
+            if earlier is not None:
+                result.content, source_run, source_page = earlier
+                result.reused_from = {"run": source_run, "page": source_page}
+                logger.info("Run %s page %s: reused run %s page %s's reading of the same page, no model call.",
+                            run_id, page, source_run, source_page)
+                return result
+            header = f"PDF page {page} of {total}."
+            if text_layer:
+                header += _WITH_TEXT_LAYER.format(text=text_layer)
+            prompt = [header, BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
+            # Each call has its own limit; the rest is for waiting out an outage, so a page is not lost to it.
+            run = await asyncio.wait_for(agent.run(prompt),
+                                         timeout=PAGE_TIMEOUT_SECONDS + resilience.OUTAGE_PATIENCE)
             content = run.output.model_dump()
             if content["rotation"]:
                 turn = await _check_turn(agent, model_id, pdf_path, page, total, content["rotation"], result,
@@ -282,8 +333,18 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
                     content["turn_corrected_from"] = content["rotation"]
                 content["rotation"] = turn
                 content["text_top"] = next(k for k, v in TURN_FOR_TEXT_TOP.items() if v == turn)
+            if closer_look.needed(content):
+                if closer_allowed():
+                    content = await closer_look.recheck(model_id, agent.model, pdf_path, page, content, run_id,
+                                                        result.closer_messages)
+                else:
+                    result.reading_key = None   # not reused, so a later run gives the page its closer look
+                    logger.info("Run %s page %s: no closer look; the filing's %s are taken.", run_id, page,
+                                MAX_CLOSER_LOOKS)
             result.content = content
-        except asyncio.TimeoutError:
+            if result.check_error or (content.get("closer_look") or {}).get("error"):
+                result.reading_key = None   # a check that failed is tried again next time, not reused
+        except (asyncio.TimeoutError, resilience.CallTookTooLong):
             result.error = "The model took too long to read this page."
             result.error_detail = f"No answer within {PAGE_TIMEOUT_SECONDS:g} seconds."
         except UnexpectedModelBehavior as exc:
@@ -310,24 +371,39 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
 
 async def transcribe_pages(agent, model_id: str, pdf_path: str, pages: list[int], total: int, *,
                            run_id: Optional[int] = None,
+                           reuse: Optional[Callable[[str], Optional[tuple]]] = None,
                            on_page: Callable[[PageResult], Awaitable[None]],
                            concurrency: int = CONCURRENCY,
-                           should_stop: Callable[[], bool] = lambda: False) -> TranscriptionSummary:
+                           should_stop: Callable[[], bool] = lambda: False,
+                           on_wait: Optional[Callable[[float], Awaitable[None]]] = None) -> TranscriptionSummary:
     """Transcribe `pages` with `agent` (from `build_agent`), at most
     `concurrency` at once. `on_page` saves each result as it finishes. An
     unexpected error cancels the other pages, waits for them to stop, then
     is raised (inside an ExceptionGroup). Once `should_stop` says so, no
     further page is started: the pages under way finish and are saved, and
-    the rest are counted in `summary.skipped`."""
+    the rest are counted in `summary.skipped`. A page waiting for a model service
+    that is down stops waiting then too; `on_wait` hears of each such wait."""
+    should_stop = stopping.steady(should_stop)
+
+    async def keep_waiting(seconds: float) -> bool:
+        if on_wait is not None:
+            await on_wait(seconds)
+        return not await stopping.asked(should_stop)
     gate = asyncio.Semaphore(concurrency)
     summary = TranscriptionSummary()
+    closer_left = [MAX_CLOSER_LOOKS]
+
+    def closer_allowed() -> bool:
+        closer_left[0] -= 1
+        return closer_left[0] >= 0
 
     async def one(page: int) -> None:
         async with gate:
-            if should_stop():
+            if await stopping.asked(should_stop):
                 summary.skipped += 1
                 return
-            result = await transcribe_page(agent, model_id, pdf_path, page, total, run_id=run_id)
+            result = await transcribe_page(agent, model_id, pdf_path, page, total, run_id=run_id, reuse=reuse,
+                                           closer_allowed=closer_allowed, on_wait=keep_waiting)
         if result.content is None:
             summary.failed[page] = result.error or "The page could not be read."
         elif result.blank:

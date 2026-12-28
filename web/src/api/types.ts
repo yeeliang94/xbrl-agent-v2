@@ -257,6 +257,7 @@ export interface SuggestedSetup {
 export type Unit = "RM" | "RM'000" | "RM'000,000";
 
 export interface ConfirmedSetup {
+  guidance?: { company_id: number | null; firm_version: number; company_version: number | null; company_lines: string[]; filing: string[] };
   company: string;
   year_end: string;
   standard: Standard;
@@ -336,6 +337,8 @@ export interface StatementRow {
   other_fields?: { concept_uuid: string | null; field_label: string; places?: Record<string, string> }[];
   entity_scope?: EntityScope | null;
   period?: Period | null;
+  /** A numeric note's row: the category its figures are in, or "". */
+  dimension_key?: string;
   /** Excel runs: the sheet the line is on, and its row when it could be told. */
   source?: { sheet: string; row: number | null };
 }
@@ -440,6 +443,8 @@ export interface Comment {
     report_id?: number | null;
   };
   text: string;
+  /** Its words ask about more fields than its target, so only Done closes it. */
+  several?: boolean;
   scope: CommentScope;
   status: CommentStatus;
   outcome: Outcome | null;
@@ -532,6 +537,7 @@ export interface FigurePlace {
 
 export interface AlikeLine extends FigurePlace {
   figure_id: number;
+  figure_ids: number[];
   printed_label: string;
   field_label: string;
 }
@@ -542,6 +548,8 @@ export type NeedsYouItem = FigurePlace & {
   message: string;
   check?: string;
   comment_id?: number;
+  /** Every figure the item asks about: a line's two years are one question. */
+  figure_ids?: number[];
   count?: number;
   lines?: AlikeLine[];
 };
@@ -615,12 +623,15 @@ export interface GuidanceVersion {
 }
 
 export interface GuidancePage {
+  defaults?: string[];
   company?: { id: number; name: string };
   guidance: Guidance;
   versions: GuidanceVersion[];
 }
 
 export interface RunGuidance {
+  unlinked?: boolean;
+  snapshot?: { firm: Guidance; company: Guidance; filing: string[]; origin: "setup" | "resumed" } | null;
   firm: Guidance;
   company: Guidance | null;
   company_id: number | null;

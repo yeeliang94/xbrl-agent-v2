@@ -16,7 +16,7 @@ from fastapi.responses import JSONResponse
 from app import db
 from app.auth.deps import current_user, require_admin
 from app.auth.store import User
-from app.guidance import store
+from app.guidance import filing, store
 from app.review import comments
 from app.runs import store as runs
 
@@ -39,7 +39,8 @@ def _do(work: Callable, *, write: bool):
 
 
 def _full(conn, company_id: Optional[int]) -> dict:
-    return {"guidance": store.latest(conn, company_id), "versions": store.versions(conn, company_id)}
+    return {"guidance": store.latest(conn, company_id), "versions": store.versions(conn, company_id),
+            **({"defaults": filing.DEFAULTS} if company_id is None else {})}
 
 
 def _company(conn, company_id: int, user: User) -> dict:
@@ -120,9 +121,30 @@ def run_guidance(run_id: int, user: User = Depends(current_user)):
             saved = reading.saved_map(conn, run_id)
             found = find_company(conn, ((saved or {}).get("company") or {}).get("value") or "")
             company_id, matched = (int(found["id"]), True) if found is not None else (None, False)
-        return {"firm": store.latest(conn, None),
+        if filing.unlinked(conn, company_id):
+            company_id, matched = None, False
+        return {"snapshot": filing.read(conn, run_id), "firm": store.latest(conn, None),
                 "company": store.latest(conn, company_id) if company_id is not None else None,
                 "company_id": company_id, "company_from_suggestion": matched}
+    return _do(work, write=False)
+
+
+@router.post("/runs/{run_id}/guidance/preview")
+def preview(run_id: int, company: str = Body(embed=True), user: User = Depends(current_user)):
+    from app.runs.setup import find_company
+
+    def work(conn):
+        runs.open_run(conn, run_id, user)
+        found = find_company(conn, company)
+        company_id = found["id"] if found else None
+        if filing.unlinked(conn, company_id):
+            # Shown, not edited: the agents on this filing are given these lines, so the person confirming sees them.
+            return {"firm": store.latest(conn, None), "company_id": company_id,
+                    "company": store.latest(conn, company_id), "unlinked": True}
+        if found:
+            runs.open_company(conn, company_id, user)
+        return {"firm": store.latest(conn, None), "company_id": company_id,
+                "company": store.latest(conn, company_id) if found else None}
     return _do(work, write=False)
 
 

@@ -191,3 +191,17 @@ def comparison(run_id: int) -> dict:
         result = score(conn, run_family(conn, run_id), WorkbookRead(workbook["layout"], cells, unread, loose))
         notes_result = workbook_notes.comparison(conn, run_id)
     return {"workbook": workbook, **result, "notes": notes_result}
+
+
+def current_score(conn: sqlite3.Connection, run_id: int) -> dict:
+    """Score only a current reference. A read-only benchmark must never refresh the stored workbook."""
+    row = conn.execute("SELECT layout, read_for FROM filled_workbooks WHERE run_id = ?", (run_id,)).fetchone()
+    if row is None:
+        return {"status": "no_reference"}
+    family = run_family(conn, run_id)
+    if family is None or row["read_for"] != _read_for(family):
+        return {"status": "needs_refresh"}
+    result = score(conn, family, WorkbookRead(row["layout"], *person_cells(conn, run_id)))
+    notes = workbook_notes.comparison(conn, run_id)
+    return {"status": "compared", "overall": result["overall"], "totals": result["totals"]["counts"],
+            "note_placement": notes["score"] if notes else None}

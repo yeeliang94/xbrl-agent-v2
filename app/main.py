@@ -28,6 +28,7 @@ from app.jobs import queue, worker
 from app.models import factory
 from app.notes import routes as notes_routes
 from app.reading import routes as reading_routes
+from app.extraction import second
 from app.review import rounds as review_rounds, routes as review_routes
 from app.records import routes as records_routes, server_log
 from app.runs import routes as runs_routes
@@ -50,7 +51,9 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
     @asynccontextmanager
     async def lifespan(app: FastAPI):
         server_log.setup_logging()   # daily files under the output folder, and the console
-        if on_azure():   # before anything opens the database
+        app.state.azure_copies = on_azure()
+        if app.state.azure_copies:   # before anything opens the database
+            restored_from = copies.checkpoint(location.copies_dir())
             outcome = copies.restore(location.live_path(), location.copies_dir())
             logger.info("Database copies: %s.", outcome)
         db.init_db()
@@ -60,14 +63,15 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
             logger.info("Bootstrap admin: %s", status)
         auth_startup.check_production_config()
         auth_startup.ensure_dev_user()
+        second.clean_up()
         failed_rounds = review_rounds.recover_after_restart()   # before the queue hands their jobs back
         if failed_rounds:
             logger.info("Marked %d correction round(s) left working as failed.", failed_rounds)
         recovered = queue.recover_after_restart()
         if recovered:
             logger.info("Marked %d interrupted job(s) for retry.", recovered)
-        if on_azure():   # last: a start that failed never takes saving away
-            copies.start_saving(location.live_path(), location.copies_dir())
+        if app.state.azure_copies:   # last: a start that failed never takes saving away
+            copies.start_saving(location.live_path(), location.copies_dir(), restored_from=restored_from)
         stop = asyncio.Event()
         task = asyncio.create_task(worker.run_forever(stop)) if start_worker else None
         try:
@@ -86,6 +90,18 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
     # scripts from a CDN are what the page policy (app/security_headers.py) refuses.
     app = FastAPI(title="XBRL Agent v2", version=VERSION, lifespan=lifespan, docs_url=None, redoc_url=None,
                   openapi_url=None)
+    @app.middleware("http")
+    async def confirm_azure_write(request, call_next):
+        if not app.state.azure_copies or request.method not in ("POST", "PATCH", "PUT", "DELETE"):
+            return await call_next(request)
+        if not await asyncio.to_thread(copies.can_write):
+            return JSONResponse({"detail": "The server is changing. Reload before saving."}, status_code=503)
+        response = await call_next(request)
+        if 200 <= response.status_code < 400 and not await asyncio.to_thread(copies.confirm_write):
+            return JSONResponse({"detail": "Saving could not be confirmed. Reload and check before retrying."},
+                                status_code=503)
+        return response
+
     app.middleware("http")(middleware.auth_middleware)
     app.middleware("http")(server_log.run_context)
     app.middleware("http")(security_headers.add_headers)   # outermost: refusals from the gate carry them too

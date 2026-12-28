@@ -1,14 +1,15 @@
 import { useEffect, useState, type ReactNode } from "react";
-import { api, errorMessage, type Note, type NoteReport } from "../../api";
+import { api, errorMessage, type Comment, type Note, type NoteReport } from "../../api";
 import { Button } from "../../components/Button";
 import { PagePicture } from "../../components/PagePicture";
 import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
 import { CommentBox } from "./CommentBox";
+import { AgentComments, amountsShown, otherReasons, otherYears } from "./FigureDetail";
 import { noteFlags, noteName, TIER_WHY } from "./noteList";
 import { cellTargets, keepUnsure, notePart, selectionName, unsureIn, unsureItems, type NoteSelection } from "./noteModel";
-import { formatAmount } from "./runModel";
+import { commentIsOnFigure, formatAmount } from "./runModel";
 import type { NoteData } from "./useNoteData";
 import type { NoteView } from "./NoteWork";
 
@@ -16,6 +17,9 @@ const NOTE_CHIPS = ["Columns misaligned", "Rows merged wrongly", "Text missing",
 const FIGURE_CHIPS = ["Recheck", "Wrong field", "Wrong category"];
 
 export interface NoteSideProps {
+  /** The figures each review item asks about at once, by item. */
+  together?: number[][];
+  comments: Comment[];
   runId: number;
   data: NoteData;
   view: NoteView;
@@ -49,7 +53,7 @@ function Pages({ runId, pages }: { runId: number; pages: number[] }) {
 }
 
 /** A figure of a numeric note: its value, the line as printed, the agent's doubt, Right or Wrong. */
-function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note: Note; sel: Extract<NoteSelection, { kind: "figure" }>; busy: boolean; onChanged: () => Promise<void> }) {
+function FigureSide({ runId, note, sel, together, comments, busy, onChanged }: { together?: number[][]; comments: Comment[]; runId: number; note: Note; sel: Extract<NoteSelection, { kind: "figure" }>; busy: boolean; onChanged: () => Promise<void> }) {
   const row = note.figures?.rows[sel.row];
   const column = note.figures?.columns.find((c) => c.key === sel.column);
   const cell = row && column ? row.cells[column.key] : undefined;
@@ -57,16 +61,21 @@ function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note
   const [error, setError] = useState("");
   useEffect(() => setVerdict(""), [sel.row, sel.column]);
   if (!row || !column) return null;
-  const unsure = cell?.certainty === "unsure" ? cell.reason || row.reason : "";
+  const also = otherYears(together, cell?.figure_id);
+  const asked = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOnFigure(c, { concept_uuid: cell?.concept_uuid ?? row.concept_uuid, period: column.period, entity_scope: column.entity_scope, dimension_key: row.dimension_key }, also));
+  const reason = cell?.reason || row.reason;
+  const unsure = cell?.certainty === "unsure";
   async function right() {
     setVerdict("right");
     if (!cell?.figure_id) return;
     setError("");
     try {
-      await api.confirmFigure(runId, cell.figure_id);
+      await api.confirmFigure(runId, cell.figure_id, also, asked.map((c) => c.id), amountsShown(row!, cell.figure_id, also));
       await onChanged();
     } catch (failure) {
+      setVerdict("");
       setError(errorMessage(failure));
+      await onChanged();   // so the person sees what changed
     }
   }
   async function comment(text: string) {
@@ -91,7 +100,11 @@ function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note
           <span>{row.printed_label}</span>
         </div>
       )}
-      {unsure && <p className="why">{unsure}</p>}
+      {reason && <p className="why">{reason}</p>}
+      {otherReasons(row, cell, also).map((other) => (
+        <p className="why" key={other}>{other}</p>
+      ))}
+      <AgentComments runId={runId} comments={asked} onChanged={onChanged} />
       {error && (
         <p className="error" role="alert">
           {error}
@@ -99,11 +112,13 @@ function FigureSide({ runId, note, sel, busy, onChanged }: { runId: number; note
       )}
       {!busy && cell?.figure_id && row.kind !== "total" && (
         <div className="frow">
-          <span>This figure</span>
-          <Segmented label="This figure" options={[{ value: "right", label: "Right" }, { value: "wrong", label: "Wrong" }]} value={verdict} onChange={(v) => (v === "right" ? void right() : setVerdict(v))} />
+          <span>{also.length ? "Both years" : "This figure"}</span>
+          <Segmented label={also.length ? "Both years" : "This figure"} options={[{ value: "right", label: "Right" }, { value: "wrong", label: "Wrong" }]} value={verdict} onChange={(v) => (v === "right" ? void right() : setVerdict(v))} />
         </div>
       )}
-      {!busy && cell?.figure_id && (verdict === "wrong" || row.kind === "total") && <CommentBox chips={FIGURE_CHIPS} focus={verdict === "wrong"} onAdd={comment} />}
+      {!busy && cell?.figure_id && (verdict === "wrong" || row.kind === "total") && (
+        <CommentBox chips={FIGURE_CHIPS} focus={verdict === "wrong"} draftKey={`xbrl-comment:${runId}:nfig:${cell.figure_id}`} onAdd={comment} />
+      )}
     </div>
   );
 }
@@ -148,7 +163,7 @@ function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { run
             <span className="spacer" />
             <Button onClick={() => void data.leaveEmpty(report.id)}>Leave empty</Button>
           </div>
-          <CommentBox onAdd={comment} />
+          <CommentBox draftKey={`xbrl-comment:${runId}:missing:${report.id}`} onAdd={comment} />
         </>
       )}
     </div>
@@ -156,7 +171,7 @@ function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { run
 }
 
 /** The Source tab for a note: what is selected, why the note needs a look, Show or Keep, comments, and its pages. */
-export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onChanged, onOpenNote }: NoteSideProps) {
+export function NoteSide({ runId, data, view, sel, onSelect, together, comments, busy, working, onChanged, onOpenNote }: NoteSideProps) {
   if (view.kind === "missing") {
     const report = data.reports.find((r) => r.id === view.id);
     return report ? <MissingSide runId={runId} data={data} report={report} busy={busy || working} onChanged={onChanged} onOpenNote={onOpenNote} /> : null;
@@ -167,7 +182,7 @@ export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onCh
   if (sel?.kind === "figure") {
     return (
       <>
-        <FigureSide runId={runId} note={note} sel={sel} busy={busy} onChanged={onChanged} />
+        <FigureSide runId={runId} note={note} sel={sel} together={together} comments={comments} busy={busy} onChanged={onChanged} />
         <Pages runId={runId} pages={note.pages} />
       </>
     );
@@ -239,7 +254,7 @@ export function NoteSide({ runId, data, view, sel, onSelect, busy, working, onCh
           </div>
         )}
         {info}
-        {!busy && !working && <CommentBox chips={chips} onRedo={redo} onAdd={comment} />}
+        {!busy && !working && <CommentBox chips={chips} draftKey={`xbrl-comment:${runId}:note:${note.id}`} onRedo={redo} onAdd={comment} />}
       </div>
       <Pages runId={runId} pages={sourcePages(note, sel)} />
     </>

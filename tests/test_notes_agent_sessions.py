@@ -9,13 +9,16 @@ from __future__ import annotations
 import asyncio
 import json
 
+import pytest
 from pydantic_ai.messages import RetryPromptPart, ToolReturnPart
 
 from app import db
 from app.notes import briefing, job as notes_job, store
+from app.runs import events
 from app.runs.events import list_events, page_events
 from app.utils.paths import output_dir
-from tests.notes_agent_helpers import FINAL, NUMERIC_GAP, confirmed_notes_run, field_ids, returns, script
+from tests.notes_agent_helpers import (FINAL, NUMERIC_GAP, confirmed_notes_run, field_ids, others, returns,
+                                       script)
 from tests.test_notes_agent import placements, placing
 
 PLACE = "place_note"
@@ -151,7 +154,7 @@ async def test_half_a_split_note_stays_open_and_is_recorded_open_at_the_end():
 
 
 def _note_six(field: str, double: bool = False) -> tuple:
-    return (PLACE, {"placements": [{"note": "6", "field": field, "blocks": ["p24b1-p24b3"], "double": double,
+    return (PLACE, {"placements": [{"number": "6", "field": field, "blocks": ["p24b1-p24b3"], "double": double,
                                     "reason": "Test: share capital."}]})
 
 
@@ -210,18 +213,36 @@ async def test_a_failed_session_leaves_the_others_to_finish_and_the_stage_fails_
         assert len([n for n in store.run_notes(conn, run_id) if n["field"]]) == 3
 
 
+async def test_a_retry_runs_only_the_session_that_failed():
+    run_id = confirmed_notes_run()
+    ids = field_ids(run_id)
+    look = [(FINAL, {"summary": "The notes match."})]
+
+    async def cut_off(session, done):
+        if session == "numeric":
+            raise RuntimeError("cut off")
+
+    with pytest.raises(notes_job.NotesFailed):
+        await notes_job.run_notes(run_id, model=script({"placing": placing(ids), "look": look}, {}, before=cut_off))
+    assert sorted(s["session"] for s in record(run_id)["sessions"]) == ["look-1", "numeric", "placing"]
+
+    seen: dict = {}
+    steps = {"placing": placing(ids), "look": look, "numeric": NUMERIC_GAP}
+    await notes_job.run_notes(run_id, model=script(steps, seen))
+    assert set(seen) == {"numeric"} and stage(run_id) == ("done", None)
+
+
 async def test_a_scope_question_from_the_figures_session_stops_placing_and_no_formatting_starts():
     run_id = confirmed_notes_run()
     ids = field_ids(run_id)
 
+    placed = asyncio.Event()
+
     async def after_the_question(session, done):
-        if session == "numeric" and done == 0:   # it asks once placing has placed, so the test does not race
-            for _ in range(100):
-                with db.connect() as conn:
-                    if conn.execute("SELECT COUNT(*) FROM notes WHERE run_id = ?", (run_id,)).fetchone()[0] == 3:
-                        return
-                await asyncio.sleep(0.02)
+        if session == "numeric" and done == 0:   # it asks once placing is at its next step, so the test does not race
+            await asyncio.wait_for(placed.wait(), 30)
         if session == "placing" and done == 1:
+            placed.set()
             for _ in range(100):
                 with db.connect() as conn:
                     if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ?", (run_id,)).fetchone():
@@ -239,42 +260,119 @@ async def test_a_scope_question_from_the_figures_session_stops_placing_and_no_fo
         assert conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()[0] == "needs_answer"
 
 
-async def test_an_answer_that_lands_before_the_last_session_ends_starts_the_stage_again_with_fresh_sessions():
+@pytest.mark.parametrize("restart", [False, True])
+async def test_an_answer_that_lands_before_the_last_session_ends_restarts_once_through_the_queue(monkeypatch, restart):
+    from app.jobs import queue, worker
+    from app.models import factory
+    from app.scope import answer as scope_answer
+
     run_id = confirmed_notes_run()
     ids = field_ids(run_id)
+    # Remove any extract/reports jobs queued by setup so we only drain notes jobs here.
+    with db.connect(immediate=True) as conn:
+        conn.execute("DELETE FROM jobs WHERE run_id = ? AND kind != 'notes'", (run_id,))
+        assert conn.execute("SELECT COUNT(*) FROM jobs WHERE run_id = ? AND kind = 'notes' AND status = 'queued'",
+                            (run_id,)).fetchone()[0] == 1
+
     answered: list[bool] = []
+    session_starts: list[str] = []
+    placed = asyncio.Event()
 
     async def answer_once_asked(session, done):
-        if session == "numeric" and done == 0 and not answered:   # it asks once placing has placed
-            for _ in range(100):
-                with db.connect() as conn:
-                    if conn.execute("SELECT COUNT(*) FROM notes WHERE run_id = ?", (run_id,)).fetchone()[0] == 3:
-                        break
-                await asyncio.sleep(0.02)
+        if done == 0:
+            session_starts.append(session)
+        if session == "numeric" and done == 0 and not answered:   # it asks once placing is at its next step
+            await asyncio.wait_for(placed.wait(), 30)
         if session == "placing" and done == 1 and not answered:
+            placed.set()
             for _ in range(100):
                 with db.connect() as conn:
-                    if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ?", (run_id,)).fetchone():
+                    if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ? AND status = 'open'",
+                                    (run_id,)).fetchone():
                         break
                 await asyncio.sleep(0.02)
-            with db.connect() as conn:   # a person answers while placing is still mid-step
-                conn.execute("UPDATE scope_questions SET status = 'answered', answered_at = ? WHERE run_id = ?",
-                             (db.now(), run_id))
+            with db.connect(immediate=True) as conn:   # real answer handler while placing is mid-step
+                run_row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+                scope_answer.answer(conn, run_row, {"choice": 0}, "aina@firm.my")
             answered.append(True)
-            # Once answered, each session starts again and works to its end.
             steps["numeric"], steps["placing"] = NUMERIC_GAP, placing(ids)
 
     seen: dict = {}
     steps = {"numeric": [ASK], "placing": [(PLACE, placements(ids)), ("list_notes", {}), ("list_notes", {})]}
-    await notes_job.run_notes(run_id, model=script(steps, seen, before=answer_once_asked))
-    assert answered and stage(run_id)[0] == "done"
-    kept = record(run_id)
-    assert kept["restarts"] == 1
-    assert [s["session"] for s in kept["sessions"]].count("placing") == 2
-    assert [s["status"] for s in kept["sessions"] if s["session"] == "numeric"] == ["stopped", "completed"]
-    assert any("starts again" in e["message"] for e in list_events(run_id=run_id) if e["source"] == "notes")
+    fake_model = script(steps, seen, before=answer_once_asked)
+    monkeypatch.setattr(factory, "build_model", lambda model_id: fake_model)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")
+
+    # Job 1 stops without restarting in place; the answer handler queued exactly one replacement notes job.
+    if restart:
+        # Crash after the answer commits but before the worker records the original job's outcome.
+        first = queue.claim(others(run_id, "extract"))
+        await notes_job.run_notes(run_id, first.id)
+        queue.recover_after_restart()
+    else:
+        assert await worker.run_once(running=others(run_id, "extract"))
+    assert answered
+    assert session_starts.count("placing") == 1
     with db.connect() as conn:
+        queued = conn.execute("SELECT COUNT(*) FROM jobs WHERE run_id = ? AND kind = 'notes' AND status = 'queued'",
+                              (run_id,)).fetchone()[0]
+        assert queued == 1
+        assert stage(run_id)[0] == "waiting"
+
+    # Draining the queue runs exactly one replacement set of sessions, leaving no extra notes job queued.
+    assert await worker.run_once(running=others(run_id, "extract"))
+    assert not await worker.run_once(running=others(run_id, "extract"))
+    assert stage(run_id)[0] == "done"
+    assert session_starts.count("placing") == 2
+    assert session_starts.count("numeric") == 2
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM jobs WHERE run_id = ? AND kind = 'notes' AND status != 'done'",
+                            (run_id,)).fetchone()[0] == 0
         assert conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()[0] != "needs_answer"
+
+
+async def test_answering_an_extract_question_while_notes_is_working_resumes_notes_once(monkeypatch):
+    from app.jobs import worker
+    from app.models import factory
+    from app.scope import answer as scope_answer
+
+    run_id = confirmed_notes_run()
+    ids = field_ids(run_id)
+    with db.connect(immediate=True) as conn:
+        conn.execute("DELETE FROM jobs WHERE run_id = ? AND kind != 'notes'", (run_id,))
+
+    answered: list[bool] = []
+    session_starts: list[str] = []
+
+    async def extract_asks_and_is_answered(session, done):
+        if done == 0:
+            session_starts.append(session)
+        if session == "placing" and done == 1 and not answered:
+            with db.connect(immediate=True) as conn:
+                conn.execute(
+                    "INSERT INTO scope_questions(run_id, stage, asked_by, field, statement, question, evidence_json, "
+                    "choices_json, setup_value, asked_at) VALUES (?, 'extract', 'figures', 'unit', NULL, 'Units?', "
+                    "'[{\"text\":\"RM\",\"page\":1}]', '[{\"label\":\"RM\",\"value\":\"RM\",\"effect\":\"Keep\",\"suggested\":true},"
+                    "{\"label\":\"RM thousands\",\"value\":\"RM''000\",\"effect\":\"Change\",\"suggested\":false}]', 'RM', ?)",
+                    (run_id, db.now()))
+                conn.execute("UPDATE stages SET status = 'asking' WHERE run_id = ? AND name = 'extract'", (run_id,))
+                run_row = conn.execute("SELECT * FROM runs WHERE id = ?", (run_id,)).fetchone()
+                scope_answer.answer(conn, run_row, {"choice": 0}, "aina@firm.my")
+            answered.append(True)
+            steps["numeric"], steps["placing"] = NUMERIC_GAP, placing(ids)
+
+    seen: dict = {}
+    steps = {"numeric": [("list_notes", {}), ("list_notes", {})], "placing": [(PLACE, placements(ids)), ("list_notes", {})]}
+    fake_model = script(steps, seen, before=extract_asks_and_is_answered)
+    monkeypatch.setattr(factory, "build_model", lambda model_id: fake_model)
+    monkeypatch.setenv("OPENAI_API_KEY", "test-key-not-used")
+
+    assert await worker.run_once(running=others(run_id, "extract"))
+    assert answered and stage(run_id)[0] == "waiting"
+    assert await worker.run_once(running=others(run_id, "extract"))
+    assert not await worker.run_once(running=others(run_id, "extract"))
+    assert stage(run_id)[0] == "done"
+    assert session_starts.count("placing") == 2
 
 
 async def test_a_stop_ends_every_session_between_steps():
@@ -313,3 +411,32 @@ def test_the_placing_and_numeric_sessions_get_the_workbench_and_the_look_session
         assert ("code workbench" in spec.instructions) is bench.on
     # Switched off, nothing about the workbench is said.
     assert "workbench" not in notes_instructions_mod.instructions("numeric").lower()
+
+
+async def test_a_try_that_placed_nothing_is_not_taken_as_placed():
+    """Every new try would otherwise skip placing and fail with the same sentence."""
+    run_id = confirmed_notes_run()
+    with db.connect(immediate=True) as conn:
+        events.insert(conn, notes_job.SOURCE, "finished", "Finished.", run_id=run_id, data={"session": "placing"})
+        events.insert(conn, notes_job.SOURCE, "finished", "Finished.", run_id=run_id, data={"session": "numeric"})
+    assert notes_job._finished_before(run_id).sessions == {"numeric"}
+
+
+async def test_filling_a_statement_again_keeps_the_notes_work_and_placing_again_redoes_the_look():
+    run_id = confirmed_notes_run()
+    look = [(FINAL, {"summary": "The notes match."})]
+
+    async def cut_off(session, done):
+        if session == "numeric":
+            raise RuntimeError("cut off")
+    with pytest.raises(notes_job.NotesFailed):
+        await notes_job.run_notes(run_id, model=script({"placing": placing(field_ids(run_id)), "look": look}, {},
+                                                       before=cut_off))
+    before = notes_job._finished_before(run_id)
+    assert before.sessions == {"placing"} and before.looked
+    with db.connect(immediate=True) as conn:
+        events.insert(conn, "extraction", "redo", "Again.", run_id=run_id, data={"statement": "SOFP"})
+    assert notes_job._finished_before(run_id) == before
+    with db.connect(immediate=True) as conn:
+        events.insert(conn, notes_job.SOURCE, "finished", "Finished.", run_id=run_id, data={"session": "placing"})
+    assert not notes_job._finished_before(run_id).looked

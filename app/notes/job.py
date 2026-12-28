@@ -21,14 +21,15 @@ the others mid-write: they run on to their own end. A person may stop the
 stage (the run's Stop stops every session between steps): it ends `stopped`
 keeping the notes. A server restart hands the job back once, and every
 session starts from the notes already placed.
+A retry does only what is left: a session that finished is not run again,
+and one cut short takes its conversation up again (`app/agents/resume.py`).
 
 A scope question from either agent stops both stages, keeping their work:
 the stage is `asking` and the run `needs_answer` until a person answers;
-the answer queues this job again (`after_answer`). Any question asked or
-answered while the sessions work stops every session between steps; when
-the answer is already in by the time the last session ends, the stage starts
-again at once in the same job, every session with fresh deps (the answer may
-have changed the setup).
+the answer queues this job again (`after_answer`), and the queue is the sole
+authority for starting the next attempt. Any question asked or answered while
+the sessions work stops every session between steps, and the old attempt exits
+without overwriting the replacement job's state.
 
 Everything is findable by run id: the stage, events, the model calls, the
 transcripts, the preview pictures (`runs/run-<id>/note-previews/`) and a
@@ -37,6 +38,7 @@ record of each session in `runs/run-<id>/notes.json`, all in the traces.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import time
 from dataclasses import dataclass, field
@@ -46,12 +48,13 @@ from app import db
 from app.agents import loop
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.notes import agent, briefing, coverage
 from app.notes.instructions import SESSIONS as SESSION_TEXT
 from app.runs import status as run_status
 from app.runs.events import add_event
+from app.scope.fields import last_change
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
@@ -77,7 +80,7 @@ def _event(run_id: int, job_id: Optional[int], kind: str, message: str, data: Op
         logger.warning("Could not record a notes event", exc_info=True)
 
 
-def start(conn, run_id: int) -> Optional[int]:
+def start(conn, run_id: int, *, numeric_only: bool = False) -> Optional[int]:
     """Queue the notes agent in the caller's transaction. Returns the job id, or None when the notes are
     switched off at setup."""
     setup = conn.execute("SELECT notes_included FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
@@ -95,7 +98,8 @@ def start(conn, run_id: int) -> Optional[int]:
                      "working_on = NULL, stop_requested = 0 WHERE id = ?", (stage_id,))
     conn.execute("INSERT INTO events(run_id, source, kind, message, created_at) VALUES (?, ?, 'queued', ?, ?)",
                  (run_id, SOURCE, "The notes agent is queued.", db.now()))
-    return queue.enqueue_in(conn, NOTES_JOB, {}, max_attempts=1, run_id=run_id, stage_id=stage_id)
+    payload = {"numeric_only": True} if numeric_only else {}
+    return queue.enqueue_in(conn, NOTES_JOB, payload, max_attempts=1, run_id=run_id, stage_id=stage_id)
 
 
 def stage_status(conn, run_id: int) -> Optional[str]:
@@ -104,10 +108,10 @@ def stage_status(conn, run_id: int) -> Optional[str]:
 
 
 def after_answer(conn, run_id: int) -> Optional[int]:
-    """A person answered the run's scope question: a notes stage that stopped to wait starts again, from the
-    notes already placed. A job still queued (handed back after a restart) takes the answer. Use inside the
-    answer's transaction."""
-    if stage_status(conn, run_id) != "asking":
+    """A person answered the run's scope question: a notes stage waiting on the question or still winding down
+    from it starts again through the queue, from the notes already placed. A job still queued (handed back
+    after a restart) takes the answer. Use inside the answer's transaction."""
+    if stage_status(conn, run_id) not in ("asking", "working"):
         return None
     waiting = conn.execute("SELECT id FROM jobs WHERE run_id = ? AND kind = ? AND status IN ('queued', 'retry')",
                            (run_id, NOTES_JOB)).fetchone()
@@ -116,6 +120,37 @@ def after_answer(conn, run_id: int) -> Optional[int]:
                      "WHERE run_id = ? AND name = ?", (run_id, STAGE))
         return int(waiting["id"])
     return start(conn, run_id)
+
+
+@dataclass(frozen=True)
+class _Before:
+    """What earlier attempts at this same work finished, so a new attempt does only the rest."""
+    sessions: frozenset = frozenset()   # placing, numeric
+    looked: frozenset = frozenset()     # the note ids whose look is set
+
+
+def _finished_before(run_id: int) -> _Before:
+    """The sessions finished since the notes stage last ended well, or since what they rest on last changed (a
+    setup change or an answer). Formatting counts only after the placing it followed."""
+    with db.connect() as conn:
+        rows = conn.execute("SELECT data_json FROM events WHERE run_id = ? AND source = ? AND kind = 'finished' "
+                            "AND id > ? AND id > (SELECT COALESCE(MAX(id), 0) FROM events WHERE run_id = ? AND "
+                            "source = ? AND kind = 'done') ORDER BY id",
+                            (run_id, SOURCE, last_change(conn, run_id), run_id, SOURCE)).fetchall()
+        placed = conn.execute("SELECT EXISTS (SELECT 1 FROM notes WHERE run_id = ?) OR EXISTS "
+                              "(SELECT 1 FROM note_reports WHERE run_id = ?)", (run_id, run_id)).fetchone()[0]
+    sessions, looked = set(), set()
+    for data in (json.loads(r["data_json"] or "{}") for r in rows):
+        if data.get("notes"):
+            looked |= set(data["notes"])
+        elif data.get("session") == "placing":   # notes placed again are to be formatted again
+            sessions.add("placing")
+            looked.clear()
+        elif data.get("session"):
+            sessions.add(data["session"])
+    if not placed:   # a placing that placed nothing is wanted again, or every new try would fail the same way
+        sessions.discard("placing")
+    return _Before(frozenset(sessions), frozenset(looked) if "placing" in sessions else frozenset())
 
 
 def stop_requested(run_id: int) -> bool:
@@ -137,11 +172,45 @@ def _waiting(run_id: int) -> bool:
     return True
 
 
+def _questions_in(conn, run_id: int) -> tuple:
+    return tuple(tuple(r) for r in conn.execute("SELECT id, status FROM scope_questions WHERE run_id = ? "
+                                                "ORDER BY id", (run_id,)))
+
+
 def _questions(run_id: int) -> tuple:
     """The run's scope questions and their states: a change means one was asked or answered."""
     with db.connect() as conn:
-        return tuple(tuple(r) for r in conn.execute("SELECT id, status FROM scope_questions WHERE run_id = ? "
-                                                     "ORDER BY id", (run_id,)))
+        return _questions_in(conn, run_id)
+
+
+def _start_working(run_id: int) -> Optional[tuple]:
+    """Atomically verify no scope question is open, snapshot questions, and set the notes stage working.
+    Returns the question snapshot, or None when an open question keeps the stage waiting."""
+    stamp = db.now()
+    with db.connect(immediate=True) as conn:
+        if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ? AND status = 'open'",
+                        (run_id,)).fetchone() is not None:
+            conn.execute("UPDATE stages SET status = 'asking', error = NULL, working_on = NULL WHERE run_id = ? "
+                         "AND name = ?", (run_id, STAGE))
+            run_status.notes_ended(conn, run_id)
+            return None
+        snapshot = _questions_in(conn, run_id)
+        conn.execute("UPDATE stages SET status = 'working', started_at = ?, finished_at = NULL, error = NULL "
+                     "WHERE run_id = ? AND name = ?", (stamp, run_id, STAGE))
+        run_status.notes_started(conn, run_id)
+    return snapshot
+
+
+def _finish_done(run_id: int, started_questions: tuple) -> bool:
+    """Atomically set the notes stage done only if no scope question was asked or answered since start."""
+    stamp = db.now()
+    with db.connect(immediate=True) as conn:
+        if _questions_in(conn, run_id) != started_questions:
+            return False
+        conn.execute("UPDATE stages SET status = 'done', finished_at = ?, error = NULL, working_on = NULL "
+                     "WHERE run_id = ? AND name = ?", (stamp, run_id, STAGE))
+        run_status.notes_ended(conn, run_id)
+    return True
 
 
 def _stage(run_id: int, status: str, error: Optional[str] = None) -> None:
@@ -253,14 +322,16 @@ class _Sessions:
                    (f"{title}: done" + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
                    if finished else f"{title}: partly done. {outcome.message}",
                    {"session": name, "agent": label, "status": outcome.status, "steps": outcome.steps,
-                    "seconds": round(seconds),
+                    "seconds": round(seconds), "notes": list(group),
                     "unresolved": open_points})
         self.ended[name] = ended
         return ended
 
-    async def formatting(self) -> None:
+    async def formatting(self, looked: frozenset = frozenset()) -> None:
         with db.connect() as conn:
-            groups = briefing.look_groups(conn, self.run_id)
+            groups = briefing.look_groups(conn, self.run_id, looked)
+        if not groups and looked:
+            return
         if not groups:
             _event(self.run_id, self.job_id, "notice", "No placed note holds a table, so no formatting session runs.")
             return
@@ -278,20 +349,23 @@ async def _together(runs: list) -> None:
 
 
 async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: Any, sessions: tuple[str, ...],
-                    max_steps: Optional[int], record: dict) -> Optional[str]:
+                    max_steps: Optional[int], record: dict, questions: tuple) -> Optional[str]:
     """Placing, then formatting, with the numeric session beside both. Returns "asked" or "stopped" when the
     stage ends early, else None. Raises NotesFailed when a session failed, once every session has ended."""
-    run = _Sessions(run_id, job_id, model_id, model, max_steps, record, questions=_questions(run_id))
+    run = _Sessions(run_id, job_id, model_id, model, max_steps, record, questions=questions)
+    # Asked for the numeric session alone, its work is wanted again whatever was finished before.
+    before = await asyncio.to_thread(_finished_before, run_id) if len(sessions) > 1 else _Before()
 
     async def placing_then_formatting() -> None:
-        if "placing" in sessions and await run.run("placing", "placing") != "done":
+        if "placing" in sessions and "placing" not in before.sessions and await run.run("placing", "placing") != "done":
             return
-        if "look" in sessions:
-            await run.formatting()
+        if "look" in sessions and not run.asked():
+            await run.formatting(before.looked)
 
-    await _together([placing_then_formatting(), *([run.run("numeric", "numeric")] if "numeric" in sessions else [])])
+    await _together([placing_then_formatting(), *([run.run("numeric", "numeric")] if "numeric" in sessions
+                                                       and "numeric" not in before.sessions else [])])
     ends = set(run.ended.values())
-    if "asked" in ends:
+    if "asked" in ends or run.asked():
         return "asked"
     if "stopped" in ends:
         return "stopped"
@@ -303,36 +377,36 @@ async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: An
 async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = None,
                     sessions: tuple[str, ...] = agent.SESSIONS, max_steps: Optional[int] = None) -> None:
     """Run the notes stage. Raises NotesFailed when it fails. `model` replaces the factory's, for tests."""
-    if _waiting(run_id):
-        logger.info("Run %s: the notes stage waits for an answer to the run's scope question.", run_id)
-        return
     if stop_requested(run_id):
         _stopped(run_id, job_id)
+        return
+    started_questions = _start_working(run_id)
+    if started_questions is None:
+        logger.info("Run %s: the notes stage waits for an answer to the run's scope question.", run_id)
         return
     logger.info("Run %s: the notes stage starts.", run_id)
     record: dict = {"run_id": run_id, "sessions": []}
     try:
-        _stage(run_id, "working")
         model_id = settings.read()["models"]["extraction"]
-        while True:
-            ended = await _sessions(run_id, job_id, model_id, model, sessions, max_steps, record)
-            if ended != "asked" or _waiting(run_id):
-                break
-            # The answer came in before the last session ended: start again, every session with fresh deps.
-            record["restarts"] = record.get("restarts", 0) + 1
-            _write_record(run_id, record)
-            _event(run_id, job_id, "notice", "The scope question was answered while the notes agent was stopping, "
-                                             "so it starts again from the notes already placed.")
-            logger.info("Run %s: the notes stage starts again after an answer that came in mid-step.", run_id)
+        ended = await _sessions(run_id, job_id, model_id, model, sessions, max_steps, record, started_questions)
     except agent.CannotStart as exc:
+        if _questions(run_id) != started_questions:
+            _waiting(run_id)
+            return
         raise _fail(run_id, job_id, str(exc)) from exc
     except NotesFailed:
         raise
     except Exception as exc:
+        if _questions(run_id) != started_questions:
+            _waiting(run_id)
+            return
         logger.exception("Run %s: the notes stage hit an unexpected error.", run_id)
         raise _fail(run_id, job_id, "The notes agent stopped on an unexpected error.") from exc
-    if ended == "asked":
-        logger.info("Run %s: the notes stage waits for the answer to a scope question.", run_id)
+    if ended == "asked" or _questions(run_id) != started_questions:
+        if _waiting(run_id):
+            logger.info("Run %s: the notes stage waits for the answer to a scope question.", run_id)
+        else:
+            logger.info("Run %s: the notes attempt stopped after a scope answer; the queued job resumes it.", run_id)
         return
     if ended == "stopped":
         _stopped(run_id, job_id)
@@ -344,8 +418,14 @@ async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = N
     record["usage"] = model_usage.run_totals(run_id, "notes")
     _write_record(run_id, record)
     if deps.notes_list and not found.placed and not found.reported:
+        if _questions(run_id) != started_questions:
+            _waiting(run_id)
+            return
         raise _fail(run_id, job_id, "No note was placed or reported.")
-    _stage(run_id, "done")
+    if not _finish_done(run_id, started_questions):
+        _waiting(run_id)
+        logger.info("Run %s: the notes attempt ended after a scope answer; the queued job resumes it.", run_id)
+        return
     _event(run_id, job_id, "done", f"The notes are placed: {found.placed} of "
                                    f"{counted(len(deps.notes_list), 'listed note')} placed, "
                                    f"{counted(found.reported, 'report')}, {counted(len(found.open), 'point')} open.",
@@ -354,6 +434,12 @@ async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = N
                 found.reported, len(found.open))
 
 
+@gives_up(NOTES_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
+
+
 @handler(NOTES_JOB)
 async def notes_job(job: Job) -> None:
-    await run_notes(int(job.run_id), job.id)
+    sessions = ("numeric",) if job.payload.get("numeric_only") else agent.SESSIONS
+    await run_notes(int(job.run_id), job.id, sessions=sessions)

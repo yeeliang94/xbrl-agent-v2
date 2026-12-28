@@ -46,7 +46,7 @@ STEPS = [
     ]}),
     (FINAL, {"summary": "Saved the balance sheet."}),
     ("run_checks", {}),
-    ("report_coverage", {"lines": [PLANT]}),
+    ("report_coverage", {"lines": []}),
     ("report_coverage", {"lines": [PLANT, PAYABLES]}),
     (FINAL, {"summary": "Saved both printed lines.",
              "unresolved": ["The balance does not agree: the test page prints no equity."]}),
@@ -135,13 +135,12 @@ async def test_confirming_the_setup_runs_the_figures_agent_to_a_finished_stage(s
             "so save the figure on a line under it.") in saved
     sent_back = str(returns(last, "final_result")[0])   # the first finish, sent back
     assert sent_back.startswith("Not finished yet:\n- Run the checks with run_checks after your last change.\n"
-                                "- Account for every printed line with report_coverage.")
+                                "Fix these.")
     checks = returns(last, "run_checks")[0]
     action = checks.split("\n\n")[0].split("Passed:")[0]
     assert action.startswith("Action required:\n- ") and "total assets" in action.lower()
     first_cover, second_cover = returns(last, "report_coverage")
-    assert "Not accounted for yet:\n- 'Trade payables' (page 2)" in first_cover
-    assert second_cover == "Every printed line is accounted for: 2 written, 0 skipped."
+    assert first_cover == second_cover == "Every printed line is accounted for: 2 on the statement pages."
 
     # Recorded for the run: events, the transcript, the finish and coverage.
     messages = [e["message"] for e in list_events(run_id=run_id)]
@@ -198,16 +197,17 @@ async def test_an_agent_that_saves_nothing_fails_the_stage_with_one_sentence(sig
     assert signed_in.delete(f"/api/runs/{run_id}").status_code == 204
 
 
-def test_the_finish_check_names_every_reason_at_once():
+def test_the_finish_check_names_every_reason_at_once(monkeypatch):
     from types import SimpleNamespace
 
-    deps = SimpleNamespace(writes=0, checked_at=-1, coverage_open=None, coverage_at=-1, checks_open=[],
+    monkeypatch.setattr(checking, "account", lambda deps, **_k: [])
+    deps = SimpleNamespace(writes=1, checked_at=0, coverage_open=["'Cash' (page 2)"], checks_open=[],
                            refused_finish=False,
                            max_steps=60, finish=None, event=lambda *a, **k: None)
     ctx = SimpleNamespace(deps=deps, run_step=5)
     with pytest.raises(Exception) as refused:
         checking.finish(ctx, checking.FinishReport(summary="x"))
-    assert "No figure is saved yet" in str(refused.value) and "report_coverage" in str(refused.value)
+    assert "run_checks" in str(refused.value) and "'Cash' (page 2)" in str(refused.value)
     # After one refusal, an honest finish with open points is accepted.
     report = checking.finish(ctx, checking.FinishReport(summary="x", unresolved=["The page is unreadable."]))
     assert report.unresolved == ["The page is unreadable."] and deps.finish["open_when_finished"]

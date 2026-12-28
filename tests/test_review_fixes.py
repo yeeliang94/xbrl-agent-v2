@@ -145,10 +145,12 @@ async def test_a_round_whose_result_cannot_be_recorded_still_ends(signed_in, mon
 
 def test_guidance_is_still_given_when_recording_it_fails(signed_in, caplog):
     run_id = reviewed_run(signed_in)
+    original = framing.prepare(run_id, "extract")
+    assert original
     with db.connect() as conn:
         conn.execute("DROP TABLE run_guidance")
     with caplog.at_level(logging.ERROR):
-        assert framing.prepare(run_id, "extract") == ""
+        assert framing.prepare(run_id, "extract") == original
     assert "could not record the guidance versions" in caplog.text
 
 

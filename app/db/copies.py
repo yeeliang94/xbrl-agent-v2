@@ -15,9 +15,9 @@ On Azure the live SQLite file sits on the container's own disk
 
 Azure starts the new container before it stops the old one. `owner.json` names
 the container that may save: the newest one claims it once its start-up has
-succeeded, and the older one's saves are refused from then on. Changes the old
-container makes in that minute are lost; v1's owner accepted this (23 November
-2026). Copies are only ever read whole and replaced by rename, never opened
+succeeded, and the older one's saves are refused from then on. A replacement
+that missed a newer copy must restart from it. User writes wait for a copy
+before success is returned. Unfinished background jobs still use checkpoints. Copies are only ever read whole and replaced by rename, never opened
 live on `/home`.
 """
 from __future__ import annotations
@@ -255,6 +255,19 @@ class CopySaver:
                     logger.error("Database copies: no copy saved for over %d minutes while the database "
                                  "changed; a restart now would lose those changes.", int(STALE_S // 60))
 
+    def confirm(self) -> bool:
+        """A successful response must be covered by a published copy from this owner."""
+        with self._lock:
+            try:
+                if not self._owns():
+                    return False
+                if self._changed() and not self._save():
+                    return False
+                return self._owns()
+            except Exception:
+                logger.exception("Database copies: the latest edit could not be confirmed.")
+                return False
+
     def _owns(self) -> bool:
         owner = read_owner(self._copies)
         if owner == self._me:
@@ -320,7 +333,12 @@ def _remove_stale_parts(copies: Path) -> None:
 _saver: Optional[CopySaver] = None
 
 
-def start_saving(live: Path, copies: Path) -> CopySaver:
+def checkpoint(copies: Path) -> tuple:
+    """Identify the owner and published copies before restoring a replacement server."""
+    return read_owner(copies), tuple(path.name for _, _, path in _copies(copies))
+
+
+def start_saving(live: Path, copies: Path, *, restored_from: Optional[tuple] = None) -> CopySaver:
     """Last step of a successful start-up: claim `owner.json` and start saving.
     Start-up itself writes, so the first copy is always due. If anything here
     fails, saving is handed back to the container still serving."""
@@ -328,17 +346,32 @@ def start_saving(live: Path, copies: Path) -> CopySaver:
     me = container_id()
     saver = CopySaver(live, copies, me, dirty=True)
     previous = read_owner(copies)
+    if restored_from is not None and checkpoint(copies) != restored_from:
+        saver._conn.close()
+        raise RuntimeError("A newer database copy arrived during startup. Restart to load it.")
     claim(copies, me)
     try:
+        # Close the window between checking for a newer copy and claiming ownership.
+        if restored_from is not None and checkpoint(copies) != (me, restored_from[1]):
+            raise RuntimeError("The database changed during handover. Restart to load it.")
         safe_entry_path(live.parent / SAVED_BY_FILE).write_text(me, encoding="utf-8")
         _remove_stale_parts(copies)
         saver.start()
     except BaseException:
+        saver._conn.close()
         if previous and read_owner(copies) == me:
             claim(copies, previous)
         raise
     _saver = saver
     return saver
+
+
+def can_write() -> bool:
+    return _saver is not None and read_owner(_saver._copies) == _saver._me
+
+
+def confirm_write() -> bool:
+    return _saver is not None and _saver.confirm()
 
 
 def request_save() -> None:

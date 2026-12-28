@@ -18,6 +18,7 @@ to the file; a failed one is.
 from __future__ import annotations
 
 import logging
+from time import perf_counter
 import re
 import sys
 from contextvars import ContextVar
@@ -201,10 +202,13 @@ def _has_console(root: logging.Logger) -> bool:
 async def run_context(request, call_next):
     """Middleware: lines logged while serving `/api/runs/<id>/...` carry that run."""
     found = _RUN_PATH.match(request.url.path)
-    if found is None:
-        return await call_next(request)
-    token = RUN_ID.set(int(found.group(1)))
+    token = RUN_ID.set(int(found.group(1))) if found else None
+    started = perf_counter()
     try:
-        return await call_next(request)
+        response = await call_next(request)
+        if request.url.path.startswith("/api/"):
+            response.headers.append("Server-Timing", f"app;dur={(perf_counter() - started) * 1000:.2f}")
+        return response
     finally:
-        RUN_ID.reset(token)
+        if token is not None:
+            RUN_ID.reset(token)

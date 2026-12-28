@@ -170,8 +170,8 @@ def test_a_busy_database_skips_the_activity_bump_and_the_request_succeeds(client
 
     real_open = db._open
 
-    def quick_open():
-        conn = real_open()
+    def quick_open(live=False):
+        conn = real_open(live)
         conn.execute("PRAGMA busy_timeout = 100")
         return conn
 

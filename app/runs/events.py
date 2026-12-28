@@ -24,7 +24,7 @@ def add_event(
     data: Optional[dict[str, Any]] = None,
     pages: Optional[Iterable[int]] = None,
 ) -> int:
-    with db.connect() as conn:
+    with db.connect(live=True) as conn:
         return insert(conn, source, kind, message, run_id=run_id, job_id=job_id, data=data, pages=pages)
 
 

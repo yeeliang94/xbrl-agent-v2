@@ -116,7 +116,8 @@ def _apply_setup(conn: sqlite3.Connection, run_id: int, setup: run_setup.Confirm
     """Save the changed setup: the filing, the unit and year end, and the statements. Company and notes stay."""
     conn.execute("UPDATE runs SET year = ?, standard = ?, level = ? WHERE id = ?",
                  (int(setup.year_end[:4]), setup.standard, setup.level, run_id))
-    conn.execute("UPDATE run_setup SET unit = ?, year_end = ? WHERE run_id = ?", (setup.unit, setup.year_end, run_id))
+    conn.execute("UPDATE run_setup SET unit = ?, year_end = ?, version = version + 1 WHERE run_id = ?",
+                 (setup.unit, setup.year_end, run_id))
     conn.execute("DELETE FROM run_statements WHERE run_id = ?", (run_id,))
     conn.executemany("INSERT INTO run_statements(run_id, statement, variant, included, pages_json) "
                      "VALUES (?, ?, ?, ?, ?)",
@@ -167,10 +168,21 @@ def _change_setup(conn: sqlite3.Connection, run_id: int, row: sqlite3.Row, value
         raise QuestionRefused(f"This answer cannot be applied to the setup: {exc}", 409) from exc
     words = fields.field_words(row["field"], row["statement"])
     reason = f"Cleared when {email} changed {words} from {row['setup_value']} to {value}."
-    cleared = setup_change.clear_agent_figures(conn, run_id, _affected_templates(conn, run_id, row), email, reason)
+    cleared, notes_cleared = setup_change.clear_agent_figures(
+        conn, run_id, _affected_templates(conn, run_id, row), email, reason)
+    if row["field"] in ("standard", "level", "year_end"):
+        from app.reports import job as reports_job, store as reports_store
+        reports_store.reset_agent_fields(conn, run_id)
+        if reports_job.stage_status(conn, run_id) in ("working", "done", "failed"):
+            reports_job.start(conn, run_id)
     _apply_setup(conn, run_id, confirmed)
     figures.recalculate(conn, run_id)   # the totals and checks of the new templates
     _unplace_notes_off_the_filing(conn, run_id, email, reason)
+    if notes_cleared:
+        from app.notes import job as notes_job
+        # A changed placement already queued all sessions. Active sessions resume via after_answer.
+        if notes_job.stage_status(conn, run_id) == "done":
+            notes_job.start(conn, run_id, numeric_only=True)
     shown = fields.label(row["field"], value, row["statement"])
     _event(conn, run_id, "setup_changed",
            f"Setup changed: {words} is now {shown}; {counted(cleared, 'figure')} the agent saved {'was' if cleared == 1 else 'were'} cleared.",

@@ -2,11 +2,12 @@
 `app/runs/extraction.start_extraction` when a person confirms the setup.
 
 One figures agent per entity fills every included statement it has not
-finished (SOFP, SOPL, SOCI, SOCIE, SOCF); on a Group run the Group's agent
-runs first, then the Company's, each told which columns it fills (step 7;
-the live comparison chose one agent for all of an entity's statements over
-one per statement). Each agent sees the checks across its statements and
-the statements finished before it.
+finished (SOFP, SOPL, SOCI, SOCIE, SOCF); on a Group run the Group and Company
+agents run side by side, each told which columns it fills (step 7; the live
+comparison chose one agent for all of an entity's statements over one per
+statement). Each agent sees the checks across its statements and the
+statements finished before it. Each attempt carries the setup version it
+started on, so saves and completion marks from an outdated setup are discarded.
 
 `progress` owns "finished": a statement is finished when the agent's
 accepted finish covers it. A retry, a restart or a scope answer fills only
@@ -32,6 +33,7 @@ finish, coverage and usage in the run's folder (all in the traces export).
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import time
@@ -41,19 +43,18 @@ from app import db
 from app.agents import loop
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
-from app.extraction import agent
+from app.extraction import agent, progress, second
 from app.figures import redo as figures_redo
 from app.jobs import queue
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.runs import status as run_status
 from app.runs.events import add_event
 from app.settings import store as settings
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
-from app.extraction import progress
-from app.scope.fields import ORDER
+from app.scope.fields import ORDER, setup_version
 from app.utils.words import counted
 
 logger = logging.getLogger(__name__)
@@ -76,8 +77,9 @@ STOPPED_SENTENCE = "Stopped on request; the figures saved so far are kept."
 
 
 def stop_requested(run_id: int) -> bool:
-    """Read before each of the agent's steps, so a stop takes effect between steps."""
-    with db.connect() as conn:
+    """Read before each of the agent's steps, so a stop takes effect between steps. The second
+    reading works on a copy, so it is read from the database itself."""
+    with db.connect(live=True) as conn:
         row = conn.execute("SELECT stop_requested FROM stages WHERE run_id = ? AND name = ?",
                            (run_id, STAGE)).fetchone()
     return bool(row and row["stop_requested"])
@@ -96,6 +98,10 @@ def _stopped(run_id: int, job_id: Optional[int]) -> None:
 
 class WaitingForAnswer(Exception):
     """The agent asked a scope question: the stage waits for a person's answer (`app/scope/`)."""
+
+
+class SetupChanged(Exception):
+    """The run's setup changed while this agent was working; its late completion is discarded."""
 
 
 def _waiting(run_id: int) -> bool:
@@ -160,9 +166,11 @@ def start(conn, run_id: int, only: Optional[tuple[str, ...]] = None) -> Optional
                             stage_id=stage_id)
 
 
-def _stage(run_id: int, status: str, error: Optional[str] = None) -> None:
+def _stage(run_id: int, status: str, error: Optional[str] = None, *, expected_version: Optional[int] = None) -> bool:
     stamp = db.now()
     with db.connect(immediate=True) as conn:
+        if expected_version is not None and setup_version(conn, run_id) != expected_version:
+            return False
         if status == "working":
             conn.execute("UPDATE stages SET status = 'working', started_at = ?, finished_at = NULL, error = NULL "
                          "WHERE run_id = ? AND name = ?", (stamp, run_id, STAGE))
@@ -171,6 +179,7 @@ def _stage(run_id: int, status: str, error: Optional[str] = None) -> None:
             conn.execute("UPDATE stages SET status = ?, finished_at = ?, error = ?, working_on = NULL "
                          "WHERE run_id = ? AND name = ?", (status, stamp, error, run_id, STAGE))
             (run_status.extraction_done if status == "done" else run_status.extraction_failed)(conn, run_id)
+    return True
 
 
 def _fail(run_id: int, job_id: Optional[int], sentence: str) -> ExtractionFailed:
@@ -184,11 +193,15 @@ class UnitFailed(Exception):
     """One agent run failed; `str()` is its plain sentence. The next entity's agent still runs."""
 
 
-def _usage_since(run_id: int, before: dict) -> dict:
-    """This agent run's own calls, tokens and cost: the run's figures totals now, less those before it."""
-    now = model_usage.run_totals(run_id, agent.NAME)
-    return {k: (round(v - (before.get(k) or 0), 6) if isinstance(v, float) else v - (before.get(k) or 0))
-            if isinstance(v, (int, float)) and not isinstance(v, bool) else v for k, v in now.items()}
+def _own_usage(outcome: loop.AgentOutcome) -> dict:
+    """This agent run's own calls, tokens and cost (concurrency-safe when Group and Company run together)."""
+    return {
+        "calls": outcome.calls or outcome.requests,
+        "input_tokens": outcome.input_tokens,
+        "cached_tokens": outcome.cached_tokens,
+        "output_tokens": outcome.output_tokens,
+        "cost_usd": round(outcome.cost_usd, 6) if outcome.cost_usd is not None else None,
+    }
 
 
 def _record(run_id: int, statements: tuple[str, ...], entity: str, outcome: loop.AgentOutcome, deps, bench,
@@ -212,10 +225,9 @@ def _record(run_id: int, statements: tuple[str, ...], entity: str, outcome: loop
 
 
 async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], entity: str, entities,
-               model_id: str, model: Any, layouts=None) -> dict:
+               model_id: str, model: Any, layouts=None, *, expected_version: Optional[int] = None) -> dict:
     """One agent run for one entity's statements. Raises UnitFailed, WaitingForAnswer or StoppedOnRequest."""
     started = time.monotonic()
-    before = model_usage.run_totals(run_id, agent.NAME)
     named = progress.what(statements, entity, entities, layouts)
     logger.info("Run %s: the figures agent starts on %s, %s columns, with %s.", run_id, "+".join(statements), entity,
                 model_id)
@@ -234,16 +246,36 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
     data = {"statement": statements[0], "statements": list(statements), "entity": entity, "agent": name}
     _event(run_id, job_id, "statement", f"Working on the {named}.", data, pages)
     label = named[:1].upper() + named[1:] + (", redone" if redo else "")   # this agent run in the run's cost
+    beside = second.SecondReading(run_id, job_id, statements, entity, kept, expected_version, f"{label}, second reading",
+                                  f"{second.NAME} of the figures" + (f", {entity}" if len(entities) > 1 else ""),
+                                  lambda: stop_requested(run_id))
+    try:
+        await beside.start(model_id, model, filled)
+        return await _first(run_id, job_id, statements, entity, entities, model_id, model, layouts, expected_version,
+                            started, named, data, label, name, filled, kept, bool(redo), beside)
+    finally:
+        await beside.close()
+
+
+async def _first(run_id: int, job_id: Optional[int], statements: tuple[str, ...], entity: str, entities, model_id: str,
+                 model: Any, layouts, expected_version: Optional[int], started: float, named: str, data: dict,
+                 label: str, name: str, filled, kept, redone: bool, beside: second.SecondReading) -> dict:
+    """The figures agent itself, its result, and its comparison with the second reading beside it."""
     try:
         outcome, deps, bench = await agent.run_figures(run_id, statements, model_id, job_id=job_id, model=model,
                                                        entity=entity, filled=filled,
                                                        kept=kept,
                                                        label=label, agent=name,
+                                                       expected_version=expected_version,
                                                        should_stop=lambda: stop_requested(run_id))
+    except agent.StaleSetup as exc:
+        raise SetupChanged() from exc
     except agent.CannotStart as exc:
+        if expected_version is not None and agent.setup_stale(run_id, expected_version):
+            raise SetupChanged() from exc
         raise UnitFailed(str(exc)) from exc
     seconds = time.monotonic() - started
-    usage = _usage_since(run_id, before)
+    usage = _own_usage(outcome)
     done = progress.covered(deps, outcome.status == loop.COMPLETED and deps.writes > 0)
     record = _record(run_id, statements, entity, outcome, deps, bench, seconds, usage, done)
     logger.info("Run %s: the figures agent ended %s on %s after %s steps in %.0f s, %s save calls, cost $%.4f; "
@@ -251,8 +283,12 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                 usage["cost_usd"] or 0.0, ", ".join(done) or "none")
     if outcome.error:
         logger.warning("Run %s: the figures agent's error: %s", run_id, outcome.error)
-    if deps.asked is None and outcome.status == loop.STOPPED and _waiting(run_id):
-        logger.info("Run %s: the extract stage stopped for the notes agent's scope question.", run_id)
+    if deps.stale or agent.setup_stale(run_id, deps.setup_version):
+        logger.info("Run %s: discarding late %s extraction result because the setup changed.", run_id, entity)
+        raise SetupChanged()
+    if deps.asked is None and outcome.status == loop.STOPPED and (outcome.message == agent.ASKED_STOP or _waiting(run_id)):
+        _waiting(run_id)
+        logger.info("Run %s: the extract stage stopped for a scope question.", run_id)
         raise WaitingForAnswer()
     if deps.asked is not None:
         logger.info("Run %s: the extract stage waits for the answer to scope question %s.", run_id, deps.asked)
@@ -268,15 +304,20 @@ async def _one(run_id: int, job_id: Optional[int], statements: tuple[str, ...], 
                "code_steps": outcome.code_tool_used, **usage}
     if done:
         words = progress.what(done, entity, entities, layouts)
-        message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redo else 'filled'}"
+        message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redone else 'filled'}"
                    + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
         with db.connect(immediate=True) as conn:
+            if deps.setup_version is not None and setup_version(conn, run_id) != deps.setup_version:
+                logger.info("Run %s: discarding late %s finish mark because the setup changed.", run_id, entity)
+                raise SetupChanged()
             progress.mark(conn, run_id, job_id, done, entity, message, details)
     left = tuple(s for s in statements if s not in done)
     if left:
         words = progress.what(left, entity, entities, layouts)
         _event(run_id, job_id, "notice", f"The {words} {'are' if len(left) > 1 else 'is'} partly filled. "
                f"{outcome.message}", {**data, "statements": list(left), **details})
+    if done:
+        await beside.compare_with(deps, done)
     return record
 
 
@@ -295,7 +336,9 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
     if stop_requested(run_id):   # stopped while it waited to start
         _stopped(run_id, job_id)
         return
+    await asyncio.to_thread(second.say_interrupted, run_id, job_id)
     with db.connect() as conn:   # the setup may have changed since the job was queued (a scope answer)
+        version = setup_version(conn, run_id)
         current = targets(conn, run_id)
         family = run_family(conn, run_id)
         done = progress.finished(conn, run_id)
@@ -304,7 +347,8 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
     layouts = family.variants if family is not None else {}
     todo = progress.todo(statements, entities, done)
     if not todo:
-        _stage(run_id, "done")
+        if not _stage(run_id, "done", expected_version=version):
+            return
         _event(run_id, job_id, "notice", NOTHING if not statements else
                "Nothing is left to extract: every statement is already filled.")
         logger.info("Run %s: the extract stage has nothing left to extract.", run_id)
@@ -313,24 +357,43 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
                 "; ".join(f"{'+'.join(s)} {e}" for s, e in todo))
     failed: list[tuple[str, str]] = []
     try:
-        _stage(run_id, "working")
+        if not _stage(run_id, "working", expected_version=version):
+            return
         model_id = settings.read()["models"]["extraction"]
-        for unit, entity in todo:
+
+        async def _run_unit(unit: tuple[str, ...], entity: str) -> str:
             named = progress.what(unit, entity, entities, layouts)
             try:
-                await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts)
+                await _one(run_id, job_id, unit, entity, entities, model_id, model, layouts,
+                           expected_version=version)
+                return "ok"
             except UnitFailed as exc:
                 failed.append((named, str(exc)))
                 _event(run_id, job_id, "failed", f"The {named} could not be filled: {exc}",
                        {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
                 logger.warning("Run %s: the figures agent failed on %s: %s", run_id, named, exc)
-            except (WaitingForAnswer, StoppedOnRequest):
-                raise
+                return "failed"
+            except WaitingForAnswer:
+                return "waiting"
+            except SetupChanged:
+                return "stale"
+            except StoppedOnRequest:
+                return "stopped"
             except Exception:  # noqa: BLE001 - one entity's error never stops the next
                 logger.exception("Run %s: the figures agent hit an unexpected error on %s.", run_id, named)
                 failed.append((named, "Extraction stopped on an unexpected error."))
                 _event(run_id, job_id, "failed", f"The {named} could not be filled: it stopped on an unexpected "
                        "error.", {"statements": list(unit), "entity": entity, "agent": agent_name(entity, entities)})
+                return "failed"
+
+        if len(todo) > 1:
+            outcomes = await asyncio.gather(*(_run_unit(u, e) for u, e in todo))
+        else:
+            outcomes = [await _run_unit(*todo[0])]
+        if "waiting" in outcomes or "stale" in outcomes:
+            raise WaitingForAnswer()
+        if "stopped" in outcomes:
+            raise StoppedOnRequest()
     except WaitingForAnswer:
         return
     except StoppedOnRequest:
@@ -340,8 +403,11 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
         logger.exception("Run %s: the extract stage hit an unexpected error.", run_id)
         raise _fail(run_id, job_id, "Extraction stopped on an unexpected error.") from exc
     if failed:
+        if agent.setup_stale(run_id, version):
+            return
         raise _fail(run_id, job_id, _failed_sentence(failed))
-    _stage(run_id, "done")
+    if not _stage(run_id, "done", expected_version=version):
+        return
     totals = model_usage.run_totals(run_id)
     with db.connect() as conn:
         ready = conn.execute("SELECT status FROM runs WHERE id = ?", (run_id,)).fetchone()["status"] == "in_review"
@@ -350,6 +416,11 @@ async def run_extraction(run_id: int, job_id: Optional[int] = None, *, model: An
         totals)
     logger.info("Run %s: the extract stage is done; the run's model calls cost $%.4f in all.", run_id,
                 totals["cost_usd"] or 0.0)
+
+
+@gives_up(EXTRACT_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
 
 
 @handler(EXTRACT_JOB)

@@ -16,10 +16,11 @@ accounting standard, the level, the unit, and every note. Later agents rely on i
 it on the setup screen, so say plainly when the page does not settle something.
 
 What you have. Every page was transcribed once, before you started: read_pages gives you a page's \
-text and tables, and search_pages finds words across the whole document. view_pages shows you the \
-page itself, turned upright, and zoom_page shows part of a page more closely. The transcription is a \
+text and tables, and search_pages finds words or an amount across the whole document. view_pages shows you the \
+page itself, turned upright, zoom_page shows part of a page more closely, and ask_about_page answers a \
+question about one page in words. The transcription is a \
 model's reading of a scan: it is quick to read and usually right. Where they disagree the picture is the \
-authority, but you do not need to view every page you read. View a picture when the text leaves a \
+authority for PDFs. You do not need to view every page you read. View a picture when the text leaves a \
 decision open: a layout the text does not settle, a number or words marked uncertain, a page that could \
 not be transcribed, or text that does not make sense. Work in whatever order suits the document. When \
 you are done, call save_map. \
@@ -48,7 +49,7 @@ current and non-current; otherwise order of liquidity. Costs grouped by what the
 sales, distribution, administration) mean by function; costs grouped by what they are (staff costs, \
 depreciation, materials) mean by nature. Other comprehensive income items shown gross with their own \
 tax lines mean before tax; items shown net mean net of tax, and so does a statement with no such \
-items. Cash flows that start from profit before tax and adjust it are indirect; gross receipts and \
+items. Cash flows that reconcile a profit measure to operating cash flow are indirect; gross receipts and \
 payments are direct. When the page does not show enough to decide, choose the likelier layout, mark \
 it unsure, and say in the reason what is missing.
 - A statement of retained earnings, instead of a statement of changes in equity, exists only under \
@@ -75,13 +76,15 @@ not a list of note headings. Record sub-notes where the document numbers or titl
 - If a number you would cite cannot be read on the scan, leave it empty rather than guess.
 - Your page references are guidance for later agents, never a limit on what they may read.
 - Record where the directors' report, the statement by directors, the statutory declaration and the \
-auditors' report sit, when they are printed.
+auditors' report sit, when they are printed, each from its heading to its last signature line. A page \
+often opens with a new topic of the report that is still running, so look at what the page before and \
+after it belong to, not its heading alone.
 
 Saving. save_map checks the map against the document. If it does not save, it lists every problem, \
-one sentence each: fix them all and save again. When it saves, it may list points to check, such as a note number missing from \
-the list or a note cited on a statement but not listed. Look into each: correct the list and save \
-again, or, when the document itself explains it (for example it skips a number), give the reason in \
-note_gaps and save again. Finish with one short sentence once the save reports nothing left to check, \
+one sentence each: fix them all with correct_map, which takes only what changes. When it saves, it may list \
+points to check, such as a note number missing from \
+the list or a note cited on a statement but not listed. Look into each: correct the list, or, when the \
+document itself explains it (for example it skips a number), give the reason in note_gaps (lone_pages for a page that stands alone), both with correct_map. Finish with one short sentence once the save reports nothing left to check, \
 or once every remaining point has your reason.
 """
 

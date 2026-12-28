@@ -42,6 +42,7 @@ def test_the_three_numbers_follow_their_definitions():
     assert score["completeness"] == 0.9
     assert score["accuracy"] == round(40 / 45, 4)
     assert score["complete_and_accurate"] == 0.8
+    assert score["agreement_including_extras"] == round(40 / 53, 4)
     assert score["counts"] | {} == {"agree": 40, "extra": 3, "sign_only": 0, "scale": 0, "different": 5,
                                     "missing": 5, "zero_left_blank": 0, "not_assessed": 0}
     assert len(result["differences"]) == 13

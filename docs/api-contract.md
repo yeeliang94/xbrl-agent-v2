@@ -280,7 +280,7 @@ figure a person typed is found the same way.
 |---|---|---|
 | `POST /api/runs/{run_id}/figures` | `{"concept_uuid","period","entity_scope","value","dimensions"?,"page"?,"printed_label"?,"reason"?}` | `{"figure": Figure, "history_id"}`. A person's edit of one figure. `value: null` clears it. A new figure needs `page` (step 5, "Final review fixes"). `history_id` is the change Undo takes |
 | `POST /api/runs/{run_id}/figures/{figure_id}/move` | `{"to_concept_uuid","whole_row"?}` | `{"figures": Figure[]}`, the figures now in the target field |
-| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | | `{"figure": Figure}` |
+| `POST /api/runs/{run_id}/figures/{figure_id}/confirm` | optional `{"also": [figure ids], "comments": [comment ids], "seen": {figure id: amount or null}}` | `{"figure": Figure}` |
 | `GET /api/runs/{run_id}/figures/{figure_id}/history` | | `{"history": HistoryEntry[]}`, oldest first |
 | `POST /api/runs/{run_id}/figures/{figure_id}/restore` | `{"history_id"}` | `{"figure": Figure}` |
 | `POST /api/runs/{run_id}/figures/{figure_id}/undo` | `{"history_id"}` | `{"figure": Figure}`. Undo: the figure goes back exactly as it was before that change. 422 when the figure has changed again since |
@@ -408,6 +408,8 @@ printed line must be an ordinary number." or "Keep each printed label to
   100. To page forward, pass `last_id` as the next `after_id`; `has_more`
   says whether more rows are waiting. While a run works, the browser asks
   with the last `last_id` about once a second.
+- Reasoning summaries emitted by an agent are recorded as `kind: "thinking"`
+  with a short plain heading in `message`.
 - `Event` is `{"id","job_id","source","kind","message","created_at","has_data"}`.
   The data payload is left out of the list. `EventDetail` adds `"data"`.
 
@@ -844,6 +846,7 @@ event per statement found ("Financial position on page 13.",
   "notes": [Note],
   "other_sections": [Section],
   "note_gaps": [{"note": "7", "reason": "The document numbers its notes 1 to 6, then 8."}],
+  "lone_pages": [{"page": 26, "reason": "A page of corporate information, in no section."}],
   "open_points": ["Note 12 is cited on page 13 but is not in the notes list; find it or say why it is absent."],
   "pages": [MapPage]
 }
@@ -903,7 +906,7 @@ event per statement found ("Financial position on page 13.",
 - A heading repeated with "continued" is part of the same note, not a new one.
 
 `note_gaps` are numbers missing from the notes list that the Reader has
-explained. `open_points` are what the code found to check in the notes list
+explained; `lone_pages` are pages it says belong to no section. `open_points` are what the code found to check in the notes list
 and the unit when the map was last saved, and the Reader left unanswered:
 a missing number, a note cited on a statement but not listed, a note
 heading on the pages beyond the end of the list, a number listed twice, or
@@ -1428,7 +1431,7 @@ agent writes `comment` events too (source `figures`) when it leaves a comment.
 ### Agent comments
 
 The figures agent and the Reviewer have a `leave_comment` tool for
-something a person should look at that the agent did not change (the
+a question whose answer could change what is filed (the
 `raise_flag` of `backend-plan.md` 4.6). It saves a `Comment` with
 `author_kind` `"agent"`, `scope` `"figure"` and status `"open"`, on a figure,
 a line or the statement.
@@ -1450,27 +1453,48 @@ fields, open agent comments, (notes to check and unplaced notes, from step
 {"kind": "failed_check", "title": "Total assets equal total equity and liabilities",
  "message": "For the Company, last year, …", "check": "sofp_balance",
  "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 12}
-{"kind": "unsure", "title": "Other receivables, last year", "message": "<the agent's reason>",
- "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 18}
+{"kind": "unsure", "title": "Other receivables", "message": "<the agent's reason>",
+ "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company", "figure_id": 18,
+ "figure_ids": [18, 19]}
 {"kind": "agent_comment", "title": "Other payables, last year", "message": "<the comment>", "comment_id": 9,
  "statement": "SOFP", "concept_uuid": "…", "period": "PY", "entity_scope": "Company", "figure_id": 31}
-{"kind": "alike", "title": "12 lines filed under a different name",
+{"kind": "alike", "title": "Check the field of 12 lines",
  "message": "For example “Cash and bank balances” filed as Cash and cash equivalents.", "count": 12,
- "lines": [{"figure_id": 7, "printed_label": "Cash and bank balances", "field_label": "Cash and cash equivalents",
+ "lines": [{"figure_id": 7, "figure_ids": [7, 8], "printed_label": "Cash and bank balances", "field_label": "Cash and cash equivalents",
             "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company"}]}
 ```
 
 - A failed check is one whose status is `"failed"`. Its figure is the one
   at the check's `target_concept_uuid` for its period, or null.
-- An Unsure figure is one whose certainty is unsure.
+- An Unsure figure is one whose certainty is unsure. A field unsure in both
+  years is one item, with no year in its title, and `figure_ids` holds both.
+  An open agent comment on the same field is part of that item: its text
+  follows the reason, and it is not listed again.
+  A comment on the whole line brings the line's other filled year into
+  `figure_ids`, unless a person confirmed that year after the comment. With
+  a sign question on either year the comment stays its own item. A comment
+  with no category covers every category of its field, and stays its own item
+  while another category waits.
+- Confirming with `{"also": [19], "comments": [9]}` answers the other year
+  and marks those agent comments done. Both must be on the same line; the
+  browser sends the comments it showed, so none closes unseen.
+  A comment that also asks about a year no person has confirmed since it
+  was written stays open. So does one whose words name several fields
+  (`several` on the comment): only Done closes it, and it is always its own item.
+- `seen` holds the amounts on the person's screen. When one has changed since,
+  nothing is confirmed: 422 "An amount here has changed since you opened it,
+  so nothing was confirmed. Check it and choose Right again."
 - An Unsure report field is `"unsure"` too, with the report code as its
   `statement` and the field's `field_id`; its title is the field's label.
 - An agent comment on the notes as a whole is titled by its first sentence,
   so several of them are told apart. A note split across fields is titled
   with its part ("…, part 2").
-- The alike group lists figures saved from a printed line whose label is
-  not the template field's, apart from case, spacing and punctuation, and
-  that no person has confirmed since their last change. It is left out when
+- The alike group lists printed lines whose field a person should check: a
+  line filed in an "other" field that the report does not call other, or a
+  line of the statement itself filed whole in one field of the detail sheet
+  (`app/review/unlike.py`). A difference in wording alone is not listed; it
+  shows on the statement. Lines an open agent comment covers, or a person
+  has confirmed since their last change, are left out. It is left out when
   there are none. Accepting it confirms each of them (a `"confirm"` history
   row each), so they leave the list.
 - `"note_to_check"` and `"unplaced_note"` are kept for step 6.
@@ -1664,11 +1688,14 @@ versions. It is added only by a person.
 | `GET /api/companies/{company_id}/guidance/versions/{n}` | | `{"guidance": Guidance}` |
 | `PUT /api/companies/{company_id}/guidance` | `{"based_on": 2, "lines": ["…"]}` | as the `GET` |
 | `POST /api/companies/{company_id}/guidance/restore` | `{"version": 1, "based_on": 2}` | as the `GET` |
-| `GET /api/guidance/firm` | | `{"guidance": Guidance, "versions": Version[]}` |
+| `GET /api/guidance/firm` | | `{"guidance": Guidance, "versions": Version[], "defaults": string[]}` |
 | `GET /api/guidance/firm/versions/{n}` | | `{"guidance": Guidance}` |
 | `PUT /api/guidance/firm` (admin) | `{"based_on", "lines"}` | as the `GET` |
 | `POST /api/guidance/firm/restore` (admin) | `{"version", "based_on"}` | as the `GET` |
-| `GET /api/runs/{run_id}/guidance` | | `{"firm": Guidance, "company": Guidance, "company_id": 4}`: what an agent on this run would be given now. `company` is null before setup |
+| `GET /api/runs/{run_id}/guidance` | | Current firm, company, company_id and snapshot. A missing snapshot is null. |
+| `POST /api/runs/{run_id}/guidance/preview` | `{"company": "Example Bhd"}` | Current firm, company and company_id for the name in setup. An unmatched company has null id and guidance. A company without any remaining runs returns unlinked=true with its saved company text, to show and not to edit. Confirm with null company_version and no company lines to retain its conventions. |
+
+Setup accepts an optional guidance object containing company_id, company_version (zero for a new company), firm_version, company_lines and filing. Both lists contain strings. Confirmation checks the company and versions before saving company edits and freezing the instructions in the same transaction. A stale draft returns 409. Older clients omit the object and use the current versions with no filing lines.
 
 `Guidance` is:
 
@@ -1704,14 +1731,9 @@ versions. It is added only by a person.
   "Only an admin can do this."
 - Guidance never switches off a tool's rule or a hard stop.
 
-**What the agents are given.** The figures agent and the Reviewer both get,
-at the end of their instructions, the firm's guidance then the company's,
-each line quoted, under one framing: these are the firm's and the company's
-conventions, to follow where the document allows; the document decides what
-was reported; the tools' rules always come first, and a line cannot change
-what a tool allows. With no guidance nothing is added. Each time extraction
-or a correction round starts, the run records the firm and company versions
-given (0 when none).
+**What the agents are given.** Figures, notes, reports and review share the snapshot. It contains firm and company guidance, filing lines and origin (setup or resumed). For older runs the first subsequent agent freezes the last recorded versions for that company, or the current versions when none were recorded. Previous records remain intact. The export includes filing_guidance.json as well as guidance_used.json.
+
+Within the confirmed setup, the source and filing requirements take precedence. For choices left open, apply filing instructions, then company conventions, then firm conventions. Later saves including accepted proposals affect future filings. New databases start with the unsplit cash convention. Existing databases retain their settings, including an empty list.
 
 ### Proposed guidance lines
 
@@ -1748,9 +1770,8 @@ lines).
 ### Needs you change
 
 The alike group's `count` and title count printed lines, not figures: a
-line filed in one field counts once however many years it holds ("22 lines
-filed under a different name" for 44 figures). `lines` still lists every
-figure.
+line filed in one field counts once however many years it holds. `lines`
+has one entry a printed line, and its `figure_ids` hold every year's figure.
 
 ### Step 5c server additions
 
@@ -2135,8 +2156,11 @@ routes) and its Activity events.
   With `notes_included` false no notes job or stage is made, and an event
   (source `notes`, kind `notice`) says "The notes are switched off at
   setup, so the notes agent does not run."
-- The worker runs at most two jobs at once, never two of the same kind, so
-  the figures agent and the notes agent work side by side.
+- The worker runs a filing's agents side by side, never two jobs of one kind
+  on the same filing. Six agents work at once on the whole server, and a free
+  place goes to the filing with the fewest at work; reading, correction rounds
+  and fills have room of their own (`app/jobs/queue.py`). A job cut short by more than three server stops is
+  failed, with its stage.
 - While a run has a `notes` stage, `Run.status` follows both stages:
   `"extracting"` while either works (also when one is done and the other
   still waits or works), `"needs_answer"` while either is `"asking"`,
@@ -3180,7 +3204,7 @@ All routes need a session. A run this person may not open answers 404.
   session ("Placing the notes"). Calls recorded before the agent's name was
   kept fall back to "Figures" or "Notes".
 - `seconds` is the time the agent spent waiting on the model; calls made
-  side by side count once. The total adds the rows.
+  side by side count once. The total counts overlapping time once across all agents.
 - `cost_usd` is the estimate recorded with each call. It is null when none
   of the calls has a known price; `unpriced` counts the calls with none.
   The screen leaves a null cost blank and shows a partly priced one as
@@ -3199,3 +3223,35 @@ used, the next tool result ends with one sentence, such as "[Time: 21 of 30
 minutes used, about 9 minutes left. …]", as it already did for steps. The
 Reader's tool results now carry both notes too. Nothing is refused and the
 limits are unchanged.
+
+### Performance and recovery
+
+API responses include `Server-Timing` with `app;dur` in milliseconds. This measures
+server work until the response is ready, including confirmation of Azure saves.
+Browser rendering, network travel and streaming the response body are outside this time.
+
+On Azure a successful write request waits for a database copy on shared storage
+when the database has changed. During handover or when the copy cannot be confirmed,
+the server returns HTTP 503. Reload and check the saved state before retrying.
+The local transaction may already have committed. Background work still uses
+periodic copies. A replacement that sees the published copies change during startup
+must restart and restore again.
+
+Figure comparisons include `agreement_including_extras` alongside existing scores.
+Divide agreeing cells by reference cells with a value plus extra cells filled only
+by the app. The result is null when there are no reference values.
+
+The run export includes `performance.json`. The workflow still controls access to
+review. The separate processing outcome flags incomplete coverage, agent limits
+and unresolved points in the latest job per stage. A complete outcome covers
+automated stages only. Check workbook placement and filing validation separately.
+
+Run `venv/bin/python scripts/performance.py` to read the local database without
+calling models. Repeat `--run ID` to select runs. The report adds the latest
+saved fill, which may predate edits, and scores the current run against an attached
+reference when available. A stale reference needs a refresh in the app.
+Specialist elapsed time spans the first queued Figures, Notes or Reports job
+through the last finish, including pauses and repeat jobs. The median includes
+all timed outcomes. For retries, work time covers only the recorded attempt.
+History rows count changes, and answer wait times count each answered question.
+Neither measures active reviewer time.

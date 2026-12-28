@@ -23,9 +23,23 @@ export interface DetailProps {
   onChanged: () => Promise<void>;
   onSelect: (selection: Selection) => void;
   onComment: (text: string, scope: CommentScope) => Promise<void>;
+  /** The figures each review item asks about at once, by item: Right on one answers the others with it. */
+  together?: number[][];
   /** Right was saved: the review panel moves on to the next item for review. */
   onConfirmed?: () => void;
 }
+
+/** The other figures a review item asks about along with this one, or none. */
+export const otherYears = (together: number[][] | undefined, figureId: number | null | undefined): number[] =>
+  (figureId == null ? undefined : together?.find((ids) => ids.includes(figureId)))?.filter((id) => id !== figureId) ?? [];
+
+/** The amounts on screen for the figures Right answers, so the server refuses when one has changed since. */
+export const amountsShown = (row: StatementRow, figureId: number, also: number[]): Record<number, number | null> =>
+  Object.fromEntries(Object.values(row.cells).filter((c) => c.figure_id !== null && (c.figure_id === figureId || also.includes(c.figure_id))).map((c) => [c.figure_id, c.value]));
+
+/** What the agent said about the other years this answer covers, where it is not what it said about this one. */
+export const otherReasons = (row: StatementRow, cell: Cell | undefined, also: number[]): string[] =>
+  [...new Set(Object.values(row.cells).filter((c) => c.figure_id !== null && also.includes(c.figure_id) && c.reason && c.reason !== cell?.reason).map((c) => c.reason))];
 
 /** Done on an agent's comment, shown where it points. */
 export function AgentComments({ runId, comments, onChanged, label = "Agent" }: { runId: number; comments: Comment[]; onChanged: () => Promise<void>; label?: string }) {
@@ -120,7 +134,7 @@ function FromWorkbook({ cell, busy, onKeep }: { cell: Cell; busy: boolean; onKee
 
 /** One figure: its value (editable by a person), its field, the agent's doubts, and Right or Wrong. */
 export function FigureDetail({ row, column, sheetLink = null, ...props }: DetailProps & { row: StatementRow; column: StatementColumn; sheetLink?: ReactNode }) {
-  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed } = props;
+  const { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment, onConfirmed, together } = props;
   const toast = useToast();
   const cell = row.cells[column.key];
   const place = cellPlace(statement, row, column);
@@ -137,6 +151,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
   const [verdict, setVerdict] = useState<"" | "right" | "wrong">("");
   const [typed, setTyped] = useState(formatAmount(cell?.value));
   const [error, setError] = useState("");
+  const [refused, setRefused] = useState("");   // why Right was refused: it stays while the new amount loads
   // A figure with no source line (a blank template field, or one cleared of its line) needs its
   // page, and may take the line as printed, before the store will save it.
   const needsSource = editable && row.page === null;
@@ -148,16 +163,25 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     setError("");
   }, [cell?.value, cell?.figure_id]);
 
-  useEffect(() => setVerdict(""), [place.concept_uuid, place.period, place.entity_scope]);
+  useEffect(() => {
+    setVerdict("");
+    setRefused("");
+  }, [place.concept_uuid, place.period, place.entity_scope]);
 
-  async function act(work: () => Promise<unknown>): Promise<boolean> {
+  /** `reload`: also after a refusal, so the person sees what changed. */
+  async function act(work: () => Promise<unknown>, reload = false): Promise<boolean> {
     setError("");
+    setRefused("");
     try {
       await work();
       await onChanged();
       return true;
     } catch (failure) {
-      setError(errorMessage(failure));
+      if (reload) {
+        setVerdict("");
+        setRefused(errorMessage(failure));
+        await onChanged();
+      } else setError(errorMessage(failure));
       return false;
     }
   }
@@ -186,9 +210,10 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
     });
   }
 
+  const also = otherYears(together, cell?.figure_id);
   function choose(next: "right" | "wrong") {
     setVerdict(next);
-    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!)).then((saved) => saved && onConfirmed?.());
+    if (next === "right" && cell?.figure_id) void act(() => api.confirmFigure(runId, cell.figure_id!, also, agentComments.map((c) => c.id), amountsShown(row, cell.figure_id!, also)), true).then((saved) => saved && onConfirmed?.());
   }
 
   return (
@@ -240,9 +265,9 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
         </>
       )}
       <SourceLine kind={statement.source_kind} place={sourcePlace(statement.source_kind, row, row.page, cell?.source_cell)} />
-      {error && (
+      {(error || refused) && (
         <p className="error" role="alert">
-          {error}
+          {error || refused}
         </p>
       )}
       {editable && cell?.figure_id && (
@@ -258,7 +283,10 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
           }}
         />
       )}
-      {cell?.certainty === "unsure" && cell.reason && <p className="why">{cell.reason}</p>}
+      {cell?.reason && <p className="why">{cell.reason}</p>}
+      {otherReasons(row, cell, also).map((reason) => (
+        <p className="why" key={reason}>{reason}</p>
+      ))}
       {cell && fromWorkbook && <FromWorkbook cell={cell} busy={busy} onKeep={() => cell.figure_id && void act(() => api.confirmFigure(runId, cell.figure_id!))} />}
       {cell?.lines_sum !== null && cell?.lines_sum !== undefined && cell.lines_sum !== cell.value && (
         <p className="why">The lines saved under it add up to {formatAmount(cell.lines_sum)}.</p>
@@ -267,9 +295,9 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
       <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
       {!busy && editable && cell?.figure_id && (
         <div className="frow">
-          <span>This figure</span>
+          <span>{also.length ? "Both years" : "This figure"}</span>
           <Segmented
-            label="This figure"
+            label={also.length ? "Both years" : "This figure"}
             options={[
               { value: "right", label: "Right" },
               { value: "wrong", label: "Wrong" },
@@ -286,6 +314,7 @@ export function FigureDetail({ row, column, sheetLink = null, ...props }: Detail
           chips
           scoped={row.kind === "line"}
           focus={verdict === "wrong"}
+          draftKey={`xbrl-comment:${runId}:fig:${row.concept_uuid}:${column.key}`}
           onAdd={async (text, scope) => {
             await onComment(text, scope);
             setVerdict("");

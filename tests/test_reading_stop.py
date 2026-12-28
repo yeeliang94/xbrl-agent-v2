@@ -29,8 +29,9 @@ def signed_in(client):
 
 def upload(client, pages: int = PAGES) -> int:
     doc = pymupdf.open()
-    for _ in range(pages):
+    for number in range(1, pages + 1):
         pdf_samples.add_text_page(doc)
+        doc[-1].insert_text((60, 820), f"Page {number}", fontsize=8)   # identical pages would share a reading
     data = doc.tobytes()
     doc.close()
     response = client.post("/api/runs", files={"file": ("t.pdf", io.BytesIO(data), "application/pdf")})

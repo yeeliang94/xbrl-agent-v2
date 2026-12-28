@@ -247,17 +247,39 @@ describe("Settings page", () => {
       }),
     );
     show(admin, "General");
-    fireEvent.change(await screen.findByLabelText("Add to firm guidance"), { target: { value: "Goods in transit are part of inventories." } });
-    fireEvent.click(screen.getByRole("button", { name: "Add" }));
-    expect(await screen.findByText("Goods in transit are part of inventories.")).toBeInTheDocument();
+    fireEvent.change(await screen.findByLabelText("Firm conventions"), { target: { value: "Leave non-controlling interest blank when the report prints no split.\nGoods in transit are part of inventories." } });
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Firm conventions saved.")).toBeInTheDocument();
     expect(puts).toEqual([{ based_on: 1, lines: ["Leave non-controlling interest blank when the report prints no split.", "Goods in transit are part of inventories."] }]);
+  });
+
+  it("puts the default back for review and saves it only on Save changes", async () => {
+    const puts: unknown[] = [];
+    mockFetch(
+      routes({
+        "GET /api/guidance/firm": { body: { guidance: firm(["Old line."]), versions: [], defaults: ["Default line."] } },
+        "PUT /api/guidance/firm": (init: RequestInit | undefined) => {
+          const body = JSON.parse(String(init?.body));
+          puts.push(body);
+          return { body: { guidance: firm(body.lines, 2), versions: [] } };
+        },
+      }),
+    );
+    show(admin, "General");
+    await screen.findByDisplayValue("Old line.");
+    fireEvent.click(screen.getByRole("button", { name: "Restore default" }));
+    expect(screen.getByLabelText("Firm conventions")).toHaveValue("Default line.");
+    expect(puts).toEqual([]);
+    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
+    expect(await screen.findByText("Firm conventions saved.")).toBeInTheDocument();
+    expect(puts).toEqual([{ based_on: 1, lines: ["Default line."] }]);
   });
 
   it("shows firm guidance read-only to someone who is not an admin", async () => {
     mockFetch(routes());
     show(member, "General");
     expect(await screen.findByText("Leave non-controlling interest blank when the report prints no split.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("Add to firm guidance")).toBeNull();
+    expect(screen.queryByLabelText("Firm conventions")).toBeNull();
     expect(screen.queryByRole("button", { name: /^Remove/ })).toBeNull();
   });
 });

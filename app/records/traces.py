@@ -240,7 +240,9 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
                 written.append(arcname)
 
             put("version.txt", version_text())   # which build made these records
+            from app.runs.performance import summary
             put("run.json", _run_record(conn, run_id))
+            put("performance.json", summary(conn, run_id))
             put("events.json", [_parsed(e, "data_json") for e in _rows(
                 conn, "SELECT * FROM events WHERE run_id = ? ORDER BY id", (run_id,))])
             calls = _rows(conn, "SELECT * FROM model_calls WHERE run_id = ? ORDER BY id", (run_id,))
@@ -264,6 +266,8 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
             put("comments.json", comment_rows)
             put("rounds.json", round_rows)
             put("scope_questions.json", scope_answer.questions(conn, run_id))
+            from app.guidance import filing
+            put("filing_guidance.json", filing.read(conn, run_id))
             put("guidance_used.json", framing.used(conn, run_id))
             put("fills.json", _fills(conn, run_id))
             put("starting_workbook.json", _starting(conn, run_id))
@@ -281,6 +285,8 @@ def build(conn: sqlite3.Connection, run_id: int, *, include_pdf: bool) -> Path:
             for source, relative in _files_in(transcripts):
                 put_file(source, f"transcripts/{relative}")
             for source, relative in _files_in(run_folder):
+                if relative.startswith("conversations/"):
+                    continue   # kept only to carry interrupted work on (app/agents/resume.py); its transcript is above
                 if source in skip or _UPLOAD_NAME.match(relative):
                     continue   # an uploaded file, even an earlier copy, goes in only when asked for
                 put_file(source, f"records/{relative}")

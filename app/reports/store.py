@@ -64,6 +64,19 @@ class FieldWrite:
 
 # Checks --------------------------------------------------------------------
 
+def setup_key(conn: sqlite3.Connection, run_id: int) -> tuple:
+    """Only these scope answers change the reports agent's instructions or fields."""
+    row = conn.execute("SELECT r.standard, r.level, s.year_end FROM runs r "
+                       "LEFT JOIN run_setup s ON s.run_id = r.id WHERE r.id = ?", (run_id,)).fetchone()
+    return tuple(row) if row else ()
+
+
+def replaced(conn, run_id: int, job_id: Optional[int], setup: tuple) -> bool:
+    return setup_key(conn, run_id) != setup or (job_id is not None and conn.execute(
+        "SELECT 1 FROM jobs WHERE run_id = ? AND kind = 'reports' AND id > ?", (run_id, job_id)
+    ).fetchone() is not None)
+
+
 def _standard(conn: sqlite3.Connection, run_id: int) -> str:
     run = conn.execute("SELECT standard FROM runs WHERE id = ?", (run_id,)).fetchone()
     if run is None:
@@ -153,7 +166,10 @@ def _row(conn: sqlite3.Connection, run_id: int, report: str, element_id: str) ->
 def _state(row: Optional[sqlite3.Row]) -> Optional[dict]:
     if row is None:
         return None
-    return {"status": row["status"], "value": row["value"],
+    # Only a person's clear means the workbook cell must be blanked. A setup reset
+    # keeps the revision and history, but must be assessed again before the fill.
+    reset = row["status"] == "cleared" and row["actor_kind"] == "agent"
+    return {"status": "not_assessed" if reset else row["status"], "value": row["value"],
             "blocks": json.loads(row["blocks_json"]) if row["blocks_json"] else None, "reason": row["reason"],
             "pages": json.loads(row["pages_json"]), "revision": row["revision"], "actor_kind": row["actor_kind"],
             "updated_by": row["updated_by"]}
@@ -201,6 +217,15 @@ def _write(conn: sqlite3.Connection, run_id: int, f: ReportField, new: dict, act
 
 
 # Writes --------------------------------------------------------------------
+
+def reset_agent_fields(conn: sqlite3.Connection, run_id: int) -> None:
+    """Use the old catalogue while its fields are still addressable."""
+    for row in conn.execute("SELECT report, element_id FROM report_fields WHERE run_id = ? "
+                            "AND actor_kind = 'agent' AND status != 'cleared'", (run_id,)).fetchall():
+        f = _field(conn, run_id, row["report"], row["element_id"])
+        _write(conn, run_id, f, {"status": "cleared", "reason": "The filing setup changed.", "pages": []},
+               Actor("agent", "reports"), "clear", None)
+
 
 def save_field(conn: sqlite3.Connection, run_id: int, report: str, field: str, write: FieldWrite, actor: Actor, *,
                expected_revision: Optional[int] = None) -> dict:
@@ -298,7 +323,8 @@ def not_assessed(conn: sqlite3.Connection, run_id: int) -> list[ReportField]:
     """The fields of the three reports with no assessment yet."""
     standard = _standard(conn, run_id)
     done = {(r["report"], r["element_id"]) for r in conn.execute(
-        "SELECT report, element_id FROM report_fields WHERE run_id = ?", (run_id,))}
+        "SELECT report, element_id FROM report_fields WHERE run_id = ? "
+        "AND NOT (status = 'cleared' AND actor_kind = 'agent')", (run_id,))}
     return [f for report in REPORTS for f in report_fields(report, standard) if (report, f.element_id) not in done]
 
 

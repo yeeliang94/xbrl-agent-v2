@@ -97,6 +97,7 @@ CREATE TABLE IF NOT EXISTS jobs (
                      'queued', 'working', 'retry', 'done', 'failed')),
     attempts     INTEGER NOT NULL DEFAULT 0,
     max_attempts INTEGER NOT NULL DEFAULT 3,
+    restarts     INTEGER NOT NULL DEFAULT 0,             -- how often a server stop cut it short
     run_after    TEXT NOT NULL,                          -- not claimed before this time
     last_error   TEXT,
     run_id       INTEGER REFERENCES runs(id) ON DELETE CASCADE,
@@ -171,6 +172,7 @@ CREATE TABLE IF NOT EXISTS pages (
     content_json   TEXT,                                 -- the page's structured text (app/reading/content.py); null until read
     read_at        TEXT,
     read_error     TEXT,                                 -- a plain sentence when the page could not be read
+    reading_key    TEXT,                                 -- fingerprint of the picture, text layer and how it was read
     PRIMARY KEY (document_id, page)
 );
 
@@ -198,7 +200,8 @@ CREATE TABLE IF NOT EXISTS model_calls (
     duration_ms   INTEGER,                               -- how long the call took, when measured
     error         TEXT,                                  -- the full error of a failed call (never shown to people)
     created_at    TEXT NOT NULL,
-    agent         TEXT                                   -- the agent run as a person names it, e.g. "Placing the notes" (run cost)
+    agent         TEXT,                                  -- the agent run as a person names it, e.g. "Placing the notes" (run cost)
+    cache_write_tokens INTEGER NOT NULL DEFAULT 0        -- input written to Claude's cache (priced higher)
 );
 CREATE INDEX IF NOT EXISTS ix_model_calls_run ON model_calls(run_id);
 
@@ -348,7 +351,8 @@ CREATE TABLE IF NOT EXISTS run_setup (
     unit              TEXT NOT NULL DEFAULT 'RM',        -- the report's unit, as printed (RM, RM'000)
     year_end          TEXT,                              -- YYYY-MM-DD, confirmed at setup
     notes_included    INTEGER NOT NULL DEFAULT 1,        -- 0: the person switched the notes off at setup
-    policies          TEXT NOT NULL DEFAULT 'whole'      -- the accounting policies note: whole, by_topic, as_last_year
+    policies          TEXT NOT NULL DEFAULT 'whole',     -- the accounting policies note: whole, by_topic, as_last_year
+    version           INTEGER NOT NULL DEFAULT 1         -- bumped each time a scope answer changes the setup
 );
 
 -- The confirmed layout of each statement in a run.
@@ -630,7 +634,8 @@ CREATE TABLE IF NOT EXISTS comments (
     created_at        TEXT NOT NULL,
     updated_at        TEXT NOT NULL,
     closed_by         TEXT,                              -- who accepted, undid or marked it done
-    report_id         INTEGER                            -- a comment on the notes about one report (note_reports.id)
+    report_id         INTEGER,                           -- a comment on the notes about one report (note_reports.id)
+    several           INTEGER NOT NULL DEFAULT 0         -- 1: asks about more fields than its target, so only Done closes it
 );
 CREATE INDEX IF NOT EXISTS ix_comments_run ON comments(run_id, status);
 
@@ -847,4 +852,14 @@ CREATE TABLE IF NOT EXISTS issues (
     file_path      TEXT,                                 -- relative to the output folder
     created_at     TEXT NOT NULL,
     updated_at     TEXT NOT NULL
+);
+
+-- References immutable guidance versions, including zero (no prior save).
+CREATE TABLE IF NOT EXISTS filing_guidance (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id) ON DELETE CASCADE,
+    company_id INTEGER REFERENCES companies(id),
+    firm_version INTEGER NOT NULL,
+    company_version INTEGER NOT NULL,
+    filing_json TEXT NOT NULL,
+    origin TEXT NOT NULL
 );

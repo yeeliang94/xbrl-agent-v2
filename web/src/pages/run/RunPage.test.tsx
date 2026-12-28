@@ -91,6 +91,35 @@ describe("Run screen", () => {
     expect(await screen.findByRole("button", { name: "Total equity and liabilities, Last year" })).toHaveAttribute("aria-pressed", "true");
   });
 
+  it("answers both years of a line with one Right", async () => {
+    const asked = comment({ id: 9, author_kind: "agent", text: "Is this a deposit?", target: { ...comment().target, kind: "line", concept_uuid: "orecv", period: null, figure_id: null } });
+    const both = { ...needs, items: needs.items.map((i) => (i.kind === "unsure" ? { ...i, title: "Other receivables", figure_ids: [18, 19] } : i)) };
+    const fetch = mockFetch(routes({}, { "GET /api/runs/1/needs-you": { body: both }, "GET /api/runs/1/comments": { body: { comments: [asked] } }, "POST /api/runs/1/figures/18/confirm": { body: { figure: {} } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Other receivables"));
+    // The agent's comment on the whole line is part of this question, so it shows before Right closes it.
+    expect(await screen.findByText("Is this a deposit?")).toBeInTheDocument();
+    fireEvent.click(within(await screen.findByRole("radiogroup", { name: "Both years" })).getByRole("radio", { name: "Right" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/figures/18/confirm")).toHaveLength(1));
+    expect(JSON.stringify(posts(fetch, "/api/runs/1/figures/18/confirm")[0])).toContain("19");
+  });
+
+  it("sends the amounts it showed with Right, and says so when one has changed since", async () => {
+    const refusal = "An amount here has changed since you opened it, so nothing was confirmed. Check it and choose Right again.";
+    const fetch = mockFetch(routes({}, { "POST /api/runs/1/figures/18/confirm": { status: 422, body: { detail: refusal } } }));
+    render(<RunPage runId={1} user={admin} />);
+    fireEvent.click(await screen.findByText("Other receivables, this year"));
+    const loads = () => fetch.mock.calls.filter(([u]) => String(u).startsWith("/api/runs/1/statements/SOFP")).length;
+    const right = await screen.findByRole("radio", { name: "Right" });
+    const before = loads();
+    fireEvent.click(right);
+    expect(await screen.findByText(refusal)).toBeInTheDocument();
+    const shown = sofp.rows.flatMap((r) => Object.values(r.cells)).find((c) => c.figure_id === 18)!;
+    expect(JSON.stringify(posts(fetch, "/api/runs/1/figures/18/confirm")[0])).toContain(String(shown.value));
+    await waitFor(() => expect(loads()).toBeGreaterThan(before));
+    expect(right).toHaveAttribute("aria-checked", "false");
+  });
+
   it("opens a failed check on its line in the template, with the check's explanation", async () => {
     const fetch = mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);
@@ -752,7 +781,7 @@ describe("Run screen", () => {
       mockFetch(routes({ comments: [line], rounds: [round()] }, { "GET /api/runs/1/guidance": { status: 500, body: { detail: "The guidance could not be read." } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByRole("heading", { name: "Add to guidance for this company?" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Use for future filings of this company?" })).toBeInTheDocument();
       expect(screen.getByText("The guidance could not be read.")).toBeInTheDocument();
     });
 
@@ -763,7 +792,7 @@ describe("Run screen", () => {
       const fetch = mockFetch(routes({ comments: [proposed], rounds: [round()] }, { ...company([], 2), "POST /api/runs/1/comments/4/guidance": { body: { guidance: guidance([proposed.proposed_guidance!], 3), versions: [], comment: proposed } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByRole("heading", { name: "Add to guidance for this company?" })).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Use for future filings of this company?" })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Add to guidance" }));
       await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/4/guidance")).toEqual([{ based_on: 2 }]));
     });
@@ -804,7 +833,7 @@ describe("Run screen", () => {
       const fetch = mockFetch(routes({ comments: [added], rounds: [round()] }, { ...company([proposed.proposed_guidance!], 3), "POST /api/companies/4/guidance/restore": { body: { guidance: guidance([], 4), versions: [] } } }));
       render(<RunPage runId={1} user={admin} />);
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
-      expect(await screen.findByText("Added to guidance for this company")).toBeInTheDocument();
+      expect(await screen.findByText("Saved for future filings of this company")).toBeInTheDocument();
       fireEvent.click(screen.getAllByRole("button", { name: "Undo" })[0]);
       await waitFor(() => expect(posts(fetch, "/api/companies/4/guidance/restore")).toEqual([{ version: 2, based_on: 3 }]));
     });

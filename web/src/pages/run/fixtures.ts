@@ -49,8 +49,8 @@ export const needs: NeedsYou = {
     { kind: "failed_check", title: "Total assets equal total equity and liabilities", message: checks[0].message, check: "sofp_balance", statement: "SOFP", concept_uuid: "tel", period: "PY", entity_scope: "Company", figure_id: 41 },
     { kind: "unsure", title: "Other receivables, this year", message: "Note 11 includes 42,000 due from a director.", statement: "SOFP", concept_uuid: "orecv", period: "CY", entity_scope: "Company", figure_id: 18 },
     {
-      kind: "alike", title: "1 line filed under a different name", message: "For example “Cash and bank balances” filed as Cash and cash equivalents.", count: 1,
-      lines: [{ figure_id: 7, printed_label: "Cash and bank balances", field_label: "Cash and cash equivalents", statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company" }],
+      kind: "alike", title: "Check the field of 1 line", message: "For example “Cash and bank balances” filed as Cash and cash equivalents.", count: 1,
+      lines: [{ figure_id: 7, figure_ids: [7], printed_label: "Cash and bank balances", field_label: "Cash and cash equivalents", statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company" }],
     },
   ],
   passed: 214,

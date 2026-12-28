@@ -25,6 +25,7 @@ from app.notes import blocks as note_blocks, render, store
 from app.notes.coverage import MAX_PREVIEWS
 from app.notes.state import NotesDeps
 from app.notes.tools import actor
+from app.scope.fields import STALE_SETUP, setup_changed
 from app.utils.atomic_io import write_bytes_atomic
 from app.utils.paths import output_dir
 
@@ -34,7 +35,7 @@ MAX_PREVIEW_PICTURES = 12
 LOOKS = {
     "block": ("bold", "italic", "underline", "align", "indent"),
     "table": ("frame", "font_pt"),
-    "row": ("role", "indent", "bold", "shaded", "line_below"),
+    "row": ("role", "indent", "bold", "italic", "shaded", "line_below"),
     "column": ("role", "width", "align"),
     "cell": ("bold", "italic", "underline", "align", "valign"),
 }
@@ -70,7 +71,8 @@ class LookChange(BaseModel):
     font_pt: Optional[float] = Field(default=None, description="8 to 14, only when the preview says the table is "
                                                                "too wide.")
     unsure: list[str] = Field(default_factory=list, description="Looks you could not tell from the page, such as "
-                                                                "line_below; the house style draws them.")
+                                                                "line_below; the house style draws them, whatever value is "
+                                                                "given.")
 
 
 def not_mine(deps: NotesDeps, note_id: int) -> str:
@@ -96,6 +98,16 @@ def _apply_to(obj: dict, values: dict, unsure: list[str], change: LookChange) ->
     obj["unsure"] = sorted((set(obj.get("unsure", [])) - set(values)) | set(unsure))
 
 
+def _apply_row(row: dict, values: dict, change: LookChange) -> None:
+    """A row's look. Italic is kept on the cells, so a row set in italics sets each of its cells."""
+    if "italic" in values or "italic" in change.unsure:
+        for cell in row["cells"]:
+            _apply_to(cell["look"], {k: v for k, v in values.items() if k == "italic"},
+                      [k for k in change.unsure if k == "italic"], change)
+    _apply_to(row, {k: v for k, v in values.items() if k != "italic"},
+              [k for k in change.unsure if k != "italic"], change)
+
+
 def _apply(blocks: list[dict], change: LookChange) -> Optional[str]:
     """Apply one change to the note's block list in place, or say in one sentence why it cannot be."""
     block = next((b for b in blocks if b["id"] == change.block.strip().lower()), None)
@@ -113,6 +125,7 @@ def _apply(blocks: list[dict], change: LookChange) -> Optional[str]:
         return f"{wrong[0]} is not a look of a {target}; a {target} takes {', '.join(allowed)}."
     if not values and not change.unsure:
         return "Give at least one look value."
+    values = {k: v for k, v in values.items() if k not in change.unsure}   # the house style draws an unsure look
     if target == "row" and values.get("role") not in (None, *ROW_ROLES):
         return f"A row's role is {', '.join(ROW_ROLES)}."
     if target == "column" and values.get("role") not in (None, *COLUMN_ROLES):
@@ -136,7 +149,7 @@ def _apply(blocks: list[dict], change: LookChange) -> Optional[str]:
         return f"Name the columns, numbered from 1, for a {target} change."
     if target == "row":
         for r in change.rows:
-            _apply_to(block["rows"][r - 1], values, change.unsure, change)
+            _apply_row(block["rows"][r - 1], values, change)
     elif target == "column":
         for c in change.columns:
             _apply_to(block["columns"][c - 1], values, change.unsure, change)
@@ -161,7 +174,7 @@ def apply_looks(conn, run_id: int, note_id: int, changes: list[LookChange], who:
 def set_look(ctx: RunContext[NotesDeps], changes: list[LookChange], note: Optional[str] = None) -> str:
     """Set the look of placed notes: look values only, never words. A heading, paragraph or list takes
     bold, italic, underline, align and indent; a table takes frame and font_pt; a row takes role, indent, bold,
-    shaded and line_below; a column takes role, width and align; a cell takes bold, italic, underline, align
+    italic, shaded and line_below; a column takes role, width and align; a cell takes bold, italic, underline, align
     and valign. List a look you could not tell from the page in unsure. All changes to one note are saved
     together; one that cannot apply leaves that note unchanged.
     `note`: one plain sentence for the person following the run: what you are doing and why."""
@@ -178,6 +191,8 @@ def set_look(ctx: RunContext[NotesDeps], changes: list[LookChange], note: Option
             continue
         try:
             with db.connect(immediate=True) as conn:
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 problem = apply_looks(conn, deps.run_id, note_id, group, actor(deps), deps.outline.readable(note or ""))
             if problem:
                 out.append(f"- Note id {note_id}: not changed. {problem}")
@@ -193,6 +208,20 @@ def set_look(ctx: RunContext[NotesDeps], changes: list[LookChange], note: Option
 
 
 # Preview ---------------------------------------------------------------------
+
+def _rules_drawn(notes: list[dict], asked: list[int]) -> str:
+    """The rules the picture holds, in words: a thin line is easy to miss in a picture of a whole page."""
+    out = []
+    for n in notes:
+        if n["id"] not in asked:
+            continue
+        for b in n["blocks"]:
+            rows = [f"{r['line_below']['style']} below row {i}" for i, r in enumerate(b.get("rows", []), 1)
+                    if r.get("line_below") and "line_below" not in r.get("unsure", [])]
+            if rows:
+                out.append(f"{b['id']}: {', '.join(rows)}")
+    return f" Rules drawn: {'; '.join(out)}." if out else ""
+
 
 def _preview_folder(run_id: int):
     return output_dir() / "runs" / f"run-{int(run_id)}" / "note-previews"
@@ -268,7 +297,8 @@ async def preview_note(ctx: RunContext[NotesDeps], note_ids: list[int], note: Op
                    if prepared.too_long else ""))
         left = ", ".join(f"note id {i}: {MAX_PREVIEWS - deps.previews[i]}" for i in asked)
         label = in_field[0]["field"]["label"]
-        out.append(f"{fid} {label} ({len(in_field)} note(s)): {size}.{_fit_advice(pv)} Previews left: {left}."
+        out.append(f"{fid} {label} ({len(in_field)} note(s)): {size}.{_fit_advice(pv)}{_rules_drawn(in_field, asked)}"
+                   f" Previews left: {left}."
                    + (f" Only its first {MAX_PREVIEW_PICTURES} pictures are shown." if cut else ""))
         for k, png in enumerate(pictures, 1):
             out += [f"=== {fid} as mTool gets it (picture {k} of {len(pictures)}) ===",
@@ -286,8 +316,9 @@ class Flag(BaseModel):
 
 
 def flag_formatting(ctx: RunContext[NotesDeps], flags: list[Flag]) -> str:
-    """Mark notes "Check formatting" for a person, with one sentence each on what still differs from the
-    source, for example something mTool cannot draw or that is still wrong after the previews."""
+    """Mark notes "Check formatting" for a person, with one sentence each on what is still wrong after the
+    previews. A flag puts the note in a person's list, so flag only what they should put right or what could
+    mislead a reader: a note that reads the same as the source, though drawn a little differently, needs none."""
     deps = ctx.deps
     if not flags:
         return "Give at least one note."
@@ -302,6 +333,8 @@ def flag_formatting(ctx: RunContext[NotesDeps], flags: list[Flag]) -> str:
             continue
         try:
             with db.connect(immediate=True) as conn:
+                if setup_changed(conn, deps.run_id, deps.setup_version):
+                    return "\n".join([*out, STALE_SETUP])
                 current = store.get_note(conn, deps.run_id, f.note_id)
                 store.set_look(conn, deps.run_id, f.note_id, current["blocks"], actor(deps),
                                format_state="check_formatting", format_reason=reason, reason=reason)

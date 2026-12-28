@@ -23,7 +23,7 @@ from app import db
 from app.agents import loop
 from app.documents import store as documents
 from app.jobs.queue import Job
-from app.jobs.worker import handler
+from app.jobs.worker import gives_up, handler
 from app.models import usage as model_usage
 from app.reading import reader, store, transcribe
 from app.reading.map_schema import statement_name
@@ -92,23 +92,40 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
 
         def save() -> None:
             with db.connect(immediate=True) as conn:
-                store.save_page(conn, run_id, result.page, result.content, result.error)
+                store.save_page(conn, run_id, result.page, result.content, result.error, result.reading_key)
         await transcribe.drained(save)
         if result.content is None:
             message = f"Page {result.page} could not be read: {result.error}"
         elif result.blank:
             message = f"Page {result.page} is blank."
+        elif result.reused_from:
+            # Worded like a read page, so the run screen counts it with them instead of a line each.
+            message = f"Read page {result.page} of {total} from an earlier reading of the same page."
         else:
             message = f"Read page {result.page} of {total}."
         await transcribe.drained(_event, run_id, job_id, "page", message,
-                                 {"page": result.page, "calls": result.calls, "done": done, "of": len(waiting)})
+                                 {"page": result.page, "calls": result.calls, "done": done, "of": len(waiting),
+                                  "reused_from": result.reused_from})
 
     try:
-        agent = transcribe.build_agent(model_id, model)
+        agent = transcribe.build_agent(model_id, model, run_id=run_id)
     except ValueError as exc:   # the model could not be built, e.g. a missing key
         raise _fail(run_id, job_id, str(exc)) from exc
+    def earlier(key: str):
+        with db.connect() as conn:
+            return store.earlier_reading(conn, run_id, key)
+
+    told = [float("-inf")]
+
+    async def on_wait(seconds: float) -> None:
+        if seconds >= loop.LONG_WAIT and time.monotonic() - told[0] >= 60:   # pages wait side by side: say it once
+            told[0] = time.monotonic()
+            await transcribe.drained(_event, run_id, job_id, "notice", "The model service is not answering. "
+                                     f"Trying again in {round(seconds)} seconds.")
+
     summary = await transcribe.transcribe_pages(agent, model_id, str(path), waiting, total, run_id=run_id,
-                                                on_page=on_page, should_stop=lambda: stop_requested(run_id))
+                                                reuse=earlier,
+                                                on_page=on_page, on_wait=on_wait, should_stop=lambda: stop_requested(run_id))
     with db.connect() as conn:
         progress = store.progress(conn, run_id)["pages"]
     logger.info("Run %s: transcription finished in %.0f s: %s read, %s blank, %s failed.", run_id,
@@ -139,7 +156,7 @@ def _report_map(run_id: int, job_id: Optional[int], doc_map: dict, open_points: 
         first, last = min(n["first_page"] for n in notes), max(n["last_page"] for n in notes)
         _event(run_id, job_id, "found", f"{len(notes)} notes, pages {first} to {last}.", pages=[first, last])
     if open_points:
-        _event(run_id, job_id, "notice", f"{counted(len(open_points), 'point')} about the notes list "
+        _event(run_id, job_id, "notice", f"{counted(len(open_points), 'point')} about the document map "
                f"{'is' if len(open_points) == 1 else 'are'} left for review.",
                {"open_points": open_points})
 
@@ -188,6 +205,11 @@ async def run_reading(run_id: int, job_id: Optional[int] = None, *, transcriptio
     _event(run_id, job_id, "finished", "The document map is saved. Setup is ready.",
            model_usage.run_totals(run_id))
     logger.info("Run %s: the read stage is done.", run_id)
+
+
+@gives_up(documents.READ_JOB)
+def give_up(job: Job, sentence: str) -> None:
+    _fail(int(job.run_id), job.id, sentence)
 
 
 @handler(documents.READ_JOB)

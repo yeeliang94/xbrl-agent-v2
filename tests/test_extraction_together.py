@@ -10,7 +10,7 @@ import pytest
 from pydantic_ai.messages import ModelResponse
 
 from app import db
-from app.extraction import agent, checking, job, progress, tools
+from app.extraction import accounting, agent, job, progress, tools
 from app.extraction.coverage import CoverageLine
 from app.reading import store as reading
 from app.runs.events import list_events
@@ -52,7 +52,7 @@ def test_one_agent_for_two_statements_sees_both_outlines_and_more_steps(two):
     assert ("The statements you fill are printed on these PDF pages: the statement of financial position on page 2; "
             "the statement of profit or loss on page 4.") in first
     assert "FP-s28 line: Plant and equipment" in first and "PL-s15 line:" in first
-    assert first.endswith("Fill each statement, check them, report coverage for each, then finish.")
+    assert first.endswith("Fill each statement, check them, save or explain the printed lines left, then finish.")
     assert deps.max_steps == agent.MAX_STEPS + agent.EXTRA_STEPS
     # It saves into either statement; a field of a statement it does not fill is refused.
     ctx = SimpleNamespace(deps=deps, run_step=1)
@@ -65,7 +65,7 @@ def test_one_agent_for_two_statements_sees_both_outlines_and_more_steps(two):
 def test_one_statement_is_the_step_4_case(two):
     deps, first = agent.build_deps(two, "SOFP")
     assert deps.statements == ("SOFP",) and deps.max_steps == agent.MAX_STEPS
-    assert [t for t in agent.TOOLS if t.__name__ == "report_coverage"] == [checking.report_coverage]
+    assert [t for t in agent.TOOLS if t.__name__ == "report_coverage"] == [accounting.report_coverage]
     assert "statements you fill" not in first
 
 
@@ -73,16 +73,16 @@ async def test_the_finish_is_refused_while_one_statement_is_not_covered(two):
     seen: list = []
     steps = [SAVES, ("run_checks", {}), ("report_coverage", {"lines": SOFP_LINES}),
              (FINAL, {"summary": "Saved both statements."}),
-             ("report_coverage", {"lines": SOFP_LINES + SOPL_LINES}),
+             ("report_coverage", {"lines": SOPL_LINES[1:]}),
              (FINAL, {"summary": "Saved both statements.", "unresolved": ["The test page prints no equity."]})]
     outcome, deps, _ = await agent.run_figures(two, ("SOFP", "SOPL"), "gpt-6-luna", model=script(steps, seen))
     assert outcome.status == "completed"
     first_cover, second_cover = returns(seen[-1], "report_coverage")
     assert "- SOFP: 2 of 2 printed lines accounted for." in first_cover
-    assert "- SOPL: 0 of 2 printed lines accounted for." in first_cover
-    assert "'Revenue' (page 4)" in first_cover
+    assert "- SOPL: 1 of 2 printed lines accounted for." in first_cover
+    assert "'Cost of sales' (page 4)" in first_cover and "'Revenue'" not in first_cover
     refused = str(returns(seen[-1], "final_result")[0])
-    assert refused.startswith("Not finished yet:") and "Coverage leaves 2 point(s) open" in refused
+    assert refused.startswith("Not finished yet:") and "'Cost of sales' (page 4)" in refused
     assert "- SOPL: 2 of 2 printed lines accounted for." in second_cover
     assert deps.coverage_open == [] and deps.covered == {"SOFP", "SOPL"}
     assert progress.covered(deps, completed=True) == ("SOFP", "SOPL")
@@ -96,13 +96,13 @@ def test_a_coverage_line_takes_its_statements_from_its_fields_and_may_serve_two(
         label="Plant and equipment", page=2, cy=1200)]), tools.FigureSave(field="PL-s15", lines=[
             tools.PrintedLine(label="Revenue", page=4, cy=5000)])])
     both = CoverageLine(label="Plant and equipment", page=2, action="written", fields=["FP-s28", "PL-s15"])
-    assert checking.statements_of(deps, both) == {"SOFP", "SOPL"}
+    assert accounting.statements_of(deps, both) == {"SOFP", "SOPL"}
     skipped = CoverageLine(label="Cost of sales", page=4, action="skipped", reason="x")
-    assert checking.statements_of(deps, skipped) == {"SOPL"}   # no field: the statement printed on its page
-    out = checking.report_coverage(ctx, [both, CoverageLine(label="Trade payables", page=2, action="written",
-                                                            fields=["CF-s10"])])
+    assert accounting.statements_of(deps, skipped) == {"SOPL"}   # no field: the statement printed on its page
+    out = accounting.report_coverage(ctx, [both, CoverageLine(label="Trade payables", page=2, action="written",
+                                                              fields=["CF-s10"])])
     assert "names CF-s10, which is not a field id in the outline" in out
-    assert deps.covered == {"SOFP", "SOPL"}
+    assert deps.covered == {"SOFP"}   # half the profit page is still open
 
 
 async def test_the_job_runs_one_agent_for_all_the_statements_of_an_entity(two):

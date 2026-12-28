@@ -166,6 +166,13 @@ def statement_view(conn: sqlite3.Connection, run_id: int, statement: str, order:
             "sheets": _sheets(conn, template_id, concepts)}
 
 
+def main_sheet(conn, template_id: str) -> Optional[str]:
+    """The sheet that holds the statement itself; any other holds its detail."""
+    names = [r[0] for r in conn.execute("SELECT DISTINCT sheet FROM template_slots WHERE template_id = ?",
+                                        (template_id,))]
+    return min(names, key=_sheet_rank, default=None)
+
+
 def _sheets(conn, template_id, concepts) -> list[dict]:
     """The template's sheets, face sheet first: each one's name, its own title (the label of its first row)
     and the fields on it. A face line that shows a sub-sheet total is on both sheets."""

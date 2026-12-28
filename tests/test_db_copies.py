@@ -373,3 +373,49 @@ def test_saving_resumes_when_a_failed_start_up_hands_it_back(tmp_path, folder):
     copies.claim(folder, "serving")      # ...then its start-up fails and hands it back
     assert saver.save_if_changed() is True
     assert saver.status()["saving"] is True
+
+
+def test_acknowledged_edit_is_in_the_copy_before_shutdown(tmp_path, folder):
+    live = _live(tmp_path)
+    copies.start_saving(live, folder)
+    _add_run(live, "saved")
+    assert copies.confirm_write()
+    next_live = tmp_path / "new" / "xbrl.db"
+    copies.restore(next_live, folder)
+    assert _runs(next_live) == ["saved"]
+    copies.claim(folder, "replacement")
+    assert not copies.can_write()
+    assert not copies.confirm_write()
+
+
+def test_replacement_cannot_publish_an_outdated_database(tmp_path, folder, monkeypatch):
+    names = iter(["serving", "starting"])
+    monkeypatch.setattr(copies, "container_id", lambda: next(names))
+    live = _live(tmp_path)
+    copies.start_saving(live, folder)
+    assert copies.confirm_write()
+    next_live = tmp_path / "new" / "xbrl.db"
+    before = copies.checkpoint(folder)
+    copies.restore(next_live, folder)
+    _add_run(live, "late edit")
+    assert copies.confirm_write()
+    with pytest.raises(RuntimeError, match="newer database"):
+        copies.start_saving(next_live, folder, restored_from=before)
+    assert copies.read_owner(folder) == "serving"
+    copies.restore(next_live, folder)
+    assert _runs(next_live) == ["late edit"]
+
+
+def test_azure_refuses_to_confirm_a_write_when_the_copy_fails(tmp_path, monkeypatch, catalogue_db):
+    from app.main import create_app
+
+    folder = _azure(tmp_path, monkeypatch, "serving")
+    _seed(folder, catalogue_db, "previous")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "owner@firm.com")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", PASSWORD)
+    with TestClient(create_app(start_worker=False)) as client:
+        monkeypatch.setattr(copies, "confirm_write", lambda: False)
+        response = client.post("/api/auth/login/password", json={"email": "owner@firm.com", "password": PASSWORD})
+        assert response.status_code == 503
+        assert "Reload and check" in response.json()["detail"]
+        assert client.get("/api/health").status_code == 200

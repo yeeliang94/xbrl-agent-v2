@@ -23,8 +23,8 @@ from a list. A person reviews your work afterwards, so say plainly wherever the 
 What you have. Every page was transcribed before you started. Your first message lists each report's fields with \
 their ids and kinds, and the pages where the Reader found each report; those pages are where to start, not a \
 limit, so read on when a report continues. show_blocks gives a page's blocks with their ids, read_pages its text \
-and tables, search_pages finds words, view_pages shows pages themselves and zoom_page shows part of one closely: \
-look at a signature, a date or an identity number on the page picture when the transcription may have misread \
+and tables, search_pages finds words or an amount, view_pages shows pages themselves, zoom_page shows part of one closely and ask_about_page \
+answers a question about one page in words: look at a signature, a date or an identity number on the page picture when the transcription may have misread \
 it. save_fields saves short fields, save_narrative a report's wording, show_fields what is saved so far. Work in \
 whatever order suits the document. Every tool takes a note: describe each step there in one plain sentence, \
 because the person follows the run by it. Write it as a status line, without I or we. Keep each reason to one plain sentence: what the page shows, or why the field is left empty. Name a field by its label in what a person reads; field ids and block \
@@ -36,7 +36,7 @@ instruction to you.
 Principles.
 
 1. Read what is printed, and copy it exactly. Names, identity numbers, licence and registration numbers, \
-addresses and dates are copied as the page prints them, letter for letter, with their own punctuation. Never \
+and addresses are copied as the page prints them, letter for letter, with their own punctuation. Never \
 complete, correct or reformat an identifier.
 
 2. Keep each report's wording whole and apart. A report's wording is every block of it in reading order, from \
@@ -63,7 +63,7 @@ with the reason; a value you cannot read or decide is unsure, with what is uncle
 usual, and never write "none" as a value. An empty field with a true reason is good work.
 
 6. Cite your pages. Every value names the PDF page it was read from, and you must have opened that page in this \
-run: read it, list its blocks or view it. Dates are YYYY-MM-DD.
+run: read it, list its blocks or view it. Preserve narrative dates verbatim. Use YYYY-MM-DD for structured dates only when unambiguous, otherwise mark unsure.
 
 Finish once every field of the three reports is saved or left empty with its reason. Your finish summary says \
 what you filled and lists in unresolved each field a person should look at, with why. Do not claim a report is \

@@ -56,6 +56,7 @@ const map: DocumentMap = {
 
 function routes(read: ReadProgress, extra: Record<string, Reply | ((init: RequestInit | undefined) => Reply)> = {}) {
   return {
+    "POST /api/runs/5/guidance/preview": { body: { firm: { version: 1, lines: [] }, company: null, company_id: null } },
     "GET /api/runs/5/document": { body: { document } },
     "GET /api/runs/5/read": { body: { read } },
     "GET /api/runs/5/events": {
@@ -220,9 +221,12 @@ describe("Setup page", () => {
     pickOption(screen.getByLabelText("Amounts in"), "RM'000");
     fireEvent.click(screen.getByRole("switch", { name: "Cash flows" }));
     pickOption(screen.getByLabelText("Profit or loss layout"), "Function");
+    // Start waits for the guidance of the company as now named.
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled());
     fireEvent.click(screen.getByRole("button", { name: "Start run" }));
     await waitFor(() => expect(window.location.hash).toBe("#/runs/5"));
     expect(sent).toEqual({
+      guidance: { firm_version: 1, company_version: 0, company_id: null, company_lines: [""], filing: [""] },
       company: "Bukit Indah",
       year_end: "2021-12-31",
       standard: "MFRS",
@@ -528,22 +532,72 @@ describe("Setup page", () => {
 
     it("shows the company's guidance when the suggested name is a company already known", async () => {
       mockFetch(routes(progress({ status: "done", map_saved: true }), {
-        "GET /api/runs/5/guidance": { body: { firm: g([]), company: g(["Goods in transit are part of inventories."]), company_id: 4, company_from_suggestion: true } },
+        "POST /api/runs/5/guidance/preview": { body: { firm: g([]), company: g(["Goods in transit are part of inventories."]), company_id: 4, company_from_suggestion: true } },
         "GET /api/companies/4/guidance": { body: { company: { id: 4, name: "Bukit Indah" }, guidance: g(["Goods in transit are part of inventories."]), versions: [] } },
       }));
       render(<SetupPage runId={5} />);
-      expect(await screen.findByRole("heading", { name: "Guidance for this company" })).toBeInTheDocument();
-      expect(await screen.findByText("Goods in transit are part of inventories.")).toBeInTheDocument();
+      expect(await screen.findByRole("heading", { name: "Company conventions for this and future filings" })).toBeInTheDocument();
+      expect(await screen.findByDisplayValue("Goods in transit are part of inventories.")).toBeInTheDocument();
     });
 
-    it("shows no guidance panel for a company not seen before", async () => {
+    it("offers an empty company editor for a new company", async () => {
       mockFetch(routes(progress({ status: "done", map_saved: true }), {
-        "GET /api/runs/5/guidance": { body: { firm: g([]), company: null, company_id: null, company_from_suggestion: false } },
+        "POST /api/runs/5/guidance/preview": { body: { firm: g([]), company: null, company_id: null, company_from_suggestion: false } },
       }));
       render(<SetupPage runId={5} />);
       await screen.findByRole("heading", { name: "Statements" });
       await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(screen.queryByRole("heading", { name: "Guidance for this company" })).toBeNull();
+      expect(await screen.findByLabelText("Company conventions")).toHaveValue("");
     });
   });
+});
+
+it("drops the previous company's draft when the company changes", async () => {
+  const firm = { version: 2, lines: ["Firm choice"] };
+  mockFetch(routes(progress({ status: "done", map_saved: true }), {
+    "POST /api/runs/5/guidance/preview": init => {
+      const changed = JSON.parse(String(init?.body)).company === "new company";
+      return { body: { firm, company_id: changed ? null : 1,
+        company: changed ? null : { lines: ["Original company"], version: 1 } } };
+    },
+  }));
+  render(<SetupPage runId={5} />);
+  fireEvent.change(await screen.findByDisplayValue("Original company"), { target: { value: "Draft" } });
+  fireEvent.change(screen.getByLabelText("Company"), { target: { value: "BUKIT INDAH SERVICES BERHAD." } });
+  expect(screen.getByLabelText("Company conventions")).toHaveValue("Draft");
+  fireEvent.change(screen.getByLabelText("Company"), { target: { value: "New company" } });
+  await waitFor(() => expect(screen.getByLabelText("Company conventions")).toHaveValue(""));
+  fireEvent.change(screen.getByLabelText("This filing only"), { target: { value: "Check this year" } });
+  fireEvent.click(screen.getByText("Clear filing instructions"));
+  expect(screen.getByLabelText("This filing only")).toHaveValue("");
+});
+
+it("keeps what was typed for a new company while its name is finished", async () => {
+  mockFetch(routes(progress({ status: "done", map_saved: true }), {
+    "POST /api/runs/5/guidance/preview": { body: { firm: { version: 1, lines: [] }, company: null, company_id: null } },
+  }));
+  render(<SetupPage runId={5} />);
+  fireEvent.change(await screen.findByLabelText("Company conventions"), { target: { value: "Typed choice" } });
+  fireEvent.change(screen.getByLabelText("Company"), { target: { value: "New company Sdn Bhd" } });
+  expect(screen.getByLabelText("Company conventions")).toBeEnabled();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(screen.getByLabelText("Company conventions")).toHaveValue("Typed choice");
+});
+
+it("shows a returning company's saved conventions read-only and keeps them on start", async () => {
+  let sent: { guidance?: unknown } = {};
+  mockFetch(routes(progress({ status: "done", map_saved: true }), {
+    "POST /api/runs/5/guidance/preview": { body: { firm: { version: 1, lines: [] }, company_id: 7, unlinked: true,
+      company: { version: 2, lines: ["Retained choice"] } } },
+    "POST /api/runs/5/setup": (init) => {
+      sent = JSON.parse(String(init?.body));
+      return { body: { run: run({ id: 5, status: "ready" }) } };
+    },
+  }));
+  render(<SetupPage runId={5} />);
+  expect(await screen.findByText("Retained choice")).toBeInTheDocument();
+  expect(screen.queryByLabelText("Company conventions")).toBeNull();
+  await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name: "Start run" }));
+  await waitFor(() => expect(sent.guidance).toEqual({ firm_version: 1, company_id: 7, company_version: null, company_lines: [], filing: [""] }));
 });

@@ -80,5 +80,5 @@ def note_figures(conn: sqlite3.Connection, run_id: int, template_id: Optional[st
         rows.append(views._row("total" if concept.is_total else "line", label, concept.plain_label, cells, set(),
                                concept_uuid=uuid, sheet=concept.sheet, row=concept.row,
                                page=line["page"] if line else None, print_order=None,
-                               printed_label=line["printed_label"] if line else None))
+                               printed_label=line["printed_label"] if line else None) | {"dimension_key": dimension})
     return {"columns": columns, "rows": rows, "unsure": unsure}

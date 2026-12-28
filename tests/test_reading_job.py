@@ -72,7 +72,7 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
         job = conn.execute("SELECT * FROM jobs WHERE run_id = ?", (run_id,)).fetchone()
         assert job["kind"] == "read" and job["status"] == "done" and job["stage_id"] is not None
         sources = {r[0] for r in conn.execute("SELECT DISTINCT source FROM model_calls WHERE run_id = ?", (run_id,))}
-    assert sources == {"transcription", "reader"}
+    assert sources == {"transcription", "closer_look", "reader"}
 
     # What the Reader saw: the page index with each notes page's headings, then transcriptions, a page
     # picture, search hits, refusals and points.
@@ -82,12 +82,22 @@ async def test_an_upload_is_read_and_mapped_and_the_run_waits_at_setup(signed_in
     outside, read = (p.content for p in tool_results(last, "read_pages"))
     assert outside == "Page 9 is outside the document, which has 4 pages."
     assert "=== PDF page 2 (printed folio 4, statement)" in read and "<td>Trade payables</td>" in read
+    def hoisted_pictures(messages, tool_name):
+        """Pictures from `tool_name`, hoisted into the trailing user-prompt part to keep the prompt cache."""
+        pics = []
+        for m in messages:
+            if any(getattr(p, "tool_name", None) == tool_name for p in getattr(m, "parts", [])):
+                for p in m.parts:
+                    if getattr(p, "part_kind", None) == "user-prompt" and isinstance(p.content, list):
+                        pics += [item for item in p.content if isinstance(item, BinaryContent)]
+        return pics
+
     before_save = tool_results(seen[6], "view_pages")[0].content   # the request that carries the first save
-    assert any(isinstance(item, BinaryContent) for item in before_save)
+    assert hoisted_pictures(seen[6], "view_pages")
     assert "PDF page 2 (printed folio 4)" in before_save[0]
     # Once saved, older pictures make way; the latest (the zoom) stays.
-    assert not any(isinstance(item, BinaryContent) for item in tool_results(last, "view_pages")[0].content)
-    assert any(isinstance(item, BinaryContent) for item in tool_results(last, "zoom_page")[0].content)
+    assert not hoisted_pictures(last, "view_pages")
+    assert hoisted_pictures(last, "zoom_page")
     assert "2 page(s) hold 'trade payables'" in tool_results(last, "search_pages")[0].content
     saves = tool_results(last, "save_map")
     assert "Page 52 for SOFP is outside the document" in str(saves[0].content)
@@ -210,3 +220,52 @@ def test_in_dev_sign_in_mode_an_upload_works(monkeypatch):
 def test_outside_dev_mode_no_dev_user_is_made(client):
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM users WHERE email = 'dev@localhost'").fetchone()[0] == 0
+
+
+async def test_a_second_upload_of_the_same_pdf_reuses_every_reading(signed_in, monkeypatch):
+    use_world(monkeypatch, STEPS)
+    first = upload(signed_in)
+    assert await worker.run_once()
+    use_world(monkeypatch, STEPS)
+    second = upload(signed_in)
+    assert await worker.run_once()
+
+    with db.connect() as conn:
+        calls = {run: conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ? AND source = 'transcription'",
+                                   (run,)).fetchone()[0] for run in (first, second)}
+        texts = [{r[0] for r in conn.execute("SELECT content_json FROM pages p JOIN documents d ON d.id = p.document_id "
+                                             "WHERE d.run_id = ?", (run,))} for run in (first, second)]
+    assert calls[first] > 0 and calls[second] == 0
+    assert texts[1] == texts[0]
+    messages = [e["message"] for e in list_events(run_id=second)]
+    assert "Read page 2 of 4 from an earlier reading of the same page." in messages
+
+
+async def test_a_deleted_run_takes_its_readings_with_it(signed_in, monkeypatch):
+    use_world(monkeypatch, STEPS)
+    first = upload(signed_in)
+    assert await worker.run_once()
+    assert signed_in.delete(f"/api/runs/{first}").status_code in (200, 204)
+    use_world(monkeypatch, STEPS)
+    second = upload(signed_in)
+    assert await worker.run_once()
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM model_calls WHERE run_id = ? AND source = 'transcription'",
+                            (second,)).fetchone()[0] > 0
+
+
+def test_a_reading_key_changes_with_the_picture_the_text_layer_or_the_model():
+    from app.reading import transcribe
+    key = transcribe.reading_key("gpt-6-luna", b"jpg", "text")
+    assert key == transcribe.reading_key("gpt-6-luna", b"jpg", "text")
+    assert len({key, transcribe.reading_key("gpt-6-luna", b"jpg2", "text"),
+                transcribe.reading_key("gpt-6-luna", b"jpg", "text2"),
+                transcribe.reading_key("claude-haiku-5-5", b"jpg", "text")}) == 4
+
+
+def test_an_added_note_takes_its_place_by_page_and_number():
+    from app.reading.map_schema import DocumentMap, MapCorrection, Note
+    doc_map = DocumentMap.model_construct(notes=[Note(number=n, title=n, first_page=9, last_page=9) for n in ("4", "10")],
+                                          statements=[], note_gaps=[], other_sections=[])
+    out = MapCorrection(notes=[Note(number="5", title="5", first_page=9, last_page=9)]).applied_to(doc_map)
+    assert [n.number for n in out.notes] == ["4", "5", "10"]

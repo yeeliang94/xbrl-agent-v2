@@ -136,16 +136,16 @@ def resolve_target(conn: sqlite3.Connection, run_id: int, target: Any) -> dict:
 
 
 def _insert(conn: sqlite3.Connection, run_id: int, author_kind: str, author_name: str, target: dict, text: str,
-            scope: str, round_id: Optional[int] = None) -> int:
+            scope: str, round_id: Optional[int] = None, several: bool = False) -> int:
     stamp = now()
     return int(conn.execute(
         "INSERT INTO comments(run_id, author_kind, author_name, target_kind, statement, concept_uuid, period, "
         "entity_scope, dimension_key, note_id, note_part_json, report_id, text, scope, status, round_id, created_at, "
-        "updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)",
+        "updated_at, several) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'open', ?, ?, ?, ?)",
         (run_id, author_kind, author_name, target["kind"], target["statement"], target["concept_uuid"],
          target["period"], target["entity_scope"], target["dimension_key"] or "", target.get("note_id"),
          json.dumps(target["note_part"]) if target.get("note_part") else None, target.get("report_id"), text, scope,
-         round_id, stamp, stamp)).lastrowid)
+         round_id, stamp, stamp, int(several))).lastrowid)
 
 
 def add_person_comment(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, email: str) -> dict:
@@ -163,9 +163,10 @@ def add_person_comment(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, em
 
 
 def add_agent_comment(conn: sqlite3.Connection, run_id: int, agent: str, target: dict, text: str,
-                      round_id: Optional[int] = None) -> int:
-    """An agent's comment for a person to look at. `target` is already resolved."""
-    return _insert(conn, run_id, "agent", agent, target, _text(text), "figure", round_id)
+                      round_id: Optional[int] = None, *, several: bool = False) -> int:
+    """An agent's comment for a person to look at. `target` is already resolved. `several`: its words ask about
+    more fields than the target, so confirming the target's figures never closes it."""
+    return _insert(conn, run_id, "agent", agent, target, _text(text), "figure", round_id, several)
 
 
 # Reads ------------------------------------------------------------------------
@@ -200,7 +201,7 @@ def public(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
                       field_label=note_parts.name(conn, row["run_id"], row["note_id"], part))
     return {"id": row["id"], "run_id": row["run_id"], "author_kind": row["author_kind"],
             "author_name": row["author_name"], "target": target, "text": row["text"], "scope": row["scope"],
-            "status": row["status"], "outcome": row["outcome"], "answer": row["answer"],
+            "several": bool(row["several"]), "status": row["status"], "outcome": row["outcome"], "answer": row["answer"],
             "proposed_guidance": row["proposed_guidance"], "guidance_status": row["guidance_status"],
             "guidance_version": row["guidance_version"], "round_id": row["round_id"],
             "thread": json.loads(row["thread_json"] or "[]"), "created_at": row["created_at"],

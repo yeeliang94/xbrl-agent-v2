@@ -7,10 +7,13 @@
 - Stops at a wall-clock time limit the same clean way.
 - Publishes the run's clock (`budget.timed`), so tool results can tell the
   agent when its steps or its time run low (`app/agents/budget.py`).
-- Honours a stop request, checked before every step.
-- An unexpected error inside a tool goes back to the agent as one plain
-  sentence it can act on. Only a model or connection failure ends a run.
-- Records every model call one way (`CallLog`, through `_ModelCalls`): its
+- Honours a stop request, checked before every step (`stopping.py`).
+- Keeps the conversation as it grows, when the caller asks for it, and takes
+  an interrupted one up again (`resume.py`).
+- Runs tools that save or check one at a time, in the order asked, and sends
+  an unexpected tool error back as one plain sentence (`tooling.py`). Only a
+  model or connection failure ends a run.
+- Records every model call one way (`CallLog`, through `ResilientModel`): its
   tokens (input, cached, output), an estimated cost, its duration and, for
   a failed or cut-off call, the error, in `model_calls`. Every agent built
   here records through it, the transcription agent too.
@@ -27,29 +30,28 @@ import logging
 import os
 import re
 import time
-from contextlib import contextmanager, suppress
-from contextvars import ContextVar
+from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Callable, Iterator, Optional, Sequence
+from typing import Any, Awaitable, Callable, Optional, Sequence
 
 # Keep the console free of the library's start-up banner.
 os.environ.setdefault("PYDANTIC_AI_NO_BANNER", "1")
 
 from pydantic_ai import Agent, CodeExecutionTool
-from pydantic_ai.capabilities import AbstractCapability, Hooks, NativeTool
+from pydantic_ai.capabilities import AbstractCapability, NativeTool
 from pydantic_ai.exceptions import (
-    ModelAPIError, ModelConnectionError, ModelQuotaExceededError, ModelRateLimitError, ModelRequestTimeout, ModelRetry,
+    ModelAPIError, ModelConnectionError, ModelQuotaExceededError, ModelRateLimitError, ModelRequestTimeout,
     UnexpectedModelBehavior,
 )
-from pydantic_ai.messages import ModelMessagesTypeAdapter, NativeToolCallPart, ToolCallPart
+from pydantic_ai.messages import ModelMessagesTypeAdapter, NativeToolCallPart, ThinkingPart, ToolCallPart
 from pydantic_ai.usage import UsageLimits
 
 from app import db
-from app.models import factory, usage as model_usage
-from app.agents import budget, file_tools
+from app.models import factory
+from app.agents import budget, file_tools, history, resilience, resume as resuming, stopping, tooling
 from app.agents.pages import LOOKING, looked_row
-from app.runs.events import add_event
+from app.agents.recording import CALL_LOG, CUT_OFF, CallLog, Recorder, current_call_log, recording  # noqa: F401 - used as loop.*
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
 from app.utils.paths import output_dir
@@ -80,6 +82,9 @@ class AgentSpec:
     max_seconds: float = DEFAULT_MAX_SECONDS
     thinking: Optional[str] = None
     code_tool: bool = False
+    # Whether Claude caches the conversation as it grows. Off for a one-call agent (a page's
+    # reading), where the cache would be written at a premium and never read back.
+    cache_history: bool = True
     # Shapes what each model request sends, e.g. to trim old tool results.
     # It gets a copy of the conversation and returns the messages to send; it
     # must not change the messages it is given (build new ones). The stored
@@ -88,10 +93,16 @@ class AgentSpec:
     # Checks the agent's final answer, e.g. that it saved its work first. It
     # raises ModelRetry with one plain sentence to send the agent back.
     output_validator: Optional[Callable[..., Any]] = None
+    # How long one model call may take, try by try; None takes `resilience.CALL_LIMITS`.
+    call_limits: Optional[tuple[float, ...]] = None
+    # When given, the conversation is kept as it grows, and a later attempt at the same work takes it up.
+    resume: Optional[resuming.Resume] = None
     # Names this agent on its activity rows (`data["agent"]`) when several run side by side.
     agent: Optional[str] = None
     # Names this agent run in the run's cost (`model_calls.agent`, `app/runs/cost.py`); defaults to `agent`.
     label: Optional[str] = None
+    # Leaves no activity rows: its caller tells people what matters. Transcript and model calls are kept as ever.
+    quiet: bool = False
 
 
 @dataclass
@@ -102,6 +113,7 @@ class AgentOutcome:
     error: str = ""  # the full error text of a failed run, for the transcript and log
     steps: int = 0
     requests: int = 0
+    calls: int = 0
     input_tokens: int = 0
     cached_tokens: int = 0
     output_tokens: int = 0
@@ -110,6 +122,7 @@ class AgentOutcome:
     transcript_path: Optional[Path] = None
     tool_calls: list[str] = field(default_factory=list)
     tool_errors: list[str] = field(default_factory=list)
+    refused_calls: list[str] = field(default_factory=list)   # calls the tool's schema refused, without their values
 
 
 def library_usage_limits(max_steps: int) -> UsageLimits:
@@ -118,118 +131,32 @@ def library_usage_limits(max_steps: int) -> UsageLimits:
     return UsageLimits(request_limit=max_steps + 1)
 
 
-def _transcript_path(spec: AgentSpec, run_id: Optional[int]) -> Path:
+def transcript_path(spec: AgentSpec, run_id: Optional[int]) -> Path:
     folder = output_dir() / "transcripts" / (f"run-{run_id}" if run_id else "no-run")
     # Characters Windows forbids in file names never reach the disk.
     safe_name = re.sub(r'[<>:"/\\|?*\s]', "_", spec.name) or "agent"
     return folder / f"{safe_name}-{time.strftime('%Y%m%d-%H%M%S')}-{time.time_ns() % 10**9}.json"
 
 
-def _messages_json(messages: list) -> list:
+def messages_json(messages: list) -> list:
     try:
         return ModelMessagesTypeAdapter.dump_python(messages, mode="json")
     except Exception:  # noqa: BLE001 - a transcript must still be written
         return [{"raw": repr(m)} for m in messages]
 
 
-class _Recorder:
-    def __init__(self, spec: AgentSpec, run_id: Optional[int], job_id: Optional[int],
-                 readable: Optional[Callable[[str], str]] = None):
-        self.spec, self.run_id, self.job_id = spec, run_id, job_id
-        self.readable = readable   # turns ids in an agent's own words into names a person knows
-
-    async def event(self, kind: str, message: str, data: Optional[dict] = None, pages: Any = None) -> None:
-        """A progress row. Same rule as `FiguresDeps.event`: a person reads the message, so field ids become
-        names (`Outline.readable`), and the agent's own wording is kept in `data["raw"]` when it changed."""
-        try:
-            if self.spec.agent:
-                data = {**(data or {}), "agent": self.spec.agent}
-            if self.readable is not None:
-                shown = self.readable(message)
-                if shown != message:
-                    data = {**(data or {}), "raw": message}
-                message = shown
-            await asyncio.to_thread(
-                add_event, self.spec.name, kind, message,
-                run_id=self.run_id, job_id=self.job_id, data=data, pages=pages)
-        except Exception:  # noqa: BLE001 - progress rows must never end a run
-            logger.warning("Could not record an agent event", exc_info=True)
-
-
-# Model calls -----------------------------------------------------------------
-
-CUT_OFF = "Cut off before the model answered."
-
-
-@dataclass
-class CallLog:
-    """Where the model calls of one agent run (or one transcribed page) are
-    recorded: a `model_calls` row each, and the list for the caller's records."""
-    run_id: Optional[int]
-    source: str
-    model_id: str
-    page: Optional[int] = None
-    agent: Optional[str] = None                 # the agent run as a person names it, for the run's cost
-    calls: list = field(default_factory=list)   # (duration_ms, ModelResponse or None, error or None)
-    cost_usd: Optional[float] = None
-
-    def record(self, duration_ms: int, response: Any, error: Optional[str]) -> None:
-        self.calls.append((duration_ms, response, error))
-        cost = model_usage.record_call(self.run_id, self.source, self.model_id,
-                                       response.usage if response is not None else None,
-                                       page=self.page, duration_ms=duration_ms, error=error, agent=self.agent)
-        if cost is not None:
-            self.cost_usd = (self.cost_usd or 0.0) + cost
-
-
-_CALL_LOG: ContextVar[Optional[CallLog]] = ContextVar("agent_call_log", default=None)
-
-
-@contextmanager
-def recording(log: CallLog) -> Iterator[CallLog]:
-    """Model calls made in this block (and the tasks it starts) go to `log`."""
-    token = _CALL_LOG.set(log)
-    try:
-        yield log
-    finally:
-        _CALL_LOG.reset(token)
-
-
-@dataclass
-class _ModelCalls(AbstractCapability[Any]):
-    """Times every model request and records it, failed and cut-off ones too."""
-
-    async def wrap_model_request(self, ctx, *, request_context, handler):
-        log = _CALL_LOG.get()
-        started = time.monotonic()
-
-        def elapsed_ms() -> int:
-            return int((time.monotonic() - started) * 1000)
-
-        try:
-            response = await handler(request_context)
-        except asyncio.CancelledError:
-            if log is not None:
-                log.record(elapsed_ms(), None, CUT_OFF)   # no await: the task is being cancelled
-            raise
-        except Exception as exc:
-            if log is not None:
-                await asyncio.to_thread(log.record, elapsed_ms(), None, f"{type(exc).__name__}: {exc}")
-            raise
-        if log is not None:
-            await asyncio.to_thread(log.record, elapsed_ms(), response, None)
-        return response
-
-
 @dataclass
 class _RequestHistory(AbstractCapability[Any]):
     """Runs the history processor on each request's own copy of the
-    conversation. Unlike PydanticAI's ProcessHistory, nothing is written back
-    to the stored conversation, so the transcript keeps every message whole."""
-    processor: Callable[[list], list]
+    conversation, then hoists any tool-result pictures into a trailing user
+    part to preserve OpenAI's prompt cache. The stored transcript stays whole."""
+    processor: Optional[Callable[[list], list]] = None
 
     async def before_model_request(self, ctx, request_context):
-        request_context.messages = list(self.processor(list(request_context.messages)))
+        msgs = list(request_context.messages)
+        if self.processor is not None:
+            msgs = list(self.processor(msgs))
+        request_context.messages = history.pictures_after_results(msgs)
         return request_context
 
 
@@ -247,9 +174,29 @@ def _code_step(part: NativeToolCallPart) -> dict:
     return data
 
 
-async def _record_tools(node: Any, outcome: AgentOutcome, rec: _Recorder) -> None:
+_HEADING_RE = re.compile(r"\*\*([^*]{3,120})\*\*")
+
+
+def _thinking_heading(text: str) -> Optional[str]:
+    """Extract the first short bold heading from a reasoning summary, if any."""
+    if not text:
+        return None
+    m = _HEADING_RE.search(text)
+    if m:
+        return " ".join(m.group(1).split())
+    first = text.strip().splitlines()[0].strip() if text.strip() else ""
+    if 3 <= len(first) <= 120:
+        return first
+    return None
+
+
+async def _record_tools(node: Any, outcome: AgentOutcome, rec: Recorder) -> None:
     for part in node.model_response.parts:
-        if isinstance(part, NativeToolCallPart):
+        if isinstance(part, ThinkingPart):
+            heading = _thinking_heading(part.content)
+            if heading:
+                await rec.event("thinking", heading)
+        elif isinstance(part, NativeToolCallPart):
             outcome.code_tool_used = True
             await rec.event("code", "Ran a code step in the sandbox.", _code_step(part))
         elif isinstance(part, ToolCallPart):
@@ -260,42 +207,51 @@ async def _record_tools(node: Any, outcome: AgentOutcome, rec: _Recorder) -> Non
                 await rec.event("looked", message, {"tool": part.tool_name}, pages)
 
 
-def _tool_error_hook(spec: AgentSpec, tool_errors: list[str]) -> Hooks:
-    """Turns an unexpected exception inside any tool into a retry the agent
-    sees as one plain sentence. The full error goes to the log and the
-    transcript. A tool's own `ModelRetry` refusal passes through untouched."""
-
-    def on_error(ctx, /, *, call, tool_def, args, error: Exception):
-        detail = f"{call.tool_name}: {type(error).__name__}: {error}"
-        tool_errors.append(detail)
-        logger.warning("Tool error in %s: %s", spec.name, detail, exc_info=error)
-        raise ModelRetry(
-            f"The {call.tool_name} tool hit an unexpected problem and did not finish; "
-            "try again, or take another approach."
-        ) from error
-
-    return Hooks(tool_execute_error=on_error)
-
-
 def build_agent(
-    spec: AgentSpec, model: Any = None, tool_errors: Optional[list[str]] = None
+    spec: AgentSpec,
+    model: Any = None,
+    tool_errors: Optional[list[str]] = None,
+    *,
+    cache_key: Optional[str] = None,
+    refused_calls: Optional[list[str]] = None,
 ) -> tuple[Agent, bool]:
     """The PydanticAI agent for `spec`, and whether it carries the code tool.
-    Unexpected tool errors are appended to `tool_errors` when given. Model
+    Unexpected tool errors are appended to `tool_errors` when given, and calls
+    the tool's schema refused to `refused_calls`. Model
     calls are recorded to the `CallLog` of the `recording` block around a run."""
     use_code_tool = spec.code_tool and factory.code_tool_supported(spec.model_id)
-    capabilities: list[Any] = [_ModelCalls(), _tool_error_hook(spec, tool_errors if tool_errors is not None else [])]
+    capabilities: list[Any] = [tooling.hooks(spec.name, tool_errors if tool_errors is not None else [], refused_calls)]
     if use_code_tool:
         capabilities.append(NativeTool(CodeExecutionTool()))
-    if spec.history_processor is not None:
-        capabilities.append(_RequestHistory(spec.history_processor))
+    capabilities.append(_RequestHistory(spec.history_processor))
+    base_model = model if model is not None else factory.build_model(spec.model_id)
+
+    def _record_attempt(duration_ms: int, response: Any, error: Optional[str]) -> None:
+        log = CALL_LOG.get()
+        if log is not None:
+            log.record(duration_ms, response, error)
+
+    async def _keep_waiting(seconds: float) -> bool:
+        log = CALL_LOG.get()
+        return True if log is None or log.on_wait is None else await log.on_wait(seconds)
+
+    inner_model = base_model.wrapped if isinstance(base_model, resilience.ResilientModel) else base_model
+    wrapped_model = resilience.ResilientModel(
+        inner_model,
+        on_attempt=_record_attempt,
+        cut_off_error=CUT_OFF,
+        call_limits=spec.call_limits,
+        on_wait=_keep_waiting,
+        filing=lambda: getattr(CALL_LOG.get(), "run_id", None),
+    )
     agent = Agent(
-        model if model is not None else factory.build_model(spec.model_id),
+        wrapped_model,
         instructions=spec.instructions,
-        tools=list(spec.tools),
+        tools=tooling.in_order(spec.tools),
         output_type=spec.output_type,
         model_settings=factory.model_settings(
-            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool),
+            spec.model_id, thinking=spec.thinking, code_tool=use_code_tool, cache_key=cache_key,
+            cache_history=spec.cache_history),
         capabilities=capabilities,
         retries=spec.retries,
         end_strategy="early",
@@ -331,6 +287,24 @@ class _OutOfTime(Exception):
     """Ends `agent.iter` at the time limit, so PydanticAI cancels the request in flight."""
 
 
+class _StoppedInFlight(Exception):
+    """Ends `agent.iter` when a stop request arrives mid-model-call."""
+
+    def __init__(self, reason: Any) -> None:
+        self.reason = reason
+
+
+LONG_WAIT = 25.0   # a wait worth telling the person about
+
+
+def _tell_of_waits(rec: Recorder) -> Callable[[float], Awaitable[bool]]:
+    async def told(seconds: float) -> bool:
+        if seconds >= LONG_WAIT:
+            await rec.event("notice", f"The model service is not answering. Trying again in {round(seconds)} seconds.")
+        return True
+    return told
+
+
 def _duration(seconds: float) -> str:
     if seconds >= 60:
         return f"{seconds / 60:g} minutes"
@@ -359,49 +333,90 @@ async def run_agent(
         raise ValueError("The time limit must be above zero.")
     # A run that started from a Word or Excel file: the agent also gets the file's own words and numbers.
     spec = file_tools.for_run(spec, run_id)
-    rec = _Recorder(spec, run_id, job_id, readable)
-    outcome = AgentOutcome(status=FAILED, transcript_path=_transcript_path(spec, run_id))
+    rec = Recorder(spec, run_id, job_id, readable)
+    outcome = AgentOutcome(status=FAILED, transcript_path=transcript_path(spec, run_id))
     messages: list = []
     started = db.now()
-    deadline = time.monotonic() + spec.max_seconds
     time_limit_message = f"Stopped at the time limit of {_duration(spec.max_seconds)} before finishing."
     agent_run = None
     during_setup = True
-    calls = CallLog(run_id, spec.name, spec.model_id, agent=spec.label or spec.agent)
-    await rec.event("started", f"Started {spec.name} with {spec.model_id}.")
+    take_up = stopped_by_person = False
+    calls = CallLog(run_id, spec.name, spec.model_id, agent=spec.label or spec.agent, on_wait=_tell_of_waits(rec))
+    should_stop = stopping.steady(should_stop)
+    turns, earlier = None, None
+    if spec.resume is not None and run_id is not None:
+        turns = resuming.SavedTurns(run_id, spec.name, spec.resume, spec.model_id, spec.instructions,
+                                    resuming.tool_names(spec.tools))
+        earlier = await asyncio.to_thread(turns.load)
+        if earlier:
+            prompt = resuming.opening(spec.resume)
+    await rec.event("started", f"Started {spec.name} with {spec.model_id}." if not earlier else
+                    f"Carrying on {spec.name} with {spec.model_id} from where it was interrupted.")
     try:
-        agent, use_code_tool = build_agent(spec, model, outcome.tool_errors)
+        cache_key = f"run-{run_id}-{spec.name}" if run_id is not None else None
+        agent, use_code_tool = build_agent(spec, model, outcome.tool_errors, cache_key=cache_key,
+                                           refused_calls=outcome.refused_calls)
         during_setup = False
         if spec.code_tool and not use_code_tool:
             await rec.event("notice", "The code workbench is not available for this model here.")
-        with recording(calls), budget.timed(spec.max_seconds), suppress(_OutOfTime):
+        with recording(calls), budget.timed(spec.max_seconds) as clock, suppress(_OutOfTime, _StoppedInFlight):
             async with agent.iter(
-                prompt, deps=deps, usage_limits=library_usage_limits(spec.max_steps)
+                prompt, deps=deps, usage_limits=library_usage_limits(spec.max_steps), message_history=earlier
             ) as agent_run:
                 node = agent_run.next_node
                 while not Agent.is_end_node(node):
-                    stop = should_stop()   # True, or the plain sentence saying why
+                    stop = await stopping.asked(should_stop)   # True, or the plain sentence saying why
                     if stop:
                         outcome.status = STOPPED
+                        stopped_by_person = stop is True
                         outcome.message = stop if isinstance(stop, str) else "Stopped on request."
                         break
-                    if Agent.is_model_request_node(node):
+                    is_model_turn = Agent.is_model_request_node(node)
+                    if is_model_turn:
                         if outcome.steps >= spec.max_steps:
                             outcome.status = STEP_LIMIT
                             outcome.message = f"Stopped at the step limit of {spec.max_steps} before finishing."
                             break
                         outcome.steps += 1
+                        if turns is not None and outcome.steps > 1:
+                            await asyncio.to_thread(turns.add, [*agent_run.all_messages(), node.request])
                         await rec.event("step", f"Step {outcome.steps} of at most {spec.max_steps}.")
                     elif Agent.is_call_tools_node(node):
                         await _record_tools(node, outcome, rec)
-                    remaining = deadline - time.monotonic()
-                    if remaining <= 0:
+                    if clock.left <= 0:
                         outcome.status, outcome.message = TIME_LIMIT, time_limit_message
                         break
-                    timer = asyncio.timeout(remaining)
+                    timer = clock.timer = asyncio.timeout(clock.left)
                     try:
-                        async with timer:
-                            node = await agent_run.next(node)
+                        if is_model_turn:
+                            next_task = asyncio.create_task(agent_run.next(node))
+                            watch_task = asyncio.create_task(stopping.watch(should_stop))
+                            try:
+                                try:
+                                    async with timer:
+                                        done, pending = await asyncio.wait(
+                                            {next_task, watch_task}, return_when=asyncio.FIRST_COMPLETED
+                                        )
+                                finally:
+                                    clock.timer = None   # it has ended: a call cut off while it waits must not set it
+                            except BaseException:
+                                for t in (next_task, watch_task):
+                                    t.cancel()
+                                await asyncio.gather(next_task, watch_task, return_exceptions=True)
+                                raise
+                            for p in pending:
+                                p.cancel()
+                            await asyncio.gather(*pending, return_exceptions=True)
+                            if watch_task in done and not watch_task.cancelled():
+                                reason = watch_task.result()
+                                outcome.status = STOPPED
+                                stopped_by_person = reason is True
+                                outcome.message = reason if isinstance(reason, str) else "Stopped on request."
+                                raise _StoppedInFlight(reason)
+                            node = next_task.result()
+                        else:
+                            async with timer:
+                                node = await agent_run.next(node)
                     except TimeoutError:
                         if not timer.expired():
                             raise
@@ -416,8 +431,12 @@ async def run_agent(
         outcome.message = failure_sentence(exc, during_setup=during_setup)
         outcome.error = mask(f"{type(exc).__name__}: {exc}")
         logger.warning("Agent %s failed: %s", spec.name, outcome.error, exc_info=exc)
+        # Taken up before and no further on, on an error of its own: the conversation itself may be the trouble.
+        stuck = bool(earlier) and outcome.steps <= 1 and resilience.is_retryable(exc) and not resilience.is_outage(exc)
+        take_up = resuming.worth_taking_up(exc) and not stuck
     finally:
         outcome.cost_usd = calls.cost_usd
+        outcome.calls = len(calls.calls)
         if agent_run is not None:
             messages = agent_run.all_messages()
             usage = agent_run.usage
@@ -426,6 +445,10 @@ async def run_agent(
             outcome.cached_tokens = usage.cache_read_tokens
             outcome.output_tokens = usage.output_tokens
         await asyncio.to_thread(_write_transcript, spec, outcome, messages, started)
+    # Kept only for a failure from outside, and for a person's Stop: a stop with its own sentence (a scope
+    # question, a changed setup) starts afresh, and a finished or used-up run is over.
+    if turns is not None and not take_up and not (outcome.status == STOPPED and stopped_by_person):
+        await asyncio.to_thread(turns.clear)
     await rec.event(outcome.status, outcome.message, {
         "steps": outcome.steps,
         "requests": outcome.requests,
@@ -433,6 +456,7 @@ async def run_agent(
         "cached_tokens": outcome.cached_tokens,
         "output_tokens": outcome.output_tokens,
         "cost_usd": outcome.cost_usd,
+        "refused_calls": len(outcome.refused_calls),
     })
     return outcome
 
@@ -448,6 +472,7 @@ def _write_transcript(spec: AgentSpec, outcome: AgentOutcome, messages: list, st
         "message": outcome.message,
         "error": outcome.error,
         "tool_errors": outcome.tool_errors,
+        "refused_calls": outcome.refused_calls,
         "steps": outcome.steps,
         "max_steps": spec.max_steps,
         "max_seconds": spec.max_seconds,
@@ -458,7 +483,7 @@ def _write_transcript(spec: AgentSpec, outcome: AgentOutcome, messages: list, st
             "output_tokens": outcome.output_tokens,
             "cost_usd": outcome.cost_usd,
         },
-        "messages": _messages_json(messages),
+        "messages": messages_json(messages),
     }
     try:
         write_json_atomic(outcome.transcript_path, payload)

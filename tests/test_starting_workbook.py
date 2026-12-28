@@ -270,7 +270,10 @@ def _comparative(run_id):
 def test_the_opening_message_lists_last_years_fields_as_hints(imported):
     """v1 :62 (guidance): the imported fields reach the agent; they are not its own work."""
     rou = imported.deps.outline.for_uuid(_f(ROU))
-    assert "save each line this year in the field that holds its comparative" in imported.message
+    assert "Keep both years on the same row where the old classification still fits" in imported.message
+    assert "combine the same lines where last year's field combined several" in imported.message
+    assert "leave a comment on the figure" in imported.message
+    assert "Do not duplicate a locked comparative in a new field" in imported.message
     assert f"- {rou.id} {rou.name}: PY 70 (kept as filed)" in imported.message
     assert f"- {rou.id} {rou.name}: CY 30 (typed, kept fixed)" in imported.message
     assert "from an earlier attempt" not in imported.message

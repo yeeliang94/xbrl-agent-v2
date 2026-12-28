@@ -30,6 +30,7 @@ from app import db
 from app.utils.words import counted
 from app.notes import source, store, store_reports
 from app.notes.state import NotesDeps
+from app.scope.fields import STALE_SETUP, setup_changed
 
 MAX_PREVIEWS = 3
 MAX_REPORTS = 12
@@ -148,6 +149,8 @@ def _report(deps: NotesDeps, kind: str, note: str, node_uuid, pages: list[int], 
         return f"Page {bad[0]} is outside the document, which has {deps.page_count} pages."
     try:
         with db.connect(immediate=True) as conn:
+            if setup_changed(conn, deps.run_id, deps.setup_version):
+                return STALE_SETUP
             store_reports.add_report(conn, deps.run_id, kind, note_number=note, node_uuid=node_uuid, pages=pages,
                                      reason=deps.outline.readable(reason), actor_name=deps.actor_name,
                                      after_block=after_block)
@@ -276,7 +279,7 @@ def _reasons(deps: NotesDeps) -> tuple[list[str], bool]:
             if waiting:
                 names = ", ".join(f"note id {n['id']} (note {n['number'] or n['title']})" for n in waiting)
                 out.append(f"Preview these notes, several fields in one call if you like, or flag what still "
-                           f"differs with flag_formatting: {names}.")
+                           f"misleads with flag_formatting: {names}.")
     if deps.session == "numeric" and not figures and deps.writes == 0:
         out.append("Save the share capital and related-party figures with save_figures, or report what the "
                    "report does not show with report_gap.")

@@ -10,7 +10,7 @@ from pydantic_ai.models.function import FunctionModel
 
 from app.agents import history, loop
 from app.reading import map_checks, reader
-from app.reading.map_schema import DocumentMap
+from app.reading.map_schema import DocumentMap, MapCorrection
 from tests import reading_fakes as fakes
 
 
@@ -145,7 +145,7 @@ def _index() -> list[str]:
 def test_the_page_index_lists_note_headings_and_uncertain_words():
     lines = _index()
     assert lines[3].endswith("; headings: 1. PLANT AND EQUIPMENT | 2. TRADE PAYABLES; "
-                             "uncertain words: 'Cos?' read as 'Cost'")
+                             "uncertain words: 'Cos?' read as 'Cost'; '1,2?0' read as '1,200'")
     assert "headings" not in lines[1] + lines[2]      # only notes pages carry them
 
 
@@ -267,3 +267,20 @@ def test_an_agent_reading_a_page_sees_its_letterhead_and_search_finds_it():
     assert ("Printed around the page (letterhead, banners, page number): Level 23A, Menara Milenium | "
             "50490 Kuala Lumpur, Malaysia") in as_reading(page)
     assert "50490 Kuala Lumpur" in plain_text(page)
+
+
+def test_a_page_the_map_places_nowhere_is_a_point_until_a_section_takes_it():
+    """A last page headed by its own topic ("Auditors", above the directors' signatures) was left out, so the
+    signing directors were reported as not shown."""
+    pages = {p: fakes.good_page(p) for p in range(1, 7)} | {5: {**fakes.good_page(5), "kind": "other"}}
+    section = {"kind": "directors_report", "title": "Directors' report", "first_page": 4, "last_page": 4}
+    after = {"kind": "auditors_report", "title": "Auditors' report", "first_page": 6, "last_page": 6}
+    [point] = [p for p in map_checks.points_to_check(doc(other_sections=[section, after]), pages) if "Page" in p]
+    assert point.startswith("Page 5 is in no statement, note or section")
+    told = MapCorrection(lone_pages=[{"page": 5, "reason": "A page of corporate information."}])
+    assert map_checks.unclaimed_pages(told.applied_to(doc(other_sections=[section, after])), pages) == []
+    assert map_checks.unclaimed_pages(doc(other_sections=[section]), pages) == [5, 6]   # the last pages too
+    whole = doc(other_sections=[{**section, "last_page": 5}, after])
+    assert map_checks.unclaimed_pages(whole, pages) == []
+    pages[5]["kind"] = "contents"   # a cover or contents page belongs to none
+    assert map_checks.unclaimed_pages(doc(other_sections=[section, after]), pages) == []

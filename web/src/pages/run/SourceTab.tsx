@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api, type Comment, type CommentScope, type Statement, type StatementCode } from "../../api";
 import { Status } from "../../components/Status";
 import { CommentBox } from "./CommentBox";
-import { AgentComments, AlsoFills, FieldSelect, FigureDetail, type DetailProps } from "./FigureDetail";
+import { AgentComments, AlsoFills, FieldSelect, FigureDetail, otherYears, type DetailProps } from "./FigureDetail";
 import { shownAmount } from "./FigureTable";
 import { SourceLine, SourceView, sourcePlace } from "./SourceView";
 import { otherSheet, sheetLabel, sheetRows } from "./sheets";
@@ -38,6 +38,7 @@ export interface SourceTabProps {
   onChanged: () => Promise<void>;
   /** Right was saved on the figure: move on to the next item for review. */
   onConfirmed?: () => void;
+  together?: number[][];
   /** The statement's sheet on screen, and a way to the other sheet a field shows on. */
   sheet?: number;
   onSheet?: (sheet: number) => void;
@@ -60,13 +61,13 @@ function SheetLink({ statement, concept, sheet, onSheet }: { statement: Statemen
 }
 
 /** The Source tab: the selected figure, line or statement, then its page. */
-export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged, onConfirmed, sheet = 0, onSheet }: SourceTabProps) {
+export function SourceTab({ runId, statement, selection, why, comments, busy, changed, onSelect, onChanged, onConfirmed, together, sheet = 0, onSheet }: SourceTabProps) {
   // The field as the sheet on screen shows it: a sub-sheet total, not the face line that repeats it.
   const here = { ...statement, rows: sheetRows(statement, sheet) };
   const found = findCell(here, selection) ?? findCell(statement, selection);
   const line = findLine(here, selection) ?? findLine(statement, selection);
   const fields = useFields(runId, statement.statement, !busy && (found !== null || line !== null));
-  const agentComments = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOn(c, selection));
+  const agentComments = comments.filter((c) => c.author_kind === "agent" && c.status === "open" && commentIsOn(c, selection, otherYears(together, found?.row.cells[found.column.key]?.figure_id)));
   const kind = statement.source_kind;
   // The statement's own page, as setup recorded it, not one a borrowed line comes from (changes in equity
   // citing the comprehensive income page).
@@ -80,7 +81,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
     await onChanged();
   }
 
-  const props: DetailProps = { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment: comment, onConfirmed };
+  const props: DetailProps = { runId, statement, busy, changed, fields, agentComments, onChanged, onSelect, onComment: comment, onConfirmed, together };
 
   if (found) {
     return (
@@ -133,7 +134,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
           )}
           <SourceLine kind={kind} place={sourcePlace(kind, line, line.page)} />
           <AgentComments runId={runId} comments={agentComments} onChanged={onChanged} />
-          {!busy && <CommentBox chips scoped={line.kind === "line"} onAdd={comment} />}
+          {!busy && <CommentBox chips scoped={line.kind === "line"} draftKey={`xbrl-comment:${runId}:line:${line.concept_uuid}:${selection?.kind === "line" ? selection.entity_scope ?? "" : ""}`} onAdd={comment} />}
         </div>
         <SourceView runId={runId} kind={kind} row={line.page !== null ? line : fallback} page={line.page ?? firstPage} opened={`${line.concept_uuid}|line`} />
       </>
@@ -146,7 +147,7 @@ export function SourceTab({ runId, statement, selection, why, comments, busy, ch
       {!busy && (
         <div className="det">
           <SourceLine kind={kind} place={firstRow?.source ? firstRow.source.sheet : sourcePlace(kind, null, firstPage)} />
-          <CommentBox onAdd={comment} />
+          <CommentBox draftKey={`xbrl-comment:${runId}:stmt:${statement?.statement ?? "run"}`} onAdd={comment} />
         </div>
       )}
       <SourceView runId={runId} kind={kind} row={fallback} page={firstPage} />

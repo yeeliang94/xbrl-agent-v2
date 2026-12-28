@@ -98,6 +98,16 @@ describe("ActivityTab", () => {
     expect(screen.getByText("Review required").closest("[data-kind]")).toHaveAttribute("data-kind", "attention");
   });
 
+  it("times an agent to where it ended, not to a result written later", () => {
+    const at = (s: string) => ({ agent: "Second reading of the figures", source: "extraction", created_at: `2026-12-22T04:00:${s}Z` });
+    render(<ActivityTab busy={false} onPage={() => {}} events={[
+      event(1, "Reading a second time.", { ...at("00"), kind: "statement" }),
+      event(2, "The second reading is done.", { ...at("20"), kind: "completed" }),
+      event(3, "It agrees with the first.", { ...at("50"), kind: "notice" }),
+    ]} />);
+    expect(agents()[0]).toHaveTextContent("00:20");
+  });
+
   it("counts the pages read instead of listing each one", () => {
     const pages = [2, 1, 3].map((p, i) => event(i + 1, `Read page ${p} of 41.`, { kind: "page", source: "reading" }));
     render(<ActivityTab events={[...pages, event(9, "Page 4 could not be read: timeout", { kind: "page", source: "reading" })]} busy stages={[stage("read", "working")]} onPage={() => {}} />);

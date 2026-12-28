@@ -19,7 +19,9 @@ import logging
 import os
 import re
 import threading
-from typing import Any, Literal
+from typing import Any, Literal, Optional
+
+import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -46,6 +48,10 @@ THINKING_LEVELS: dict[str, tuple[str, ...]] = {
 # v1's substitution for a level a model does not list. Keeps the intent:
 # `minimal` means the least reasoning available, not none at all.
 _LEVEL_FALLBACK = {"minimal": "low", "xhigh": "high", "max": "high"}
+
+# Split HTTP timeout (Document Agent proxy speed-ups, Dec 2026): keep a 10-minute
+# read limit for long reasoning streams, while failing fast on a stalled proxy connect.
+MODEL_TIMEOUT = httpx.Timeout(600.0, connect=30.0, write=120.0)
 
 # GPT-6 models take the cache-options shape; "30m" is its only accepted ttl.
 CACHE_OPTIONS_TTL = "30m"
@@ -199,8 +205,15 @@ def _supported_level(model_id: str, level: str | None) -> str | None:
 # Building ----------------------------------------------------------------
 
 def build_model(model_id: str) -> Any:
-    """A PydanticAI model for `model_id` on the current set-up."""
+    """A PydanticAI model for `model_id` on the current set-up.
+
+    SDK retries are disabled (`max_retries=0`) so `app/agents/resilience.py` owns
+    retry scheduling (preventing 4x4 retry storms against busy gateways) while
+    `MODEL_TIMEOUT` fails fast on stalled proxy connects.
+    """
     ensure_certificate_trust()
+    from anthropic import AsyncAnthropic
+    from openai import AsyncOpenAI
     from pydantic_ai.models.anthropic import AnthropicModel
     from pydantic_ai.models.openai import OpenAIChatModel, OpenAIResponsesModel
     from pydantic_ai.providers.anthropic import AnthropicProvider
@@ -213,7 +226,8 @@ def build_model(model_id: str) -> Any:
 
     if current_setup() == "gateway":
         url, key = _gateway()
-        gateway = OpenAIProvider(base_url=url, api_key=key)
+        client = AsyncOpenAI(base_url=url, api_key=key, timeout=MODEL_TIMEOUT, max_retries=0)
+        gateway = OpenAIProvider(openai_client=client)
         name = gateway_name(model_id)
         if provider == "openai":
             # The gateway needs its own name, but PydanticAI recognises reasoning
@@ -222,13 +236,26 @@ def build_model(model_id: str) -> Any:
         return OpenAIChatModel(name, provider=gateway)
 
     if provider == "openai":
-        return OpenAIResponsesModel(bare, provider=OpenAIProvider(api_key=_direct_key("openai", model_id)))
-    return AnthropicModel(bare, provider=AnthropicProvider(api_key=_direct_key("anthropic", model_id)))
+        client = AsyncOpenAI(api_key=_direct_key("openai", model_id), timeout=MODEL_TIMEOUT, max_retries=0)
+        return OpenAIResponsesModel(bare, provider=OpenAIProvider(openai_client=client))
+    import httpx2
+
+    anthropic_timeout = httpx2.Timeout(600.0, connect=30.0, write=120.0)
+    client = AsyncAnthropic(api_key=_direct_key("anthropic", model_id), timeout=anthropic_timeout, max_retries=0)
+    return AnthropicModel(bare, provider=AnthropicProvider(anthropic_client=client))
 
 
-def model_settings(model_id: str, *, thinking: str | None = None, code_tool: bool = False) -> dict:
+def model_settings(
+    model_id: str,
+    *,
+    thinking: str | None = None,
+    code_tool: bool = False,
+    cache_key: Optional[str] = None,
+    cache_history: bool = True,
+) -> dict:
     """The request settings for `model_id` on the current set-up. With no
-    thinking level, none is sent and the provider's default holds."""
+    thinking level, none is sent and the provider's default holds.
+    `cache_history` False: a one-call agent, whose conversation is never sent again."""
     from pydantic_ai.models.anthropic import AnthropicModelSettings
     from pydantic_ai.models.openai import OpenAIChatModelSettings, OpenAIResponsesModelSettings
 
@@ -240,12 +267,13 @@ def model_settings(model_id: str, *, thinking: str | None = None, code_tool: boo
         if family in ("luna", "terra"):
             settings["openai_reasoning_summary"] = "auto"
             settings["extra_body"] = {"prompt_cache_options": {"ttl": CACHE_OPTIONS_TTL}}
-            if current_setup() == "direct":
-                # GPT-6 caches at explicit breakpoints: one after the fixed
-                # instructions lets every page's call reuse them (measured on
-                # Doc 3: no cached tokens without it). Not sent through the
-                # gateway until a run there shows it is accepted.
-                settings["openai_cache_instructions"] = True
+            # GPT-6 caches at explicit breakpoints: one after the fixed instructions
+            # lets every page's call reuse them (measured on Doc 3: no cached tokens
+            # without it). Sent on the gateway too: if the gateway refuses either
+            # setting, app/agents/resilience.py drops both and the call goes on.
+            settings["openai_cache_instructions"] = True
+            if cache_key:
+                settings["openai_prompt_cache_key"] = cache_key
             if level:
                 settings["openai_reasoning_effort"] = level
         if code_tool:
@@ -253,7 +281,12 @@ def model_settings(model_id: str, *, thinking: str | None = None, code_tool: boo
         return OpenAIResponsesModelSettings(**settings)
 
     if provider == "anthropic" and current_setup() == "direct":
+        # The fixed instructions and tools, and the conversation so far: Claude moves the
+        # last breakpoint forward each step, so an agent's history is paid for once, not
+        # on every step (Doc 1-3 baseline, 17 Dec 2026: 17% of input cached without it).
         settings = {"anthropic_cache_instructions": True, "anthropic_cache_tool_definitions": True}
+        if cache_history:
+            settings["anthropic_cache"] = True
         if level:
             # "none" is not a PydanticAI level; PydanticAI spells "off" as False.
             settings["thinking"] = False if level == "none" else level

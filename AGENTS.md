@@ -2,20 +2,23 @@
 
 Operating contract for every coding agent in this repository.
 
+**Taste:** before any building, writing, design, architecture, agent-prompt or analysis work, read `~/.agents/taste/README.md` and the file it names for that work. It holds the owner's principles; this project's own files win where they are more specific. If that folder is not on this machine, say so and continue with this project's files.
+
 ## Read first
 
 An orchestrating session reads `docs/HANDOFF.md` before anything else.
+Confirm its status against `git log` and `gh pr list`.
 
-1. `docs/backend-plan.md`: the design, the build order and the decisions.
+1. `docs/backend-plan.md`: the design, the build order and the decisions. Newer entries in the build log win.
 2. `docs/requirements.md` section 3: the lessons from v1 that must hold.
 3. `docs/api-contract.md`: what the browser and the server say to each other.
-4. `docs/build-log.md`: which step is in progress and what is already done.
-5. `prototypes/new-look-prototype.html`: the approved look (it redraws v3 in the new look). `prototypes/review-prototype-v3.html` and `prototypes/review-prototype-v4.html` (the notes screens) still set the behaviour.
-6. `docs/design.md`: how the browser app looks. Read it before any UI work.
+4. `docs/build-log.md`: what was built and why. The newest entry is at the end.
+5. `docs/design.md`: how the browser app looks and behaves, and the approved prototypes behind it. Read it before any UI work.
 
-v1's latest code is in `.v1-reference/` inside this repository (commit
-`4bb9c6bf`, not committed here). Read v1 from there. The copy on the Desktop
-at `/Users/user/Desktop/xbrl-agent` is one merge behind. Never change either.
+Read v1 from `.v1-reference/`, a frozen copy at commit `4bb9c6bf` (not
+committed here). v1 has moved on since: list its later changes with
+`git -C /Users/user/Desktop/xbrl-agent log --oneline 4bb9c6bf..origin/main`.
+Never change either copy.
 `docs/v1-reuse-map.md` says what to copy and what it depends on.
 `docs/agent-lessons.md` holds the lessons for the AI agents' instructions. When the
 plan says "copy from v1", read the v1 file and its tests first, then copy the
@@ -31,8 +34,8 @@ smallest part that does the job, with its tests.
 ## Rules
 
 - **Python:** run everything with `venv/bin/python`. Never bare `python`.
-- **Node:** it is not on PATH. Use
-  `export PATH="/Users/user/.nvm/versions/node/v24.11.1/bin:$PATH"` first.
+- **Node:** if `node` is not found, run
+  `export PATH="$(ls -d "$HOME"/.nvm/versions/node/*/bin | sort -V | tail -1):$PATH"` first.
 - **Dependencies:** only what v1 already pins in its `constraints.txt`, at
   the same versions. Anything else needs the owner's approval: stop and say so.
 - **Secrets:** keys and the gateway address live in `.env` only. Never in
@@ -87,8 +90,8 @@ badly when they are boxed in by rules written for last month's document.
   Read all of them before writing v2's. Keep each lesson once, in the shared
   instructions, worded so it applies across statements.
 - **Hard stops are few and live in code.** They are only for writes that
-  would corrupt a filing: a value in a heading row, a forced balance, a
-  figure with no source page, a write outside the run. Each returns one
+  would corrupt a filing, such as a value in a heading row. The nine for
+  figures are in `docs/api-contract.md`, "Refusals". Each returns one
   plain sentence the agent can act on. Do not add to this list without the
   owner's agreement.
 
@@ -115,18 +118,29 @@ badly when they are boxed in by rules written for last month's document.
 - A test checks behaviour a user or another module depends on. No tests of
   private details.
 - Live model calls are marked `live` and are left out of the default run.
-- Do not run Playwright test suites.
+- Run Playwright test suites only when the owner asks in the current task.
+
+## Checking a filled mTool workbook
+
+On the owner's Mac, `~/Desktop/mtool-check` shows and checks mTool workbooks without
+Windows. Read its `README.md` and run its loop whenever a change affects a filled
+workbook, template matching, notes or totals, or when you need to see what a
+template or filled file looks like. Where that folder is absent, report the workbook
+as not checked.
 
 ## Done
 
-A step is done when its "done when" line in the build log is true and:
+Work is done when it does what was asked (for a numbered build step, its
+"done when" line in `docs/backend-plan.md` section 7) and:
 
 - `venv/bin/python -m pytest tests/ -q` passes.
 - `cd web && npm run build && npm test` passes, if `web/` changed.
 - Nothing unrelated to the step changed.
 
-Do not commit, push or open a pull request. The orchestrator does that after
-checking the work.
+A helper agent working from another agent's brief leaves commits, pushes and
+pull requests to the orchestrator, which checks the work first. The main
+agent may commit finished work to its branch, and asks the owner before it
+opens a pull request.
 
 ## Reporting back
 
