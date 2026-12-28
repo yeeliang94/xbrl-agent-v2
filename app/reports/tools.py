@@ -29,6 +29,7 @@ from app.agents import page_question, pages as page_tools
 from app.agents.pages import PageSource
 from app.catalog.reports import REPORTS, ReportField, report_fields, report_name
 from app.notes import source
+from app.reading.content import PART_READ
 from app.reports import store
 from app.runs.events import add_event
 
@@ -45,6 +46,7 @@ class ReportsDeps(PageSource):
     setup_key: tuple = ()
     job_id: Optional[int] = None
     max_steps: int = 40
+    sections: dict = field(default_factory=dict)    # {report: [(first, last PDF page)]}, as the Reader mapped them
     opened: set = field(default_factory=set)        # PDF pages read, listed or seen in this run
     writes: int = 0
     refused_finish: bool = False
@@ -134,6 +136,8 @@ def show_blocks(ctx: RunContext[ReportsDeps], pages: list[int], note: Optional[s
         deps.opened.add(page)
         out.append(f"=== PDF page {page} ({deps.folio(page)}):")
         out += [line for b in blocks for line in source.describe(b)]
+        if deps.contents[page].get("part_read"):
+            out.append(PART_READ)
     return "\n".join(out)
 
 
@@ -230,10 +234,18 @@ def save_narrative(ctx: RunContext[ReportsDeps], report: Literal["DIRECTORS_REPO
         return problem
     if not refs:
         return "Give the report's blocks as ids such as p12b0, or a range such as p12b0-p13b4."
-    missing = _unopened(deps, sorted({p for p, _ in refs}))
+    pages = sorted({p for p, _ in refs})
+    missing = _unopened(deps, pages)
     if missing:
         return f"You have not opened page {missing[0]} in this run, so list its blocks first."
-    return _save(deps, f, store.FieldWrite("filled", None, refs, (), ""))
+    # Words the Reader missed cannot be copied, so the wording is saved with what a person must check.
+    spans = [(pages[0], pages[-1]), *deps.sections.get(report, [])]
+    unread = sorted({p for first, last in spans
+                     for p in source.unread(deps.contents, {"first_page": first, "last_page": last})})
+    reason = (f"Page{'s' if len(unread) > 1 else ''} {', '.join(map(str, unread))} could not be read in full, so words "
+              "may be missing here.") if unread else ""
+    saved = _save(deps, f, store.FieldWrite("filled", None, refs, (), reason))
+    return f"{saved} {reason} A person will be asked to check it." if reason else saved
 
 
 def _save(deps: ReportsDeps, f: ReportField, write: store.FieldWrite) -> str:

@@ -213,11 +213,17 @@ class Mark(BaseModel):
     box: Box
 
 
+def _all_asked(schema: dict) -> None:
+    schema["required"] = list(schema["properties"])
+    for field in schema["properties"].values():
+        field.pop("default", None)
+
+
 class PageContent(BaseModel):
     """One page, read once. Running headers and footers are left out of the
     blocks and recorded in `running_text`."""
     # Every field is asked for, for the reason given at `_ASKED`; stored content may still lack one.
-    model_config = ConfigDict(json_schema_extra=lambda schema: schema.update(required=list(schema["properties"])))
+    model_config = ConfigDict(json_schema_extra=_all_asked)
 
     folio: Optional[str] = Field(description="The page number printed on the page, as printed, or null when none is printed.")
     text_top: TextTop = Field(
@@ -272,10 +278,17 @@ def plain_text(content: dict) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def letters(text: str) -> int:
+    return sum(ch.isalnum() for ch in text)
+
+
 def letters_read(content: dict) -> int:
     """The letters and digits in a page's blocks."""
-    text = plain_text({"blocks": content.get("blocks") or []})
-    return sum(ch.isalnum() for ch in text)
+    return letters(plain_text({"blocks": content.get("blocks") or []}))
+
+
+PART_READ = ("(Only part of this page was read: it prints far more than the words above. View the page before relying "
+             "on it.)")
 
 
 def as_reading(content: dict) -> str:
@@ -291,8 +304,7 @@ def as_reading(content: dict) -> str:
         else:
             lines.append(block.get("html", ""))
     if content.get("part_read"):
-        lines.append("(Only part of this page was read: its picture shows far more print than the words above. "
-                     "View the page before relying on it.)")
+        lines.append(PART_READ)
     if content.get("uncertain"):
         lines.append("Uncertain words: " + "; ".join(
             f"saw {u['seen']!r}, read as {u['reading']!r}" if u.get("reading") else f"saw {u['seen']!r}, no reading"

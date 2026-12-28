@@ -39,7 +39,9 @@ def add_sheet(book: Workbook, name: str, head: Sequence[str], rows: Iterable[Seq
 
 
 def choice(sheet: Worksheet, column: int, rows: int, answers: Sequence[str]) -> None:
-    """A dropdown in one column."""
+    """A dropdown in one column. Excel splits its answers at every comma, so none may hold one."""
+    if any("," in a for a in answers):
+        raise ValueError("An answer in a dropdown cannot hold a comma.")
     if rows:
         rule = DataValidation(type="list", formula1='"' + ",".join(answers) + '"', allow_blank=True)
         sheet.add_data_validation(rule)

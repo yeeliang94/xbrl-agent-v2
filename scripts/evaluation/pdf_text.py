@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Iterable, Optional
 
@@ -24,7 +24,7 @@ _HEADING = re.compile(r"^(?:note\s+)?(\d{1,2})\s*[.:]?\s+([A-Z][^\d]{2,90})$", r
 _NUMBER_ALONE = re.compile(r"(?:note\s+)?\d{1,2}\s*[.:]?", re.I)
 WRAPPED = 3             # printed lines a heading may be broken over
 _YEAR = re.compile(r"(?:19|20)\d\d")
-_UNIT = re.compile(r"\(?(?:rm|usd|sgd)?['’]?(?:000)?\)?", re.I)
+_UNIT = re.compile(r"\(?(?:(?:rm|usd|sgd)?['’]?(?:000(?:,000)?|mil(?:lion)?)?|units?|shares|%)\)?", re.I)
 _PAGE_NUMBER = re.compile(r"[\s\-–]*(?:page\s*)?\d{1,3}[\s\-–]*", re.I)
 # What follows the notes in a Malaysian report. The last note ends before it.
 _AFTER_NOTES = re.compile(r"statement by directors|statutory declaration|independent auditors'? report|directors' statement", re.I)
@@ -87,13 +87,20 @@ def _columns(row: list, columns: list[tuple[float, float]]) -> tuple[list[tuple[
 
     def crosses(column: tuple[float, float], words_: list) -> bool:
         return any(w[0] < column[1] and w[2] > column[0] for w in words_)
-    if any(crosses(c, label) for c in columns):
+    if amounts and all(_YEAR.fullmatch(w[4]) for w in amounts):
+        return [(w[0], w[2]) for w in amounts], []
+    if any(crosses(((c[0] + c[1]) / 2, c[1]), label) for c in columns):     # a long label may touch a column's edge
         columns = []
     if columns:            # what stands before the first column is a note's number
         amounts = [w for w in amounts if w[2] > columns[0][0]]
+    # A small amount set to the right may stand just past years set in the middle: a line's height away is still that
+    # column, unless another amount is in it. A column is as wide as the widest amount seen in it.
+    for w in amounts:
+        near = [c for c in columns if crosses(c, [w])] or [
+            c for c in columns if max(c[0] - w[2], w[0] - c[1]) < w[3] - w[1] and not crosses(c, amounts)]
+        if len(near) == 1:
+            columns = [(min(c[0], w[0]), max(c[1], w[2])) if c == near[0] else c for c in columns]
     own = [(w[0], w[2]) for w in amounts]
-    if amounts and all(_YEAR.fullmatch(w[4]) for w in amounts):
-        return own, []
     fresh = [span for span, w in zip(own, amounts) if not any(crosses(c, [w]) for c in columns)]
     if fresh and len(own) > 1:     # a line that fills some of the same columns and others adds to the ones known
         columns = sorted([*columns, *fresh]) if len(fresh) < len(own) else own
@@ -205,10 +212,26 @@ def without_heading(found: list[Page], notes: list[Note]) -> list[str]:
             and all(p in typed for p in range(n.first_page, n.last_page + 1))]
 
 
+def _stream(found: list[Page]) -> list[tuple[int, str, bool]]:
+    return [(page.number, line, i in page.unsure) for page in found for i, line in enumerate(page.lines)]
+
+
+def as_printed(found: list[Page], notes: list[Note]) -> list[Note]:
+    """The notes under the titles the report prints. A person may have reworded one in the list, and the app, which
+    copies the report, must not be marked down for it."""
+    stream, out = _stream(found), []
+    for note in notes:
+        start = _start(stream, note)
+        line = stream[start[0]][1] if start else ""
+        reworded = start and start[1] == 1 and not starts_note(line, note) and heading_of(line)
+        out.append(replace(note, title=reworded[1]) if reworded else note)
+    return out
+
+
 def note_units(found: list[Page], notes: list[Note]) -> dict[int, Optional[list[Unit]]]:
     """Each note's printed lines, by its place in `notes`: from its heading to the next note's. None when a page
     of it has no text of its own, or its heading is not found."""
-    stream = [(page.number, line, i in page.unsure) for page in found for i, line in enumerate(page.lines)]
+    stream, notes = _stream(found), as_printed(found, notes)
     has_text = {p.number: p.has_text for p in found}
     heads = [_start(stream, note) for note in notes]
     starts = [head[0] if head else None for head in heads]

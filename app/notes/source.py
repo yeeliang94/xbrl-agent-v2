@@ -15,8 +15,9 @@ from typing import Optional
 
 from app.notes.copy import block_id, table_grid
 
-# The label printed before a heading's words: "12.", "3.2.1", "Note 5:", "(a)", "C.".
-_LABEL = re.compile(r"^\s*(?:note\s+)?(?:(\d+(?:\.\d+)*[a-z]?)(?:[.):\s]+|$)|\(?([a-z]|[ivx]+)[.)]+\s*)", re.I)
+# The label printed before a heading's words: "12.", "3.2.1", "12(b)", "Note 5:", "(a)", "C.". Not the "U." of "U.S.".
+_LABEL = re.compile(r"^\s*(?:note\s+)?(?:(\d+(?:\.\d+)*(?:[a-z]|\s?\([a-z]\))?)(?:[.):\s]+|$)"
+                    r"|\(?([a-z]|[ivx]+)(?:\)[.)]*\s*|\.+(?:\s+|$)))", re.I)
 _CONTINUED = re.compile(r" (?:continued|contd|cont d|cont)$")
 _REF = re.compile(r"^p(\d+)b(\d+)$")
 MAX_BLOCKS = 80
@@ -41,7 +42,12 @@ def _words(text: str) -> str:
 def _label(text: str) -> tuple[str, str]:
     """A heading's printed label ("" when it has none) and the words after it."""
     m = _LABEL.match(text or "")
-    return ((m.group(1) or m.group(2)).lower(), text[m.end():]) if m else ("", text or "")
+    return (_bare(m.group(1) or m.group(2)), text[m.end():]) if m else ("", text or "")
+
+
+def _bare(number: str) -> str:
+    """"12 (b)" and "12(b)" are the same number."""
+    return re.sub(r"[()\s]", "", plain_number(number))
 
 
 def plain_number(number: str) -> str:
@@ -55,7 +61,7 @@ def _named(block: dict, note: dict) -> tuple[bool, bool]:
     text, kind = block.get("text") or "", block.get("type")
     if kind not in ("heading", "paragraph") or kind == "paragraph" and len(text) > 120:
         return False, False
-    number, title = plain_number(note.get("number", "")).strip("() "), _words(note.get("title", ""))
+    number, title = _bare(note.get("number", "")), _words(note.get("title", ""))
     label, rest = _label(text)
     said = _CONTINUED.sub("", _words(rest))
     return (bool(number) and label == number,
@@ -84,7 +90,7 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
     """Where each listed note's own heading stands, as (page, index), or None when no page prints it plainly.
     Number and title together are that heading, best on its listed pages. One alone counts only on its first
     listed page and as a heading, since a sub-heading or a numbered point often repeats another note's title or
-    number."""
+    number. So does a line of text far from those pages, such as a list of the notes."""
     first = min((n["first_page"] for n in notes), default=0)
     lines = [b for b in reading_order(contents, first, max(contents, default=0))
              if b.data.get("type") in ("heading", "paragraph") and not _continued(b.data)]
@@ -94,6 +100,8 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
         for b in lines:
             named = _named(b.data, note)
             if not any(named) or not all(named) and (b.page, b.data["type"]) != (note["first_page"], "heading"):
+                continue
+            if b.data["type"] != "heading" and not note["first_page"] - 1 <= b.page <= note["last_page"] + 1:
                 continue
             rank = (not all(named), not note["first_page"] <= b.page <= note["last_page"], b.page, b.index)
             best = min(best or rank, rank)

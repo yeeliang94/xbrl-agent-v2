@@ -207,8 +207,9 @@ def _amounts(row: Sequence[str]) -> list[str]:
 def _row_holds(row: Sequence[str], wanted: Sequence[str]) -> bool:
     """The words of `wanted`, in order, inside one row. Its amounts must be next to one another there: a row
     of five columns must not lend two of its amounts to another row. A dash only one side has is forgiven: blank
-    cells already read as dashes, so it is a column with nothing in it, or one that could not be made out. When
-    both have dashes, one may have more empty columns first, such as one for note numbers, and nothing else."""
+    cells already read as dashes, so it is a column with nothing in it, or one that could not be made out. An amount
+    where the other has the dash is not: both must hold as many amounts, a note's number aside. When both have
+    dashes, one may have one more empty column first, for note numbers, and nothing else."""
     def holds(row: Sequence[str], wanted: Sequence[str]) -> bool:
         figures, held = _amounts(wanted), [w for w in row if is_figure(w)]
         return _in_order(wanted, row) and (not any(map(is_figure, wanted)) or any(
@@ -216,15 +217,23 @@ def _row_holds(row: Sequence[str], wanted: Sequence[str]) -> bool:
     if holds(row, wanted):
         return True
     plain, other = _without_dashes(wanted), _without_dashes(row)
-    if "-" in wanted and "-" in row and _from_first(wanted) != _from_first(row):
+    if "-" in wanted and "-" in row:
+        short, long = sorted((_held(wanted), _held(row)), key=len)
+        if long not in (short, ["-", *short]):
+            return False
+    elif len(_past_note_number(_amounts(plain))) != len(_past_note_number(_amounts(other))):
         return False
     return holds(other, plain)
 
 
-def _from_first(row: Sequence[str]) -> list[str]:
-    """A row's amounts and dashes from its first amount on."""
-    held = [w for w in _amounts(row) if is_figure(w)]
-    return held[next((i for i, w in enumerate(held) if w != "-"), len(held)):]
+def _held(row: Sequence[str]) -> list[str]:
+    """A row's amounts and dashes."""
+    return [w for w in _amounts(row) if is_figure(w)]
+
+
+def _past_note_number(amounts: list[str]) -> list[str]:
+    """The amounts without the note's number that may stand before them."""
+    return amounts[1:] if len(amounts) > 1 and re.fullmatch(r"\d{1,2}", amounts[0]) else amounts
 
 
 def _woven(row: Sequence[str], lines: Sequence[Sequence[str]], starts: Iterable[int]) -> bool:

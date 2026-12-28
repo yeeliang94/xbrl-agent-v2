@@ -284,3 +284,22 @@ hide a small rise. Those last fixes were checked on the saved real filings, not 
 - *Read each workbook once, not three times.* It is a small part of the time, and would change the app's own readers.
 - *Compare tables by position on the page in place of the text rules.* The columns are now used, and the text rules
   still handle rows that wrap.
+
+## 14. Gemini Neon's review of those fixes
+
+It reviewed the kit again on 28 December 2026 and said fix first. All six findings were real and are fixed, each with a
+test:
+
+- The answer "Yes, as it is" held a comma, which Excel splits a dropdown at, so nobody could have chosen it. It is now
+  "Yes as it is", and the kit refuses to build a dropdown with a comma in it.
+- Differences in the statement of changes in equity named the Excel column ("C") and not its heading.
+- An amount could pass under the wrong entity in a table of four columns, and one could pass where the report has a
+  dash when only the workbook was there to check against.
+- Columns were lost under years set in the middle, rows of "%" or "Units", or a wider table below a narrower one.
+- Rewording a note's title in `cases.xlsx` marked the app down for the report's own title.
+- A note filed as "Notes 3 and 4" was counted for note 4 only.
+
+Links inside a pair's folder are now refused too. On nine saved filings of the test documents every score is unchanged.
+
+**Not taken:** rebuilding the column reading in two passes. The four faults had small causes, and the real filings show
+no false alarm. If work's PDFs bring more of them, that is the next thing to do. These fixes were not reviewed again.

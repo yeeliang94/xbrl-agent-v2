@@ -108,12 +108,12 @@ class _Flags:
             (uuid, p, entity) in where for p in (period, None) for where in (self.cells, self.under))
 
 
-def _column(matrix_col: Optional[str], dimension: str) -> Optional[str]:
+def _column(heading: Optional[str], dimension: str) -> Optional[str]:
     """What tells apart two cells with one label: the column of the statement of changes in equity, or the category,
     such as "Ordinary shares"."""
     members = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.split("_", 1)[-1].removesuffix("Member")).capitalize()
                for m in (json.loads(dimension) if dimension else {}).values()]
-    return ", ".join(filter(None, [matrix_col, *members])) or None
+    return ", ".join(filter(None, [heading, *members])) or None
 
 
 def where(row: dict) -> str:
@@ -121,12 +121,12 @@ def where(row: dict) -> str:
     return f"{row['statement']}: {row['field']}{column} ({row['entity']})"
 
 
-def _row(d: dict, kind: str, flagged: bool, **more: Any) -> dict:
+def _row(d: dict, kind: str, flagged: bool, fields: dict) -> dict:
     key = (d["concept_uuid"], d["period"], d["entity_scope"], d["dimension_key"])
     return {"key": key_text(key), "kind": kind, "statement": d["statement"], "field": d["field_label"],
-            "column": _column(d.get("matrix_col"), d["dimension_key"]), "year": d["period"], "entity": d["entity_scope"],
+            "column": _column(fields[key[0]].matrix_col_label, key[3]), "year": d["period"], "entity": d["entity_scope"],
             "app": d["run_value"], "workbook": d["person_value"], "cell": d["workbook_cell"], "flagged": flagged,
-            "figure_id": d["figure_id"], **more}
+            "figure_id": d["figure_id"]}
 
 
 def _named(rows: list[dict], cells: dict[Key, PersonCell]) -> list[dict]:
@@ -163,17 +163,15 @@ def _measures(agree: int, rows: list[dict]) -> dict:
             "missing": sum(r["kind"] == "missing" for r in rows)}
 
 
-def _outside(conn: sqlite3.Connection, run_id: int, ref: Reference, fields: dict, run: dict[Key, RunValue]) -> list[dict]:
+def _outside(own: dict, ref: Reference, fields: dict, run: dict[Key, RunValue]) -> list[dict]:
     """Figures the run filed where the workbook has no such field: another layout, or a year it does not report."""
-    family = run_family(conn, run_id)
-    own = run_fields(conn, family) if family and family.standard else {}
     out = []
     for key, value in run.items():
         info = own.get(key[0])
         if info is None or info.is_total or not _filled(value.value) or (key[0] in fields and key[1] in ref.family.periods):
             continue
         out.append({"concept_uuid": key[0], "period": key[1], "entity_scope": key[2], "dimension_key": key[3],
-                    "statement": info.statement, "field_label": info.plain_label, "matrix_col": info.matrix_col,
+                    "statement": info.statement, "field_label": info.plain_label,
                     "run_value": value.value, "person_value": None, "workbook_cell": None, "figure_id": value.figure_id})
     return out
 
@@ -184,7 +182,7 @@ def _agreeing(fields: dict, cells: dict[Key, PersonCell], run: dict[Key, RunValu
             and fields[k[0]].statement in scored and kind_of(c.value, run[k].value) == "agree"]
     same = random.Random(len(same)).sample(sorted(same), min(SPOTS, len(same)))
     return [{"key": key_text(k), "statement": fields[k[0]].statement, "field": fields[k[0]].plain_label, "entity": k[2],
-             "column": _column(fields[k[0]].matrix_col, k[3]), "year": k[1], "value": cells[k].value} for k in same]
+             "column": _column(fields[k[0]].matrix_col_label, k[3]), "year": k[1], "value": cells[k].value} for k in same]
 
 
 def score(conn: sqlite3.Connection, run_id: int, ref: Reference, settled: Iterable[dict] = (),
@@ -198,17 +196,18 @@ def score(conn: sqlite3.Connection, run_id: int, ref: Reference, settled: Iterab
     result = compare(fields, {k: v for k, v in cells.items() if k not in left_out}, ref.figures.unread,
                      ref.figures.loose, judged, edges, periods=ref.family.periods)
     family = run_family(conn, run_id)
+    own = run_fields(conn, family) if family and family.standard else {}
     said = _Flags(flags or flags_of(conn, run_id), {**edges, **(run_edges(conn, family) if family else {})})
 
     def flagged(d: dict) -> bool:
         return said.holds((d["concept_uuid"], d["period"], d["entity_scope"], d["dimension_key"]), d["figure_id"])
 
     scored = [s for s in (*ref.layouts, *{f.statement for f in fields.values()} - set(ref.layouts)) if s not in ref.unfilled]
-    rows = [_row(d, d["kind"], flagged(d)) for d in result["differences"]
+    rows = [_row(d, d["kind"], flagged(d), fields) for d in result["differences"]
             if d["statement"] in scored and d["kind"] != "zero_left_blank"
             and not (d["kind"] == "extra" and not _filled(d["run_value"]))]
     rows = _named(rows, cells)
-    rows += [_row(d, "wrong_layout", flagged(d)) for d in _outside(conn, run_id, ref, fields, run)
+    rows += [_row(d, "wrong_layout", flagged(d), own) for d in _outside(own, ref, fields, run)
              if d["statement"] not in ref.unfilled]
     agree = {s["statement"]: s["score"]["agree"] for s in result["statements"]}
     # A total the template works out is nobody's entry: mTool prints some twice, and neither can then be told apart.

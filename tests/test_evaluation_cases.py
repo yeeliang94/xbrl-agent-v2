@@ -165,6 +165,20 @@ def test_a_link_out_of_the_data_folder_is_refused_and_temporary_files_stay_insid
         cases.data_folder(data)
 
 
+def test_a_link_inside_a_pairs_folder_is_refused(data, tmp_path):
+    (tmp_path / "elsewhere.pdf").write_bytes(b"%PDF")
+    (data / "inbox" / "one").mkdir()
+    (data / "inbox" / "one" / "a.pdf").symlink_to(tmp_path / "elsewhere.pdf")
+    with pytest.raises(Problem, match="link to somewhere else"):
+        build._files(data / "inbox")
+
+
+def test_an_answer_with_a_comma_never_reaches_a_dropdown():
+    from evaluation.sheets import choice
+    with pytest.raises(ValueError, match="comma"):
+        choice(openpyxl.Workbook().active, 1, 1, ["Yes, as it is"])
+
+
 def test_a_network_drive_is_refused():
     from pathlib import PureWindowsPath
     paths = (r"\\server\restricted\evaluation", r"\\?\UNC\server\restricted", r"C:\restricted", r"\\?\C:\restricted")
@@ -213,7 +227,7 @@ def test_an_answer_the_sheet_does_not_know_is_said_and_capitals_do_not_matter(da
     _drop(data, "one/a.pdf", "one/a.xlsx")
     _add(data)
     _answer(data, "ok")
-    assert build.read_sheet(data)[1] == ["case-001: the last column takes Yes, No or Yes, as it is."]
+    assert build.read_sheet(data)[1] == ["case-001: the last column takes Yes, No or Yes as it is."]
     _answer(data, "yes")
     assert [c.id for c in build.read_sheet(data)[0]] == ["case-001"]
 

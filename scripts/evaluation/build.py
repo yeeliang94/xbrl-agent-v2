@@ -31,7 +31,7 @@ SHEET = "cases.xlsx"
 NAMES = "names.json"     # the files' own names and the company's, kept apart from case.json
 LARGEST = 12             # the workbook's largest amounts, looked for in the PDF
 SAME = 0.5               # the share of them a true pair prints
-YES, NO, AS_IS = "Yes", "No", "Yes, as it is"
+YES, NO, AS_IS = "Yes", "No", "Yes as it is"
 LOCKED = "It could not be opened. Close it, then run add again."
 CLUTTER = ("thumbs.db", "desktop.ini")
 CASE_HEAD = ("Case", "PDF", "Workbook", "Company", "Year end", "Standard", "Level", "Unit", "First year", "Layouts",
@@ -56,7 +56,7 @@ class Report:
 
 def _files(inbox: Path) -> tuple[list[Path], list[Path], list[Path]]:
     """(PDFs, workbooks, anything else)."""
-    found = sorted(p for p in inbox.rglob("*") if p.is_file() and not p.name.startswith((".", "~$"))
+    found = sorted(cases.inside(inbox, p) for p in inbox.rglob("*") if p.is_file() and not p.name.startswith((".", "~$"))
                    and p.name.lower() not in CLUTTER)
     pdfs, books = ([p for p in found if p.suffix.lower() in kinds] for kinds in ((".pdf",), (".xlsx", ".xlsm")))
     return pdfs, books, [p for p in found if p not in pdfs and p not in books]

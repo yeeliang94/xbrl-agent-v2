@@ -40,7 +40,7 @@ Commands below start with `venv\Scripts\python.exe scripts\evaluate.py` on Windo
    - **Notes:** correct the list of notes against the PDF. This list is what "complete" is measured against, so a note
      missing from it is never missed. Give each note its first and last page.
      If `confirm` says a note's heading was not found, correct its title or page. If the PDF prints it in a way the kit
-     cannot read, answer "Yes, as it is": that note is then not checked against the PDF.
+     cannot read, answer "Yes as it is": that note is then not checked against the PDF.
    - **Not used:** files left in the inbox, and why. Close files in Excel before you run `add`.
 4. Run `confirm`.
 

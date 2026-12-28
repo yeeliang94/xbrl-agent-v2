@@ -333,7 +333,8 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
             patience = PAGE_TIMEOUT_SECONDS + resilience.OUTAGE_PATIENCE
             run = await asyncio.wait_for(agent.run(prompt), timeout=patience)
             content, result.again_error = await part_read.read_whole(
-                agent, prompt, pdf_path, page, run.output.model_dump(), run_id, result.again_messages, timeout=patience)
+                agent, prompt, pdf_path, page, run.output.model_dump(), run_id, result.again_messages,
+                own_text=text_layer, timeout=patience)
             if content["rotation"]:
                 turn = await _check_turn(agent, model_id, pdf_path, page, total, content["rotation"], result,
                                          run_id)

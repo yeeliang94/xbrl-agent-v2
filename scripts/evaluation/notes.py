@@ -17,7 +17,7 @@ from typing import Any, Callable, Iterable, Optional
 from app.catalog.note_fields import NoteField
 from app.notes import blocks
 from evaluation.cases import Note
-from evaluation.pdf_text import Page, is_heading, note_units, starts_note
+from evaluation.pdf_text import Page, as_printed, is_heading, note_units, starts_note
 from evaluation.reference import Reference
 from evaluation.text_match import Text, Unit, is_figure, is_table_line, look_up, table_units, tokens, words
 
@@ -30,6 +30,7 @@ REPEAT_WORDS = 8               # a shorter line can honestly appear twice
 @dataclass
 class Printed:
     """What the PDF and the workbook say about each listed note, worked out once for every filing of a case."""
+    headings: list[Note]        # under the titles the report prints
     sources: dict[int, Optional[list[Unit]]]
     everything: Text
     expected: list[set[str]]
@@ -66,7 +67,7 @@ def run_notes(conn: sqlite3.Connection, run_id: int) -> list[RunNote]:
 
 
 def _number(text: str) -> str:
-    return re.sub(r"[^0-9a-z.]", "", text.lower().replace("note", "")).strip(".")
+    return re.sub(r"notes?|[^0-9a-z.]", "", text.lower()).strip(".")
 
 
 def owners(note: RunNote, listed: list[Note]) -> list[int]:
@@ -101,7 +102,7 @@ def expected_fields(note: Note, ref: Reference, source: Optional[list[Unit]]) ->
 def prepare(ref: Reference, listed: list[Note], pages: list[Page]) -> Printed:
     sources = note_units(pages, listed)
     everything = Text([Unit(line, page=p.number) for p in pages for line in p.lines], printed_lines=True)
-    return Printed(sources, everything, [expected_fields(n, ref, sources[i]) for i, n in enumerate(listed)])
+    return Printed(as_printed(pages, listed), sources, everything, [expected_fields(n, ref, sources[i]) for i, n in enumerate(listed)])
 
 
 def _placed(mine: set[str], expected: list[set[str]], refused: list[set[str]], fields: dict[str, NoteField]) -> Optional[bool]:
@@ -157,11 +158,12 @@ def _odd(note: RunNote, its: list[int], listed: list[Note], printed: Printed, se
     right = {p for s in said.values() for p in s.get("belongs", ())}
     # Ruled out of one note, a passage may still be another's.
     wrong = set.intersection(*(set(s.get("does_not_belong", ())) for s in said.values()))
+    names = [n for i in its for n in (listed[i], printed.headings[i])]
     allowed = [u for i in its for u in (Unit(f"{listed[i].number}. {listed[i].title}"), *printed.sources[i])
                if passage_id(u) not in said[i].get("does_not_belong", ())]
     return [u for u, look in zip(note.units, look_up(note.units, Text(allowed, printed_lines=True)))
             if passage_id(u) in wrong or not look.held and passage_id(u) not in right
-            and not any(is_heading(u.text, listed[i]) for i in its)
+            and not any(is_heading(u.text, n) for n in names)
             and not (len(its) > 1 and words(u.text) in (words(note.title), words(f"{note.number}. {note.title}")))]   # its own name
 
 
@@ -258,7 +260,7 @@ def score(conn: sqlite3.Connection, run_id: Optional[int], ref: Reference, liste
         around = [u for at in sorted({at for n in its for at in all_its[id(n)]}) for u in printed.sources[at] or ()]
         together = any(len(all_its[id(n)]) > 1 for n in its)
         twice = [u for u in _repeated(its, around, ref.note_fields) if not (together and passage_id(u) in told)]
-        told |= {passage_id(u) for u in twice}
+        told |= {passage_id(u) for u in twice if together}
         rows.append(_one(note, listed, owned.get(i, []), gathered.get(i, []),
                          lambda: Text([u for n in mine if not any(n is x for x in its) for u in n.units]), printed.sources[i],
                          printed.everything, printed.expected[i], ref, settled.get(note.number, {}), odd.get(i, []), i in unsure, twice))

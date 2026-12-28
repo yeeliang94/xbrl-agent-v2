@@ -2448,7 +2448,8 @@ After the open agent comments, in this order:
   whose placement is unsure, also one with words in no field ("In no
   field: 3 passages on pages 21 to 24, …"). Clears on Confirm, or a look change that
   leaves it fine.
-- `unplaced_note`: a note in no field. Clears when it is placed.
+- `unplaced_note`: a note in no field. Clears when it is placed. A listed note the agents never filed has no
+  `note_id`; its `report_id` can also be settled with `leave-empty`.
 - `note_gap`: an open source gap. Clears when its note is confirmed.
 - `missing_field`: an open missing mandatory field that no note fills.
   Clears when a note is placed there or a person leaves it empty.

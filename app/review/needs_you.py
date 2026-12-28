@@ -187,9 +187,11 @@ def _first_sentence(text: str, limit: int = 90) -> str:
 
 
 def report_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
-    """Report fields the reports agent left Unsure: each waits for a person, like an Unsure figure."""
+    """Report fields the reports agent left Unsure, or a report's wording it saved with words that may be missing:
+    each waits for a person, like an Unsure figure."""
     rows = {(r["report"], r["element_id"]): r for r in conn.execute(
-        "SELECT report, element_id, reason FROM report_fields WHERE run_id = ? AND status = 'unsure'", (run_id,))}
+        "SELECT report, element_id, reason FROM report_fields WHERE run_id = ? AND (status = 'unsure' OR "
+        "(status = 'filled' AND actor_kind = 'agent' AND blocks_json IS NOT NULL AND reason != ''))", (run_id,))}
     if not rows:
         return []
     run = conn.execute("SELECT standard FROM runs WHERE id = ?", (run_id,)).fetchone()
@@ -242,10 +244,13 @@ def notes_items(conn: sqlite3.Connection, run_id: int) -> list[dict]:
             continue
         if r["kind"] == "source_gap":
             note = next((n for n in notes if n["id"] == r["note_id"]), None)
+            nowhere = r["reason"] == store_reports.NOWHERE
+            if nowhere and note and note["node_uuid"] is None:   # already in the list, as a note in no field
+                continue
             # A gap with no note (a note the report lacks) is titled by its own first sentence, so two such
             # gaps are told apart in the list.
-            gaps.append(_note_item("note_gap", _note_name(note) if note else
-                                   (f"Note {r['note_number']}" if r["note_number"]
+            gaps.append(_note_item("unplaced_note" if nowhere else "note_gap", _note_name(note) if note else
+                                   (store_reports.called(r["note_number"]) if r["note_number"]
                                     else _first_sentence(r["reason"]) or "The notes"),
                                    r["reason"], note_id=r["note_id"], report_id=r["id"]))
         elif r["kind"] == "missing_mandatory_field" and not any(n["node_uuid"] == r["node_uuid"] for n in notes):

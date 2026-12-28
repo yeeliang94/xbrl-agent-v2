@@ -235,11 +235,15 @@ def _placement_checked(row: sqlite3.Row, actor: Actor) -> dict[str, Any]:
 _UNCHECKED: dict[str, Any] = {"confirmed_by": None, "confirmed_at": None}
 
 
+FIELD_ONLY = "The field is right."   # the reason of a confirm that says nothing about the note's words
+
+
 def checked_by_person(conn: sqlite3.Connection, note_id: int) -> bool:
-    """A person confirmed the note, and it has not been placed again since."""
-    last = conn.execute("SELECT action, actor_kind FROM note_history WHERE note_id = ? AND action IN "
-                        "('place', 'move', 'confirm') ORDER BY id DESC LIMIT 1", (note_id,)).fetchone()
-    return last is not None and last["action"] == "confirm" and last["actor_kind"] == "person"
+    """A person confirmed the whole note, has not taken that back, and it has not been placed again since."""
+    last = conn.execute("SELECT h.action, h.actor_kind, n.confirmed_by FROM note_history h JOIN notes n ON n.id = h.note_id "
+                        "WHERE h.note_id = ? AND h.action IN ('place', 'move', 'confirm') AND h.reason != ? "
+                        "ORDER BY h.id DESC LIMIT 1", (note_id, FIELD_ONLY)).fetchone()
+    return bool(last and last["confirmed_by"]) and last["action"] == "confirm" and last["actor_kind"] == "person"
 
 
 def set_certainty(conn: sqlite3.Connection, run_id: int, note_id: int, certainty: str, reason: str,
@@ -257,7 +261,7 @@ def confirm_placement(conn: sqlite3.Connection, run_id: int, note_id: int, actor
     if row["node_uuid"] is None:
         raise Refused("The note is in no field, so there is no field to confirm.")
     label = rows.field_label(conn, row["node_uuid"])
-    return _save(conn, run_id, note_id, _placement_checked(row, actor), "confirm", actor, "",
+    return _save(conn, run_id, note_id, _placement_checked(row, actor), "confirm", actor, FIELD_ONLY,
                  f"Confirmed {rows.note_name(row)} belongs in {label}.")
 
 

@@ -159,6 +159,17 @@ def test_a_wrong_figure_is_flagged_when_for_review_names_it_or_a_failed_check_ab
         assert figure in figures.flags_of(conn, run_id)["figures"]
 
 
+def test_a_cell_of_the_statement_of_changes_in_equity_is_named_by_its_columns_heading(filing):
+    from app.catalog.fields import run_fields
+    cells, ref, _ = filing
+    with db.connect() as conn:
+        headings = {f.matrix_col_label for f in run_fields(conn, ref.family).values() if f.statement == "SOCIE"} - {None}
+    equity = [k for k in cells if k[0] in _statement(ref, "SOCIE")]
+    scored = _figures(make_filed_run({**cells, **{k: (cells[k][0] + 9, "") for k in equity}}), ref)
+    named = {r["column"] for r in scored["rows"] if r["statement"] == "SOCIE"}
+    assert equity and named and named <= headings and all(len(n) > 2 for n in named)
+
+
 def test_a_settled_answer_replaces_the_workbooks_and_either_field_means_one_of_them(filing):
     cells, ref, _ = filing
     key = next(k for k in cells if k[1] == "CY" and k[0] in _statement(ref, "SOFP"))
@@ -327,6 +338,17 @@ def test_blank_cells_in_several_columns_keep_their_place():
     assert [x.held for x in look_up([Unit("Cash 100 - 200 -"), Unit("Cash - 100 - 200"), Unit("Cash 100 200")], filed)] == [False, True, True]
 
 
+@pytest.mark.parametrize("filed,printed,same", [
+    ("Cash 100 -", "Cash - - 100 -", False),              # the Company's amount under the Group
+    ("Cash 100 -", "Cash - 100 -", True),                 # one empty column more, for note numbers
+    ("Cash 999999 (12310)", "Cash - (12310)", False),     # an amount where the report has none
+    ("Cash (12310)", "Cash - (12310)", True),             # a blank that could not be made out
+    ("Loans 12 500", "Loans - 500", True),                # a note's number the report prints elsewhere
+])
+def test_a_dash_is_forgiven_only_where_nothing_stands(filed, printed, same):
+    assert look_up([Unit(printed, row=True)], Text([Unit(filed, row=True)]))[0].held is same
+
+
 def test_notes_filed_together_are_right_when_the_field_holds_both_and_an_invention_in_them_is_caught(filing):
     both = [*NOTES[2][3], NOTES[3][3][0]]
     rest = [n for n in NOTES if n[0] not in "34"]
@@ -393,6 +415,36 @@ def test_blanks_are_seen_in_right_aligned_columns_and_never_in_a_sentence():
     assert prose[2:] == ["The lease expired on 31 December 2025.", "The lease expired on 31 December 2025", "It was not renewed."]
     unnamed = _printed([("31.12.2025", a), ("31.12.2024", b)], [("Cash", None), ("100", a), ("200", b)], [("Bank", None), ("75", b)])
     assert unnamed[2] == "Bank - 75"
+
+
+def test_columns_hold_through_centred_years_small_amounts_and_rows_of_units():
+    def lines(*rows):
+        columns, out = [], []
+        for row in rows:
+            columns, blanks = pdf_text._columns([(x0, 10, x1, 20, t) for x0, x1, t in row], columns)
+            out.append(blanks)
+        return out
+    years, cash = [(300, 325, "2025"), (400, 425, "2024")], [(50, 80, "Cash"), (290, 335, "12,345"), (390, 435, "23,456")]
+    assert lines(years, [(50, 80, "Few"), (330, 335, "5"), (430, 435, "7")], cash) == [[], [], []]
+    assert lines(years, [(50, 80, "Few"), (330, 335, "5"), (390, 435, "23,456")], [(50, 80, "None"), (430, 435, "7")])[1:] == [[], [300]]
+    for unit in ("Units", "%", "RM'000,000"):
+        assert lines(years, [(300, 325, unit), (400, 425, unit)], [(50, 80, "Cash"), (300, 335, "12")])[2] == [400]
+    wider = [(50, 90, "Group"), (200, 225, "2025"), (300, 325, "2024"), (400, 425, "2025"), (500, 525, "2024")]
+    assert lines([(400, 425, "2025"), (500, 525, "2024")], wider, [(50, 80, "Cash"), (300, 325, "9"), (500, 525, "8")])[2] == [200, 400]
+
+
+def test_a_title_reworded_in_the_list_does_not_mark_down_the_reports_own(filing):
+    _, ref, pages = filing
+    reworded = [Note(n.number, "Trade receivables and deposits", n.first_page, n.last_page) if n.number == "2" else n for n in listed()]
+    run_id = make_filed_run({}, NOTES)
+    with db.connect() as conn:
+        scored = notes.score(conn, run_id, ref, reworded, notes.prepare(ref, reworded, pages))
+    assert _note("2", scored)["added"] == [] and _note("2", scored)["ready"] is True
+
+
+def test_a_note_filed_for_two_numbers_belongs_to_both():
+    both = notes.RunNote("Notes 2 and 3", "", None, [])
+    assert notes.owners(both, listed()) == [1, 2]
 
 
 def test_words_a_person_ruled_out_fail_when_a_later_run_files_them(filing):

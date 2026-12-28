@@ -352,11 +352,11 @@ describe("Notes screen", () => {
     const { fetch, nav } = show({ notes: [unsure, revenue], extra: { "POST /api/runs/1/notes/1/confirm": () => answer({ ...unsure, certainty: "sure" }) } });
     expect(await nav.findByRole("button", { name: /^Corporate information\s*1$/ })).toBeInTheDocument();
     await openNote(nav, "Corporate information");
-    expect((await screen.findByText("Check field")).closest("[data-kind]")).toHaveAttribute("data-kind", "neutral");
+    expect((await screen.findByText("Check note")).closest("[data-kind]")).toHaveAttribute("data-kind", "neutral");
     expect(screen.getByText("The note reads like a basis of preparation note.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
     await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/1/confirm")).toHaveLength(1));
-    await waitFor(() => expect(screen.queryByText("Check field")).toBeNull());
+    await waitFor(() => expect(screen.queryByText("Check note")).toBeNull());
   });
 
   it("sends one look change at a time, and undoes by the history row the server names", async () => {
@@ -410,6 +410,22 @@ describe("Notes screen", () => {
     show({ extra: { "GET /api/runs/1/needs-you": { body: whole } } });
     fireEvent.click(await screen.findByRole("button", { name: /^The notes/ }));
     expect(await screen.findByRole("heading", { name: "Corporate information", level: 2 })).toBeInTheDocument();
+  });
+
+  it("opens a note that is in no field on what it is, its pages and Confirm, with nothing that cannot work", async () => {
+    const nowhere = { ...noteReports[0], id: 40, note_id: null, note_number: "12", pages: [26], after_block: null, reason: "This note is in no field." };
+    const item = { items: [{ kind: "unplaced_note" as const, title: "Note 12", message: nowhere.reason, report_id: 40 }], passed: 0 };
+    const { fetch } = show({ extra: {
+      "GET /api/runs/1/needs-you": { body: item }, "GET /api/runs/1/notes/reports": { body: { reports: [...noteReports, nowhere] } },
+      "POST /api/runs/1/notes/reports/40/leave-empty": { body: { report: { ...nowhere, status: "settled", settled_by: "a@example.com" } } } } });
+    fireEvent.click(await screen.findByRole("button", { name: /^Note 12/ }));
+    expect(await screen.findByRole("heading", { name: "Note 12", level: 2 })).toBeInTheDocument();
+    expect(screen.getByText("No field holds this text.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox", { name: "Place" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "Leave empty" })).toBeNull();
+    expect(document.querySelector(".pages")!.children).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/notes/reports/40/leave-empty")).toHaveLength(1));
   });
 
   it("comments on a missing field from its panel", async () => {

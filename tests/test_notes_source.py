@@ -69,6 +69,21 @@ def test_another_notes_heading_ends_the_note_however_it_is_printed():
     assert span(pages([head("Basis of preparation"), words("Text."), head("Leases"), words("Offices.")]), 0, bare) == ["p1b0", "p1b1"]
 
 
+def test_a_list_of_the_notes_far_from_a_note_is_not_its_heading():
+    contents = pages([head("4. Leases"), words("Offices."), head("5. Financal instruments"), words("Text.")], [words("More.")], [],
+                     [], [words("5. Financial instruments"), words("6. Related parties")])
+    notes = [listed("4", "Leases", 1, 1), listed("5", "Financial instruments", 1, 2)]
+    assert span(contents, 1, notes) == ["p1b2", "p1b3", "p2b0"]
+
+
+def test_numbers_with_a_letter_in_brackets_and_words_that_only_look_like_one():
+    notes = [listed("12(a)", "Leases", 1, 1), listed("12(b)", "Revenue", 1, 1), listed("13", "U.S. dollar loans", 1, 1)]
+    for a, b in (("12(a) Leases", "12(b) Revenue"), ("12 (a) Leases", "12 (b). Revenue")):
+        contents = pages([head(a), words("Offices."), head(b), words("Sales."), head("U.S. dollar loans"), words("Rates.")])
+        assert [span(contents, i, notes) for i in range(3)] == [["p1b0", "p1b1"], ["p1b2", "p1b3"], ["p1b4", "p1b5"]]
+    assert source._label("U.S. dollar loans") == ("", "U.S. dollar loans") and source._label("(a)Leases") == ("a", "Leases")
+
+
 def test_a_note_listed_a_page_early_starts_at_its_own_heading():
     contents = pages([head("4. Leases"), words("Offices.")], [head("5. Financial instruments"), words("Text.")], [], [])
     assert span(contents) == ["p2b0", "p2b1"]
@@ -172,6 +187,25 @@ async def test_confirming_only_the_field_keeps_the_missing_words_waiting():
     assert [i["message"] for i in _waiting(run_id)] == [MISSING]
 
 
+async def test_only_a_confirm_of_the_whole_note_that_still_stands_settles_its_missing_words():
+    run_id = confirmed_notes_run()
+    _place(run_id, ["p23b0"])
+    with db.connect(immediate=True) as conn:
+        [note] = store.run_notes(conn, run_id)
+        store.confirm_placement(conn, run_id, note["id"], PERSON)
+    _check(run_id)   # the person said the field is right, before anyone knew that words are missing
+    assert [i["message"] for i in _waiting(run_id)] == [MISSING]
+    with db.connect(immediate=True) as conn:
+        done = store.confirm_note(conn, run_id, note["id"], PERSON)
+    _check(run_id)
+    assert _waiting(run_id) == []
+    with db.connect(immediate=True) as conn:
+        store.undo_change(conn, run_id, done["history_id"], PERSON)
+        conn.execute("UPDATE notes SET certainty = 'sure', certainty_reason = '' WHERE id = ?", (note["id"],))
+    _check(run_id)
+    assert [i["message"] for i in _waiting(run_id)] == [MISSING]
+
+
 async def test_a_confirmed_part_does_not_hide_what_another_part_loses_later():
     run_id = confirmed_notes_run()
     _place(run_id, ["p23b0"], part=1, parts=2)
@@ -185,10 +219,12 @@ async def test_a_confirmed_part_does_not_hide_what_another_part_loses_later():
     assert item["note_id"] == second and "1 passage on page 23" in item["message"]
 
 
-async def test_a_page_that_could_not_be_read_is_told_to_the_agent_and_to_a_person():
+@pytest.mark.parametrize("change", ["content_json = NULL, read_error = 'test'",
+                                    "content_json = json_set(content_json, '$.part_read', json('true'))"])
+async def test_a_page_not_read_in_full_is_told_to_the_agent_and_to_a_person(change):
     run_id = confirmed_notes_run()
     with db.connect() as conn:
-        conn.execute("UPDATE pages SET content_json = NULL, read_error = 'test' WHERE page = 24")
+        conn.execute(f"UPDATE pages SET {change} WHERE page = 24")
         conn.execute("UPDATE run_notes SET last_page = 24 WHERE run_id = ? AND number = '4'", (run_id,))
     deps, message = agent.build_deps(run_id, "placing")
     assert "(Page 24 could not be read in full, so words are missing here. View it, and report a gap.)" in message
@@ -225,8 +261,8 @@ async def test_a_stage_that_fails_after_placing_still_says_what_is_missing(monke
 async def test_a_note_neither_placed_nor_reported_waits_for_a_person_until_it_is_placed():
     run_id = confirmed_notes_run()
     await notes_job.run_notes(run_id, model=script(_steps(run_id, numbers=("5", "6")), {}))
-    assert [(i["title"], i["message"]) for i in _waiting(run_id, "note_gap")] == [("Note 4", "This note is in no field.")]
+    assert [(i["title"], i["message"]) for i in _waiting(run_id, "unplaced_note")] == [("Note 4", "This note is in no field.")]
     _check(run_id)
-    assert len(_waiting(run_id, "note_gap")) == 1
+    assert len(_waiting(run_id, "unplaced_note")) == 1
     _place(run_id, ["p23b0-p23b2"])
-    assert _waiting(run_id, "note_gap") == [] and _waiting(run_id) == []
+    assert _waiting(run_id, "unplaced_note") == [] and _waiting(run_id) == []

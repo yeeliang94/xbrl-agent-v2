@@ -16,6 +16,7 @@ from app.notes.store_rows import EVENT_SOURCE, field_row
 from app.runs import events
 
 CHECK = "coverage check"   # the name code's own reports carry; they never excuse a note
+NOWHERE = "This note is in no field."   # the reason of the reports it adds
 KINDS = ("source_gap", "missing_mandatory_field", "routed_elsewhere")
 _WORDS = {"source_gap": "a capture problem", "missing_mandatory_field": "a required field the report does not support",
           "routed_elsewhere": "a note placed in another template"}
@@ -124,20 +125,25 @@ def _named(row: dict, name: str) -> bool:
     return bool(name) and plain_number(row["note_number"]) == plain_number(name)
 
 
+def called(name: str) -> str:
+    """"Note 12" or "Note A"; a note known by its title is called by it."""
+    return f"Note {name}" if name[:1].isdigit() or len(name) <= 2 else name
+
+
 def report_nowhere(conn: sqlite3.Connection, run_id: int, name: str, page: int) -> None:
     """Code's own check reports a listed note (by its number, or its title) that is in no field, once: not again
     while its report is open or a person has settled it."""
     if not any(r["actor_name"] == CHECK and _named(r, name) and r["settled_by"] != CHECK
                for r in run_reports(conn, run_id)):
-        add_report(conn, run_id, "source_gap", note_number=name, pages=[page], reason="This note is in no field.",
-                   actor_name=CHECK, message=f"Note {name} is in no field.")
+        add_report(conn, run_id, "source_gap", note_number=name, pages=[page], reason=NOWHERE, actor_name=CHECK,
+                   message=f"{called(name)} is in no field.")
 
 
 def settle_nowhere(conn: sqlite3.Connection, run_id: int, name: str) -> None:
     """The note is in a field now, so the report that it was in none is settled."""
     for r in run_reports(conn, run_id):
         if r["actor_name"] == CHECK and r["status"] == "open" and _named(r, name):
-            _set_status(conn, run_id, r["id"], "settled", CHECK, f"Note {name} is in a field now.")
+            _set_status(conn, run_id, r["id"], "settled", CHECK, f"{called(name)} is in a field now.")
 
 
 def reopen(conn: sqlite3.Connection, run_id: int, report_id: int) -> dict:

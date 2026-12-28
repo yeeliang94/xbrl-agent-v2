@@ -12,10 +12,10 @@ from pydantic_ai.models.function import FunctionModel
 
 from app import db
 from app.agents import loop
-from app.documents import store as documents
+from app.documents import pdf_viewer, store as documents
 from app.documents.pdf_check import inspect_pdf
 from app.models import usage as model_usage
-from app.reading import job, store, transcribe
+from app.reading import job, part_read, store, transcribe
 from app.reading.content import Block, PageContent, as_reading
 from app.reading.instructions import page_index
 from tests import reading_fakes as fakes
@@ -422,6 +422,40 @@ async def test_a_page_still_read_only_in_part_is_kept_and_said_to_be(second):
                             "WHERE d.run_id = ?", (run_id,)).fetchone()[0] is None   # a later run reads it again
     messages = [e["message"] for e in __import__("app.runs.events", fromlist=["x"]).list_events(run_id=run_id)]
     assert "Page 1 could not be read in full." in messages
+
+
+async def test_a_page_whose_print_cannot_be_measured_keeps_its_reading(monkeypatch):
+    def broken(*_):
+        raise RuntimeError("no picture")
+    monkeypatch.setattr(part_read.pdf_viewer, "print_marks", broken)
+    run_id = make_reading_run()
+    await transcribe_only(run_id, fakes.transcriber())
+    assert stored_pages(run_id)[2][0]["kind"] == "statement"
+
+
+def test_a_pdfs_own_text_shows_what_a_reading_left_out():
+    """Half of a typed page lost is too much print read for the picture to tell, but not for the text."""
+    text = "The company leases its office. " * 40
+    third = {**FULL, "blocks": [{"type": "paragraph", "text": "The company leases its office. " * 14}]}
+    assert part_read.is_part_read(third, marks=8000, own_text=text)
+    assert not part_read.is_part_read(third, marks=8000)
+    assert not part_read.is_part_read(FULL, marks=8000, own_text=text)
+    assert not part_read.is_part_read(FULL, marks=8000, own_text="Certified true copy")   # a stamp on a scan
+
+
+def test_a_pale_copy_measures_like_a_dark_one(tmp_path):
+    def marks(ink: float, paper: float) -> int:
+        doc = pymupdf.open()
+        page = doc.new_page(width=595, height=842)
+        page.draw_rect(page.rect, color=(paper,) * 3, fill=(paper,) * 3)
+        for line in range(40):
+            page.insert_text((60, 80 + line * 16), "The company leases its office for a term of three years.",
+                             fontsize=10, color=(ink,) * 3)
+        path = tmp_path / f"{ink}-{paper}.pdf"
+        doc.save(path)
+        return pdf_viewer.print_marks(str(path), 1)
+    dark = marks(0, 1)
+    assert dark > part_read.MIN_MARKS and abs(marks(0.68, 0.94) - dark) < dark * 0.1
 
 
 async def test_a_page_read_whole_is_read_once():

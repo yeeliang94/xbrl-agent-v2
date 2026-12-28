@@ -1204,8 +1204,8 @@ design is `docs/evaluation-plan.md`, the guide `docs/evaluation-guide.md`, Copil
   did not say so. Fixed the same day, see the next entry. Page headers were also copied into notes in Doc 3, not fixed.
 - **Not run:** Windows, Copilot itself, a workbook a person truly filled, order of liquidity, older mTool versions,
   Group or MPERS live, Playwright. The directors' report and other report fields are not scored.
-- **Reviewed again** the same day by Codex and Gemini Neon, separately. What they found and what changed is in section
-  13 of the plan. One fix reached the app: its workbook reader no longer lists mTool's own marker cells as numbers it
+- **Reviewed again** the same day by Codex and Gemini Neon, separately. What they found and what changed is in sections
+  13 and 14 of the plan. One fix reached the app: its workbook reader no longer lists mTool's own marker cells as numbers it
   could not read.
 
 ## Long notes filed whole, and what is left out reaches a person (28 December 2026)
@@ -1244,9 +1244,35 @@ Of 1,583 saved page readings on Haiku, 12 failed as malformed and 10 kept only a
   often sent only the heading.
 - **The fix.** Each kind of block now has its own shape, and every field asked for is required (`app/reading/content.py`,
   `_ASKED`). What is stored has not changed. The instructions add one sentence: a corrected answer is the whole page.
-- **The check** (`app/reading/part_read.py`) sets a page's letters against the print in its picture. Whole pages hold
-  0.046 to 0.1 letters per mark of print, part-read ones under 0.01, so the line sits at 0.02. A page under it is read
+- **The check** (`app/reading/part_read.py`) sets a page's letters against the print in its picture. Over 2,073
+  readings, whole pages hold 0.033 to 0.1 letters per mark of print, part-read ones under 0.009, so the line sits at
+  0.02. A page under it is read
   once more, afresh. If it is still short, the agents are told to view it, Activity says "Page 24 could not be read in
   full.", and a note on it goes to For review. It never fails a page: a photograph also has marks and no letters.
 - **What it cannot see:** a page missing a few lines, or one with under about 200 letters.
 - `READING_VERSION` is 2, so pages read before are read again in a new filing.
+- **Reviewed by Gemini Neon** ("fix first"). Fixed: the agent for the directors' and auditors' reports is now told
+  which pages were read in part, and wording it saves from one goes to For review. A picture that cannot be measured
+  keeps the first reading. Pale and grey scans measure the same as clean ones. A PDF with its own text is also held
+  against that text. Not taken: sideways tables (tried, they stay well above the line), counting headers and footers
+  as text (that would have hidden a real half-read page), and keeping part-read pages for later filings (reading them
+  again is the point).
+- **Live on Haiku:** 564 page readings, none failed, none in part, no false alarm ($0.61), and three whole filings
+  ($0.56). The fixes after the review were checked on tests, not live.
+
+## Gemini Neon's review of the two earlier fixes (28 December 2026)
+
+It reviewed the long notes fix and the evaluation kit separately, and said "fix first" to both. The kit's part is in
+section 14 of `docs/evaluation-plan.md`. In the app:
+
+- **A listed note in no field** opened a screen for a missing field, with a Place dropdown that did nothing. It now
+  shows the note's name, its page, a comment box and Confirm, and reads "Not placed", not "Gap in source".
+- **Confirming only the field** also silenced later warnings about missing words, and so did a confirm that was undone.
+  Only a confirm of the whole note that still stands does that now.
+- **Note numbers** such as "12(b)" are recognised, and "U.S. dollar" is not read as note "U".
+- **A list of the notes** printed far from a note is not taken for its heading. On 77 saved filings (1,211 notes) no
+  note's start or end moved.
+- **Not taken:** reporting notes as nowhere when nothing at all was placed (the stage has failed by then, and says so),
+  a guard around the check when a stage fails (both errors are already in the log), and a tighter end for a note when
+  the next heading cannot be read (its words are only counted when they are in no field).
+- These fixes were not reviewed again.

@@ -101,10 +101,9 @@ def _start_server(out: Path):
     import httpx
     port = _free_port()
     env = {**os.environ, "AUTH_MODE": "dev", "XBRL_OUTPUT_DIR": str(out), "PORT": str(port), "HOST": "127.0.0.1"}
-    console = open(out / "server-console.log", "ab")
-    proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=ROOT, env=env,
-                            stdout=console, stderr=subprocess.STDOUT)
-    console.close()   # the server has its own copy; a file held open cannot be moved on Windows
+    with open(out / "server-console.log", "ab") as console:   # the server has its own copy; a file held open cannot be moved on Windows
+        proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=ROOT, env=env,
+                                stdout=console, stderr=subprocess.STDOUT)
     base = f"http://127.0.0.1:{port}"
     for _ in range(120):
         if proc.poll() is not None:
