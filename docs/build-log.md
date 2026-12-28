@@ -1183,3 +1183,25 @@ is a test itself):
 Partly taken: Codex asked to tie each kept conversation to a saved database copy on Azure. An agent taken up again is
 already told what is saved now, so it is only told, too, that its last few saves may be missing. Not taken: measuring
 the second reading's database copy on a large database, left until runs grow. The fixes were not reviewed again.
+
+## An evaluation kit for filings people have done (28 December 2026)
+
+`scripts/evaluate.py` and `scripts/evaluation/`, on branch `evaluation-kit`. It measures the app on a PDF and the mTool
+workbook a person filled from it, on the work machine, where client files must stay and only GitHub Copilot runs. The
+design is `docs/evaluation-plan.md`, the guide `docs/evaluation-guide.md`, Copilot's skill
+`.github/skills/evaluate-agents/SKILL.md`.
+
+- **Cases build themselves.** The workbook gives the standard, level, unit, dates, layouts, figures and notes. All ten
+  genuine templates come out right. A person confirms the pair and the list of notes.
+- **Figures** are scored against the workbook alone, so a missed statement, another layout or an invented figure now
+  lowers the score. The in-app comparison still has those gaps.
+- **Notes** get five checks against the PDF's own text. A scan has none, so its notes are compared with the workbook
+  and never called ready.
+- **Rounds** reuse `scripts/benchmark.py`, which now starts on Windows' Python path and follows the key's layouts.
+  Client filings run only through the company gateway.
+- **Tried on:** planted faults (each caught), six saved Haiku runs, and three live Haiku filings on the test documents.
+- **Found in the app, not fixed:** in 10 of 22 saved filings of Doc 2, note 12 (pages 20 to 24) was filed only in part,
+  and in the one checked For review did not say so. The likely cause is the Reader's list ending the note at page 21.
+  Page headers were also copied into notes in Doc 3.
+- **Not run:** Windows, Copilot itself, a workbook a person truly filled, order of liquidity, older mTool versions,
+  Group or MPERS live, Playwright. The directors' report and other report fields are not scored.

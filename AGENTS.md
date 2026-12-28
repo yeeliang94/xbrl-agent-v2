@@ -30,6 +30,8 @@ smallest part that does the job, with its tests.
 - `web/`: the browser app (React, TypeScript, Vite, plain CSS files).
 - `tests/`: server tests (pytest). Browser tests sit beside the code (Vitest).
 - `scripts/`: command-line tools. `docs/`: plans and decisions.
+- `scripts/evaluate.py` and `scripts/evaluation/`: the evaluation kit, which scores the app on filings people have
+  done. Read `docs/evaluation-guide.md` before using or changing it. Its Copilot skill is in `.github/skills/`.
 
 ## Rules
 
