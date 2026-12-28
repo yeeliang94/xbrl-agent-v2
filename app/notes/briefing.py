@@ -26,7 +26,8 @@ PROSE = ("CORP_INFO", "ACC_POLICIES", "LIST_OF_NOTES", "ISSUED_CAPITAL", "RELATE
 def notes_text(conn, deps: NotesDeps) -> str:
     """Every listed note's source blocks, as show_note_source gives them now."""
     holder = tools.holders(conn, deps)
-    return "\n\n".join(tools.note_text(deps, i, holder) for i in range(len(deps.notes_list)))
+    spans = source.note_spans(deps.contents, deps.notes_list, deps.page_count)
+    return "\n\n".join(tools.note_text(deps, i, holder, span) for i, span in enumerate(spans))
 
 
 def candidate_lines(deps: NotesDeps) -> list[str]:

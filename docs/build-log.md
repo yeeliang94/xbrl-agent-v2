@@ -1200,11 +1200,37 @@ design is `docs/evaluation-plan.md`, the guide `docs/evaluation-guide.md`, Copil
 - **Rounds** reuse `scripts/benchmark.py`, which now starts on Windows' Python path and follows the key's layouts.
   Client filings run only through the company gateway.
 - **Tried on:** planted faults (each caught), six saved Haiku runs, and three live Haiku filings on the test documents.
-- **Found in the app, not fixed:** in 10 of 22 saved filings of Doc 2, note 12 (pages 20 to 24) was filed only in part,
-  and in the one checked For review did not say so. The likely cause is the Reader's list ending the note at page 21.
-  Page headers were also copied into notes in Doc 3.
+- **Found in the app:** in many saved filings of Doc 2, note 12 (pages 20 to 24) was filed only in part, and For review
+  did not say so. Fixed the same day, see the next entry. Page headers were also copied into notes in Doc 3, not fixed.
 - **Not run:** Windows, Copilot itself, a workbook a person truly filled, order of liquidity, older mTool versions,
   Group or MPERS live, Playwright. The directors' report and other report fields are not scored.
 - **Reviewed again** the same day by Codex and Gemini Neon, separately. What they found and what changed is in section
   13 of the plan. One fix reached the app: its workbook reader no longer lists mTool's own marker cells as numbers it
   could not read.
+
+## Long notes filed whole, and what is left out reaches a person (28 December 2026)
+
+Of 61 saved filings of Docs 1 to 3, 27 notes had words in no field and nobody was told. The Reader's list was right.
+`app/notes/source.py` cut the notes, and the coverage check used the same cut, so it saw nothing missing.
+
+- **Where a note ends.** A heading that only ended with another note's title cut the note: "Amount due from related
+  parties" in note 12 read as note 14, "Related parties". Now each listed note's own heading is found once (number and
+  title together, or one alone on its first listed page), and a note runs to the next one's.
+- **Long notes.** Only the first 80 blocks were shown and checked. An agent that placed the rest replaced the start.
+  Now all of a note's listed pages are shown and checked. The first message grows for long notes.
+- **The check** judges a placed note to the end of its listed pages. Page headers and page numbers are left out.
+- **For review.** When placing ends, also after a stop or a failure, a note with words in no field is marked unsure with
+  how many passages, on which pages, and the first words. It clears when a person confirms the note, not only its
+  field. A page the Reader could not read is named too. A listed note that is nowhere, with no reason given, is
+  reported.
+- **No new rule or hard stop** for the agent. It is told what is missing, as before, only correctly.
+- **Reviewed** by a panel of four and twice by Codex, each time "fix first". The first version saved the gaps as
+  reports of their own, which went stale. Marking the note replaced that. Not taken: a size limit on one note's shown
+  text (cutting is what lost the words), and the case of the same short sentence opening a third of all pages. The
+  fixes after Codex's second review were not reviewed again.
+- **Live on Haiku:** 12 filings of Docs 1 to 3 ($1.91). Every block the Reader captured for a placed note was filed, bar
+  one repeated heading. In both Doc 1 filings the listed cash flow notes were placed nowhere, and For review says so.
+  The last fixes (after Codex's second review) were checked on tests and saved filings, not live.
+- **Found, not fixed: pages the Reader copies only in part.** In 7 of 960 saved page readings the answer held little
+  more than the page's heading, with no error, so every later step takes the rest as not printed. Two pages of Doc 3
+  lost text this way in the last live round. The coverage check cannot see it.

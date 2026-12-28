@@ -2266,7 +2266,8 @@ template order, top to bottom:
 | `POST /api/runs/{run_id}/notes/reports/{report_id}/leave-empty` | `{"report": NoteReport}` |
 | `POST /api/runs/{run_id}/notes/reports/{report_id}/reopen` | `{"report": NoteReport}` |
 
-`NoteReport` is what the notes agent reported:
+`NoteReport` is what the notes agent reported, or a listed note the coverage check found in no field when placing
+ended (a `source_gap`, settled when the note is placed):
 
 ```json
 {"id": 31, "kind": "source_gap", "note_id": 3, "note_number": "5", "node_uuid": null, "field_label": null,
@@ -2443,7 +2444,8 @@ After the open agent comments, in this order:
 - `note_too_long`: one per field whose whole text is too long for mTool at
   every tier; `note_id` is the field's first note. Clears when it fits.
 - `note_to_check`: a placed note whose `format_state` is not `"fine"` or
-  whose placement is unsure. Clears on Confirm, or a look change that
+  whose placement is unsure, also one with words in no field ("In no
+  field: 3 passages on pages 21 to 24, …"). Clears on Confirm, or a look change that
   leaves it fine.
 - `unplaced_note`: a note in no field. Clears when it is placed.
 - `note_gap`: an open source gap. Clears when its note is confirmed.

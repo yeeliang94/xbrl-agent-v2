@@ -18,7 +18,7 @@ export function reason(item: NeedsYouItem): string {
     case "alike":
       return `${item.count ?? item.lines?.length ?? 0} alike`;
     case "note_to_check":
-      return "Check formatting";
+      return "Check note";
     case "unplaced_note":
       return "Not placed";
     case "note_gap":
