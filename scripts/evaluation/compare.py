@@ -7,7 +7,9 @@ better, worse or cannot tell, from a 95% range of the average difference.
 
 Only the two headline measures can make a change "better". With six measures,
 one would often look better by chance. Any of the six can make it "worse",
-and a new wrong figure that nobody was pointed to blocks it.
+and more wrong figures that nobody was pointed to than before blocks it. The
+count is compared, not the cells: the agents vary, so even a much better
+version gets some cell wrong that the old one had right.
 """
 from __future__ import annotations
 
@@ -59,9 +61,9 @@ def verdict(differences: list[float]) -> dict:
             "verdict": said}
 
 
-def _unflagged(filings: list[dict]) -> set[str]:
-    return {r["key"] for f in filings for r in f["figures"]["rows"]
-            if r["kind"] != "missing" and not r["flagged"]}
+def _unflagged(filings: list[dict]) -> Optional[float]:
+    """Wrong figures nobody was pointed to, a filing. A filing that failed left none to be wrong, so it is not counted."""
+    return _average([f for f in filings if f["finished"]], lambda f: f["figures"]["wrong_not_flagged"])
 
 
 def compare(old: dict, new: dict) -> dict:
@@ -79,8 +81,9 @@ def compare(old: dict, new: dict) -> dict:
         measures[name] = {"old": round(mean(a for a, _ in pairs), 4) if pairs else None,
                           "new": round(mean(b for _, b in pairs), 4) if pairs else None,
                           **verdict([b - a for a, b in pairs])}
-    fresh = {c: len(_unflagged(after[c]) - _unflagged(before[c])) for c in both}
-    blocked = sum(fresh.values())
+    counts = [(a, b) for c in both if (a := _unflagged(before[c])) is not None and (b := _unflagged(after[c])) is not None]
+    unflagged = [sum(side) for side in zip(*counts)] or [0, 0]
+    blocked = unflagged[1] > unflagged[0] + 1e-9     # not rounded: with many repeats a rise can be small
     if any(m["verdict"] == WORSE for m in measures.values()):
         overall = WORSE
     elif any(measures[name]["verdict"] == BETTER for name in HEADLINE) and not blocked:
@@ -91,7 +94,6 @@ def compare(old: dict, new: dict) -> dict:
     def settings(rounds: dict[str, list[dict]]) -> list[str]:
         return sorted({f"{commit(f)}, " + "/".join(sorted(set((f["models"] or {}).values()))) for c in both for f in rounds[c]})
     return {"old": old["label"], "new": new["label"], "cases": both, "only_old": len(set(before) - set(after)),
-            "only_new": len(set(after) - set(before)), "measures": measures, "blocked_by": blocked,
-            "blocked_cases": sum(v > 0 for v in fresh.values()),
+            "only_new": len(set(after) - set(before)), "measures": measures, "blocked": blocked, "unflagged": [round(n, 2) for n in unflagged],
             "unfinished": [sum(not f["finished"] for c in both for f in r[c]) for r in (before, after)],
             "old_ran_on": settings(before), "new_ran_on": settings(after), "overall": overall}

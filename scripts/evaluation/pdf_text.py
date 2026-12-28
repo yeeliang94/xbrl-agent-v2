@@ -16,11 +16,15 @@ import pymupdf
 
 from app.documents.pdf_check import inspect_pdf
 from evaluation.cases import Note
-from evaluation.text_match import Unit, is_figure, words
+from evaluation.text_match import Unit, is_figure, is_figure_cell, words
 
 EDGE = 5                # printed lines from the top or bottom of a page that may be a running header or footer
 REPEATED = 3            # printed near the edge of this many pages: a header or footer
-_HEADING = re.compile(r"^(\d{1,2})\s*\.?\s+([A-Za-z][^\d]{2,90})$")
+_HEADING = re.compile(r"^(?:note\s+)?(\d{1,2})\s*[.:]?\s+([A-Z][^\d]{2,90})$", re.I)
+_NUMBER_ALONE = re.compile(r"(?:note\s+)?\d{1,2}\s*[.:]?", re.I)
+WRAPPED = 3             # printed lines a heading may be broken over
+_YEAR = re.compile(r"(?:19|20)\d\d")
+_UNIT = re.compile(r"\(?(?:rm|usd|sgd)?['’]?(?:000)?\)?", re.I)
 _PAGE_NUMBER = re.compile(r"[\s\-–]*(?:page\s*)?\d{1,3}[\s\-–]*", re.I)
 # What follows the notes in a Malaysian report. The last note ends before it.
 _AFTER_NOTES = re.compile(r"statement by directors|statutory declaration|independent auditors'? report|directors' statement", re.I)
@@ -45,7 +49,8 @@ def pages(path: Path) -> list[Page]:
 
 
 def _lines(page) -> list[str]:
-    """The page's printed lines, top first: words whose heights overlap, left to right."""
+    """The page's printed lines, top first: words whose heights overlap, left to right. A blank in a column of amounts
+    becomes a dash, as in `text_match.table_units`."""
     rows: list[list] = []
     for w in sorted(page.get_text("words"), key=lambda w: ((w[1] + w[3]) / 2, w[0])):
         middle = (w[1] + w[3]) / 2
@@ -53,7 +58,48 @@ def _lines(page) -> list[str]:
             rows[-1].append(w)
         else:
             rows.append([w])
-    return [" ".join(w[4] for w in sorted(row, key=lambda w: w[0])) for row in rows]
+    out, columns = [], []
+    for row in (sorted(row, key=lambda w: w[0]) for row in rows):
+        columns, blanks = _columns(row, columns)
+        out.append(" ".join(w[4] for w in sorted([*row, *((x, 0, x, 0, "-") for x in blanks)], key=lambda w: w[0])))
+    return out
+
+
+def _columns(row: list, columns: list[tuple[float, float]]) -> tuple[list[tuple[float, float]], list[float]]:
+    """(the columns of amounts from this line on, where this line leaves one blank). A line of years starts a new
+    table; a sentence, which runs across the columns, ends one. A line of units ("RM RM") changes nothing."""
+    head = row[1:] if row[0][4].lower() == "note" else row
+    if all(_YEAR.fullmatch(w[4]) or _UNIT.fullmatch(w[4]) for w in head):
+        years: list[tuple[float, float]] = []
+        for w in head:     # "2025 RM 2024 RM": each unit belongs to the year before it
+            if _YEAR.fullmatch(w[4]):
+                years.append((w[0], w[2]))
+            elif years:
+                years[-1] = years[-1][0], w[2]
+        return (years if len(years) > 1 else [] if years else columns), []
+    first = len(row)       # the line's amounts: figures at its end, each standing well apart from what is before it
+    while first and is_figure_cell(row[first - 1][4]) and not row[first - 1][4].endswith((".", ",", ";")) and (
+            first == 1 or row[first - 1][0] - row[first - 2][2] > row[first - 1][3] - row[first - 1][1]):
+        first -= 1
+    label, amounts = row[:first], row[first:]
+    if len(amounts) == 1 and _YEAR.fullmatch(amounts[0][4]):      # a sentence that ends in a year
+        return columns, []
+
+    def crosses(column: tuple[float, float], words_: list) -> bool:
+        return any(w[0] < column[1] and w[2] > column[0] for w in words_)
+    if any(crosses(c, label) for c in columns):
+        columns = []
+    if columns:            # what stands before the first column is a note's number
+        amounts = [w for w in amounts if w[2] > columns[0][0]]
+    own = [(w[0], w[2]) for w in amounts]
+    if amounts and all(_YEAR.fullmatch(w[4]) for w in amounts):
+        return own, []
+    fresh = [span for span, w in zip(own, amounts) if not any(crosses(c, [w]) for c in columns)]
+    if fresh and len(own) > 1:     # a line that fills some of the same columns and others adds to the ones known
+        columns = sorted([*columns, *fresh]) if len(fresh) < len(own) else own
+    elif fresh or not own:
+        return columns, []
+    return columns, [c[0] for c in columns if not crosses(c, amounts)]
 
 
 def _edge_keys(line: str, page: int) -> set[str]:
@@ -117,7 +163,7 @@ def heading_of(line: str) -> Optional[tuple[int, str, bool]]:
 def draft_notes(found: Iterable[Page]) -> list[Note]:
     """The numbered notes a digital report prints, for a person to correct. The longest run of rising numbers
     is taken, so a numbered list inside a note does not break it."""
-    seen = [(number, title, page.number) for page in found for line in page.lines
+    seen = [(number, title, page.number) for page in found for line in _headed(page.lines)
             if (h := heading_of(line)) and not h[2] for number, title in [h[:2]]]
     best: list[list[tuple[int, str, int]]] = []
     for item in seen:
@@ -133,13 +179,39 @@ def draft_notes(found: Iterable[Page]) -> list[Note]:
     return [Note(str(n), title, page, max(page, end)) for (n, title, page), end in zip(chain, ends)]
 
 
+def _headed(lines: list[str]) -> list[str]:
+    """The lines, with a number printed alone read together with the title under it."""
+    return [f"{line} {after}" if _NUMBER_ALONE.fullmatch(line) else line for line, after in zip(lines, [*lines[1:], ""])]
+
+
+def _start(stream: list[tuple[int, str, bool]], note: Note) -> Optional[tuple[int, int]]:
+    """(where the note's heading is, how many lines it takes). A title a person has reworded is still found by its
+    number, when one heading on the page has that number and shares a word with it."""
+    page = [i for i, (number, *_) in enumerate(stream) if number == note.first_page]
+    for size in range(1, WRAPPED + 1):
+        for i in page:
+            if starts_note(" ".join(line for _, line, _ in stream[i:i + size]), note):
+                return i, size
+    title = {w for w in words(note.title) if len(w) > 3}
+    same = [i for i in page if (h := heading_of(stream[i][1])) and [str(h[0])] == _said(note.number) and title & set(words(h[1]))]
+    return (same[0], 1) if len(same) == 1 else None
+
+
+def without_heading(found: list[Page], notes: list[Note]) -> list[str]:
+    """The numbers of the notes whose heading is not on the typed page given for them, so their text cannot be told
+    from the next note's."""
+    typed, sources = {p.number for p in found if p.has_text}, note_units(found, notes)
+    return [n.number for i, n in enumerate(notes) if sources[i] is None
+            and all(p in typed for p in range(n.first_page, n.last_page + 1))]
+
+
 def note_units(found: list[Page], notes: list[Note]) -> dict[int, Optional[list[Unit]]]:
     """Each note's printed lines, by its place in `notes`: from its heading to the next note's. None when a page
     of it has no text of its own, or its heading is not found."""
     stream = [(page.number, line, i in page.unsure) for page in found for i, line in enumerate(page.lines)]
     has_text = {p.number: p.has_text for p in found}
-    starts: list[Optional[int]] = [next((i for i, (page, line, _) in enumerate(stream)
-                                         if page == note.first_page and starts_note(line, note)), None) for note in notes]
+    heads = [_start(stream, note) for note in notes]
+    starts = [head[0] if head else None for head in heads]
     out: dict[int, Optional[list[Unit]]] = {}
     for n, note in enumerate(notes):
         start = starts[n]
@@ -148,25 +220,36 @@ def note_units(found: list[Page], notes: list[Note]) -> dict[int, Optional[list[
             continue
         later = [s for s in starts if s is not None and s > start]
         end = min([*later, next((i for i, (p, *_) in enumerate(stream) if p > note.last_page), len(stream))])
-        rest = _after_heading(stream[start][1], note)
+        size = heads[n][1]
+        rest = _after_heading(" ".join(line for _, line, _ in stream[start:start + size]), note)
         out[n] = [*([Unit(rest, page=stream[start][0])] if rest else []),
-                  *(Unit(line, page=page, optional=unsure) for page, line, unsure in stream[start + 1:end]
+                  *(Unit(line, page=page, optional=unsure) for page, line, unsure in stream[start + size:end]
                     if not _again(line, note))]
     return out
 
 
 def starts_note(line: str, note: Note) -> bool:
-    said, title = words(line), words(note.title)
-    number = words(note.number)
+    said, title, number = _said(line), words(note.title), _said(note.number)
     return bool(title) and said[:len(number) + len(title)] == [*number, *title]
+
+
+def _said(text: str) -> list[str]:
+    """The words, without the "Note" some reports print before the number."""
+    said = words(text)
+    return said[1:] if said[:1] == ["note"] and len(said) > 1 else said
 
 
 def _after_heading(line: str, note: Note) -> str:
     """What else is printed on the heading's own line, such as a table's years."""
     said = line.split()
-    size = next(i for i in range(1, len(said) + 1) if starts_note(" ".join(said[:i]), note))
+    size = next((i for i in range(1, len(said) + 1) if starts_note(" ".join(said[:i]), note)), len(said))
     rest = " ".join(said[size:])
     return "" if _CONTINUED.fullmatch(rest) else rest
+
+
+def is_heading(line: str, note: Note) -> bool:
+    """Whether the line is the note's heading and nothing more."""
+    return starts_note(line, note) and not _after_heading(line, note)
 
 
 def _again(line: str, note: Note) -> bool:

@@ -145,7 +145,7 @@ def _blocks(number: str, title: str, body: list) -> str:
         if isinstance(part, str):
             out.append({"kind": "paragraph", "id": f"b{i}", "source": source, "text": part})
         else:
-            out.append({"kind": "table", "id": f"b{i}", "source": source, "columns": [{}] * 3,
+            out.append({"kind": "table", "id": f"b{i}", "source": source, "columns": [{}] * len(part[0]),
                         "rows": [{"cells": [{"text": c} for c in row]} for row in part]})
     return json.dumps({"blocks": out})
 

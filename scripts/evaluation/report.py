@@ -100,7 +100,7 @@ def summary(scored: dict) -> str:
              f"{len(filings)} filings of {len({f['case'] for f in filings})} cases. {finished} finished"
              f"{f', {partly} with something left undone' if (partly := sum(f['finished'] and f['outcome'] == 'partial' for f in filings)) else ''}. "
              f"{sum(bool(f['corrections']) for f in filings)} needed their setup corrected. "
-             f"{sum(f['no_editing'] for f in filings)} needed no editing at all.",
+             f"{sum(f['no_editing'] for f in filings)} had every figure and note checked and nothing to edit.",
              f"Models: {', '.join(models) or 'not recorded'}. Code: {', '.join(sorted({commit(f) for f in filings}))}."]
     if costs:
         lines.append(f"Cost: ${median(costs):.2f} a filing (middle value), ${sum(costs):.2f} in all."
@@ -205,8 +205,9 @@ def write(out: Path, scored: dict, field_names: dict[str, str]) -> None:
 def comparison(result: dict) -> str:
     """Two rounds side by side. Totals only."""
     lines = [f"# {result['new']} against {result['old']}", "",
-             f"Overall: {result['overall']}." + (f" Blocked by {result['blocked_by']} new wrong figure(s) nobody was pointed to, "
-                                                 f"in {result['blocked_cases']} case(s)." if result["blocked_by"] else ""),
+             f"Overall: {result['overall']}." + (" Wrong figures that nobody was pointed to went up, so it cannot be called better." if result["blocked"] else ""),
+             "Wrong figures nobody was pointed to, on filings that finished in both: "
+             f"{result['unflagged'][0]:g} old, {result['unflagged'][1]:g} new, averaged over repeats.",
              f"{len(result['cases'])} cases in both rounds. {result['only_old']} only in the old one, {result['only_new']} only in the new one.",
              f"Not finished: {result['unfinished'][0]} old, {result['unfinished'][1]} new.",
              f"Old ran on {'; '.join(result['old_ran_on'])}. New ran on {'; '.join(result['new_ran_on'])}.", ""]

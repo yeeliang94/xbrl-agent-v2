@@ -109,7 +109,10 @@ def test_a_failed_filing_is_zero_in_every_table_and_a_corrected_one_needed_editi
     assert {s["correct"] for s in statements} == {0.0}
     _round(data, "two", [run])
     _round(data, "three", [run], setup_corrections=[{"field": "level"}])
-    assert [rounds.score(data, label)["filings"][0]["no_editing"] for label in ("two", "three")] == [True, False]
+    _round(data, "four", [run], outcome="partial")
+    scored = [rounds.score(data, label)["filings"][0] for label in ("two", "three", "four")]
+    assert [f["no_editing"] for f in scored] == [True, False, False]
+    assert scored[0]["figures"]["not_read"] == 0   # mTool's own marker rows and repeated totals are nobody's entries
 
 
 def test_an_invented_note_needs_editing_and_its_number_is_printed_only_when_it_is_one(world):
@@ -240,6 +243,31 @@ def test_a_spot_check_answered_no_changes_the_score(world):
     assert rounds.score(data, "one")["filings"][0]["figures"]["rows"] == []
 
 
+def test_two_cells_with_one_label_are_two_items_that_say_which_is_which(world):
+    data, cells = world
+    out = _round(data, "one", [make_filed_run(cells)])
+    scored = rounds.score(data, "one")
+    figures_ = scored["filings"][0]["figures"]
+    same = {"statement": "SOCIE", "field": "Balance at beginning of period", "entity": "Company", "year": "PY"}
+    figures_["agreeing"] = [{**same, "key": f"u{i}|PY|Company|", "column": c, "value": v}
+                            for i, (c, v) in enumerate((("Issued capital", 100.0), ("Retained earnings", 200.0)))]
+    row = {**same, "kind": "different", "app": 1.0, "workbook": 2.0, "page": 3, "flagged": False}
+    figures_["rows"] = [{**row, "key": f"w{i}|PY|Company|", "column": c} for i, c in enumerate(("Issued capital", "Retained earnings"))]
+    figures_["statements"]["SOCIE"] = {"app_filled": 2}
+    cases.write_json(out / "scores.json", scored)
+    settle.write(data, "one", {})
+    book = openpyxl.load_workbook(data / settle.SHEET)
+    for sheet in ("Pick", "Spot checks"):
+        rows = list(book[sheet].iter_rows(min_row=2, values_only=True))
+        assert len({r[0] for r in rows}) == 2 and {r[2].split(", ")[1] for r in rows} == {
+            "Issued capital (Company)", "Retained earnings (Company)"}
+    key = cases.read_json(out / settle.KEY)
+    assert sorted(i["cells"][0] for i in key.values() if i["kind"] == "spot") == ["u0|PY|Company|", "u1|PY|Company|"]
+    _answers(data, "Spot checks", 6, "No")
+    _answers(data, "Spot checks", 7, "nan")
+    assert len(settle.read(data)[2]) == 2   # not a number, so not taken
+
+
 def test_the_workbook_being_right_is_remembered_as_judged(world):
     data, cells = world
     changed, key = _wrong(cells)
@@ -319,6 +347,19 @@ def test_a_round_starts_with_the_apps_own_settings_and_firm_guidance(tmp_path):
     assert app_db.db_path() == real
 
 
+def test_a_report_never_goes_through_a_proxy(monkeypatch, tmp_path):
+    """The private server is on this machine; a company's proxy must not see what is sent to it."""
+    import httpx
+    import benchmark
+    asked = []
+    monkeypatch.setattr(benchmark, "_start_server", lambda out: (None, "http://127.0.0.1:1"))
+    monkeypatch.setattr(benchmark, "_stop_server", lambda proc: None)
+    monkeypatch.setattr(httpx.Client, "__init__", lambda self, **k: asked.append(k) or (_ for _ in ()).throw(RuntimeError))
+    with pytest.raises(RuntimeError):
+        benchmark.file_batch(tmp_path, {}, models={})
+    assert asked[0]["trust_env"] is False
+
+
 def test_the_setup_follows_the_workbook_and_records_each_correction():
     import _benchmark
     from tests.test_benchmark import MAP, SUGGESTED
@@ -337,8 +378,7 @@ def test_the_setup_follows_the_workbook_and_records_each_correction():
 def _scored(label, values, wrong=()):
     return {"label": label, "filings": [
         {"case": f"case-{i:03d}", "company": f"company {i}", "finished": True, "commit": "a", "changed_code": False, "models": MODELS,
-         "figures": {"recovered": v, "correct": v, "safe": v, "rows": [{"key": k, "kind": "different", "flagged": False}
-                                                           for c, k in wrong if c == i]},
+         "figures": {"recovered": v, "correct": v, "safe": v, "wrong_not_flagged": sum(c == i for c in wrong)},
          "notes": {"kept": v, "placed": v, "nothing_added": v}} for i, v in enumerate(values, 1)]}
 
 
@@ -350,11 +390,29 @@ def test_a_steady_gain_is_better_noise_is_cannot_tell_and_a_loss_is_worse():
     assert compare.compare(_scored("a", old[:3]), _scored("b", [1.0] * 3))["overall"] == "cannot tell"   # too few
 
 
-def test_a_new_wrong_figure_nobody_was_pointed_to_blocks_a_gain():
+def test_more_wrong_figures_nobody_was_pointed_to_block_a_gain_and_fewer_do_not():
     old, new = [0.5] * 6, [0.6, 0.61, 0.62, 0.6, 0.6, 0.6]
-    result = compare.compare(_scored("a", old, [(1, "k")]), _scored("b", new, [(1, "k"), (2, "j")]))
-    assert (result["blocked_by"], result["overall"]) == (1, "cannot tell")
-    assert "Blocked by 1" in report.comparison(result)
+    result = compare.compare(_scored("a", old, [1]), _scored("b", new, [1, 2]))
+    assert (result["unflagged"], result["blocked"], result["overall"]) == ([1, 2], True, "cannot tell")
+    assert "went up" in report.comparison(result)
+    # Fifteen before and one after is a gain, though that one is in a filing that had none.
+    assert compare.compare(_scored("a", old, [1, 2, 3] * 5), _scored("b", new, [4]))["overall"] == "better"
+    # Wrong in one try before and in both now: the same cell, twice as often.
+    twice = [{**_scored("x", v, w)["filings"][0], "attempt": i} for v, w, i in ((new, [1], 1), (new, [], 2))]
+    before, after = _scored("a", old), _scored("b", new, [1])
+    before["filings"][0:1] = twice
+    after["filings"].append(after["filings"][0])
+    assert compare.compare(before, after)["blocked"] is True
+    # One in 15 tries before, one in 14 now: a small rise is still a rise.
+    many = [_scored(x, v, w) for x, v, w in (("a", old, [1]), ("b", new, [1]))]
+    for scored, tries in zip(many, (15, 14)):
+        clean = {**scored["filings"][0], "figures": {**scored["filings"][0]["figures"], "wrong_not_flagged": 0}}
+        scored["filings"] += [clean] * (tries - 1)
+    assert compare.compare(*many)["overall"] == "cannot tell"
+    # A filing that failed has no wrong figure. That is no improvement.
+    broken = _scored("b", new, [2])
+    broken["filings"][0]["finished"] = False
+    assert compare.compare(_scored("a", old, [1]), broken)["blocked"] is True
 
 
 def test_one_companys_filings_count_once_and_a_side_measure_alone_is_no_gain():

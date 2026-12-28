@@ -21,7 +21,7 @@ import shutil
 import tempfile
 from contextlib import contextmanager
 from dataclasses import asdict, dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePath
 from typing import Any, Iterator, Optional
 
 from app.runs.setup import company_key
@@ -83,23 +83,32 @@ class Case:
                 **{statement: layout for statement, layout in self.layouts.items()}}
 
 
+def on_network(path: PurePath) -> bool:
+    """Whether a Windows path is on another computer (\\\\server\\share). A mapped drive resolves to one."""
+    return bool(re.match(r"\\\\(?![?.]\\)|\\\\\?\\UNC\\", path.drive, re.I))
+
+
 def data_folder(path: str | Path) -> Path:
     """The data folder, made if new. Refused inside any git checkout: client files must never be committed."""
     folder = operator_path(path)
+    if on_network(folder):   # SQLite cannot open the round's database there, and would fail after the money is spent
+        raise Problem("The data folder is on a network drive, where the app's database does not work. Choose a "
+                      "restricted folder on this computer.")
     if folder.is_relative_to(PROJECT_ROOT) or any((p / ".git").exists() for p in (folder, *folder.parents)):
         raise Problem("The data folder is inside a git repository. Choose one outside it, so client files can "
                       "never be committed.")
     for name in ("inbox", "cases", "rounds"):
         (folder / name).mkdir(parents=True, exist_ok=True)
         inside(folder, folder / name)
-    return folder
+    return inside(folder, folder)
 
 
 def inside(data: Path, path: Path) -> Path:
-    """The path, refused when a link or a Windows junction makes it lead out of the data folder."""
-    if not path.resolve().is_relative_to(data.resolve()):
-        raise Problem("A folder inside the data folder is a link to somewhere else. Client files must stay in the data "
-                      "folder, so replace it with a real folder.")
+    """The path, refused when it or anything directly in it is a link, or a Windows junction, out of the data folder."""
+    home = data.resolve()
+    if any(not p.resolve().is_relative_to(home) for p in (path, *(path.iterdir() if path.is_dir() else ()))):
+        raise Problem("Something inside the data folder is a link to somewhere else. Client files must stay in the data "
+                      "folder, so replace the link with a real file or folder.")
     return path
 
 
@@ -159,7 +168,10 @@ def next_id(data: Path) -> str:
 
 
 def company_code(name: str) -> str:
-    return hashlib.sha256(company_key(name).encode("utf-8")).hexdigest()[:10]
+    """The same for every way of writing one name. A new name after a change of name is for a person to put right."""
+    alike = {"sendirian": "sdn", "berhad": "bhd", "&": "and"}
+    said = " ".join(alike.get(w, w) for w in company_key(name.replace("&", " & ")).split())
+    return hashlib.sha256(said.encode("utf-8")).hexdigest()[:10]
 
 
 def sha256(path: Path) -> str:

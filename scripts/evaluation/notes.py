@@ -12,14 +12,14 @@ import json
 import re
 import sqlite3
 from dataclasses import dataclass
-from typing import Any, Iterable, Optional
+from typing import Any, Callable, Iterable, Optional
 
 from app.catalog.note_fields import NoteField
 from app.notes import blocks
 from evaluation.cases import Note
-from evaluation.pdf_text import Page, note_units, starts_note
+from evaluation.pdf_text import Page, is_heading, note_units, starts_note
 from evaluation.reference import Reference
-from evaluation.text_match import Text, Unit, is_figure, is_table_line, look_up, tokens, words
+from evaluation.text_match import Text, Unit, is_figure, is_table_line, look_up, table_units, tokens, words
 
 CHECKS = ("found", "placed", "complete", "nothing_added", "amounts")
 COPY = "ISSUED_CAPITAL"        # the share capital note may also sit in the numeric note's text field
@@ -52,8 +52,7 @@ def body_units(body: blocks.NoteBody) -> list[Unit]:
     out: list[Unit] = []
     for b in body.blocks:
         if b.kind == "table":
-            rows = ([c.text.strip() for c in r.cells] for r in b.rows)
-            out += [Unit(" ".join(c for c in row if c), row=True) for row in rows if any(row)]
+            out += table_units([c.text for c in r.cells] for r in b.rows)
         elif b.kind == "list":
             out += [Unit(i.text) for i in b.items]
         else:
@@ -67,7 +66,7 @@ def run_notes(conn: sqlite3.Connection, run_id: int) -> list[RunNote]:
 
 
 def _number(text: str) -> str:
-    return re.sub(r"[^0-9a-z.]", "", text.lower()).strip(".")
+    return re.sub(r"[^0-9a-z.]", "", text.lower().replace("note", "")).strip(".")
 
 
 def owners(note: RunNote, listed: list[Note]) -> list[int]:
@@ -149,10 +148,29 @@ def _passages(units: Iterable[tuple[Unit, str]]) -> list[dict]:
     return [{"id": passage_id(u), "text": u.text, "page": u.page or None, "why": why} for u, why in units]
 
 
-def _one(note: Note, listed: list[Note], mine: list[RunNote], gathered: list[RunNote], others: Text,
-         source: Optional[list[Unit]], everything: Text, expected: set[str], ref: Reference, said: dict) -> dict:
-    """One listed note. `said`: what a person settled about it."""
-    right, wrong = set(said.get("belongs", ())), set(said.get("does_not_belong", ()))
+def _odd(note: RunNote, its: list[int], listed: list[Note], printed: Printed, settled: dict) -> Optional[list[Unit]]:
+    """What the app's note holds that none of its listed notes prints. None when one of them has no text to check
+    against. A person's answer about a passage goes before the report."""
+    if any(printed.sources[i] is None for i in its):
+        return None
+    said = {i: settled.get(listed[i].number, {}) for i in its}
+    right = {p for s in said.values() for p in s.get("belongs", ())}
+    # Ruled out of one note, a passage may still be another's.
+    wrong = set.intersection(*(set(s.get("does_not_belong", ())) for s in said.values()))
+    allowed = [u for i in its for u in (Unit(f"{listed[i].number}. {listed[i].title}"), *printed.sources[i])
+               if passage_id(u) not in said[i].get("does_not_belong", ())]
+    return [u for u, look in zip(note.units, look_up(note.units, Text(allowed, printed_lines=True)))
+            if passage_id(u) in wrong or not look.held and passage_id(u) not in right
+            and not any(is_heading(u.text, listed[i]) for i in its)
+            and not (len(its) > 1 and words(u.text) in (words(note.title), words(f"{note.number}. {note.title}")))]   # its own name
+
+
+def _one(note: Note, listed: list[Note], mine: list[RunNote], gathered: list[RunNote], others: Callable[[], Text],
+         source: Optional[list[Unit]], everything: Text, expected: set[str], ref: Reference, said: dict,
+         odd: list[Unit], unsure: bool, repeated: list[Unit]) -> dict:
+    """One listed note. `said`: what a person settled about it. `odd`: what its text holds that the report does not
+    print there. `unsure`: some of its text could not be checked for that."""
+    wrong = set(said.get("does_not_belong", ()))
     # An empty list is an answer too: a person said that neither field was right.
     accepted = [set(s) for s in said["fields"]] if "fields" in said else [expected] if expected else []
     refused = [set(s) for s in said.get("wrong_fields", ())]
@@ -165,42 +183,41 @@ def _one(note: Note, listed: list[Note], mine: list[RunNote], gathered: list[Run
         "fields": sorted(placed_in), "expected": [sorted(s) for s in accepted], "missing": [], "added": [], "kept": None,
         "checks": {"found": bool(units), "placed": None, "complete": None, "nothing_added": None, "amounts": None}}
     checks = out["checks"]
-    if not units:   # nothing was added, and where it belongs may not be known
-        checks.update(placed=False if accepted else None, complete=False, amounts=False)
-        out["kept"] = 0.0
-        return out
-    checks["placed"] = _placed(placed_in, accepted, refused, ref.note_fields)
+    # What can be measured is settled before looking at what the app filed. Otherwise filing anything at all would take
+    # a note that cannot be measured out of the average, and look like a gain.
     needed = source
     if needed is None:   # no text of its own: the person's copy is the only other reading of it
         held = [f for f in ref.notes if f.field.field_id in expected]
         shared = any(starts_note(u.text, n) for f in held for u in f.units for n in listed if n is not note)
         if held and not shared and not any(f.has_picture for f in held):
             needed, out["basis"] = [u for f in held for u in f.units if not starts_note(u.text, note)], "workbook"
+    if not units:   # nothing was added, and where it belongs may not be known
+        checks["placed"] = False if accepted or refused else None
+        if needed is not None:
+            checks.update(complete=False, amounts=False)
+            out["kept"] = 0.0
+        return out
+    checks["placed"] = _placed(placed_in, accepted, refused, ref.note_fields)
     if needed is None:
         return out
     text = Text([*units, *beside])
     needed = [u for u in needed if not u.optional and passage_id(u) not in wrong]
     looks = look_up(needed, text)
     lost = [(u, look) for u, look in zip(needed, looks) if not look.held]
-    elsewhere = look_up([u for u, _ in lost], others)
+    elsewhere = look_up([u for u, _ in lost], others()) if lost else []
     size = sum(len(tokens(u)) for u in needed)
     out["kept"] = round(1 - sum(len(tokens(u)) for u, _ in lost) / size, 4) if size else 1.0
     out["missing"] = _passages((u, "other amounts" if look.changed else "misplaced" if away.held else "lost")
                                for (u, look), away in zip(lost, elsewhere))
     checks["complete"] = not lost
-    odd: list[Unit] = []
-    if out["basis"] == "pdf":
-        heading = Unit(f"{note.number}. {note.title}")
-        found = look_up(units, Text([heading, *source], printed_lines=True))
-        odd = [u for u, look in zip(units, found) if not look.held and passage_id(u) not in right
-               and not starts_note(u.text, note)]
-        anywhere = look_up(odd, everything)
+    if source is not None:
         extra = [(u, "from another part of the report" if look.held else "not in the report")
-                 for u, look in zip(odd, anywhere)]
-        extra += [(u, "repeated") for u in _repeated(mine, source, ref.note_fields) if passage_id(u) not in right]
+                 for u, look in zip(odd, look_up(odd, everything))]
+        extra += [(u, "repeated") for u in repeated if passage_id(u) not in said.get("belongs", ())]
         out["added"] = _passages(extra)
-        checks["nothing_added"] = not extra
-    checks["amounts"] = not any(_has_figures(u) for u in [*(u for u, _ in lost), *odd])
+        checks["nothing_added"] = False if extra else None if unsure else True
+    wrong_amounts = any(_has_figures(u) for u in [*(u for u, _ in lost), *odd])
+    checks["amounts"] = False if wrong_amounts else None if unsure and source is not None else True
     return out
 
 
@@ -219,19 +236,32 @@ def score(conn: sqlite3.Connection, run_id: Optional[int], ref: Reference, liste
     owned: dict[int, list[RunNote]] = {}
     gathered: dict[int, list[RunNote]] = {}
     unlisted: list[RunNote] = []
+    # What a note filed for several listed notes adds is counted once, against the first of them.
+    odd: dict[int, list[Unit]] = {}
+    unsure: set[int] = set()
+    all_its: dict[int, list[int]] = {}      # by the run's note
     for n in mine:
         its = owners(n, listed)
         unlisted += [] if its else [n]
+        all_its[id(n)] = its
+        if its and (added := _odd(n, its, listed, printed, settled)) is not None:
+            odd.setdefault(its[0], []).extend(added)
+        else:
+            unsure |= set(its)
         for i in its:
             (owned if len(its) == 1 else gathered).setdefault(i, []).append(n)
     for i in set(gathered) - set(owned):   # filed only together with others: that is where it was put
         owned[i] = gathered.pop(i)
-    rows = []
+    rows, told = [], set()     # `told`: repeats counted already, so text filed for several notes counts once
     for i, note in enumerate(listed):
         its = [*owned.get(i, []), *gathered.get(i, [])]
-        others = Text([u for n in mine if not any(n is x for x in its) for u in n.units])
-        rows.append(_one(note, listed, owned.get(i, []), gathered.get(i, []), others, printed.sources[i],
-                         printed.everything, printed.expected[i], ref, settled.get(note.number, {})))
+        around = [u for at in sorted({at for n in its for at in all_its[id(n)]}) for u in printed.sources[at] or ()]
+        together = any(len(all_its[id(n)]) > 1 for n in its)
+        twice = [u for u in _repeated(its, around, ref.note_fields) if not (together and passage_id(u) in told)]
+        told |= {passage_id(u) for u in twice}
+        rows.append(_one(note, listed, owned.get(i, []), gathered.get(i, []),
+                         lambda: Text([u for n in mine if not any(n is x for x in its) for u in n.units]), printed.sources[i],
+                         printed.everything, printed.expected[i], ref, settled.get(note.number, {}), odd.get(i, []), i in unsure, twice))
     for r in rows:
         r["ready"] = ready(r["checks"])
     extra = [{"number": _number(n.number), "title": n.title, "fields": [n.field_id] if n.field_id else [],

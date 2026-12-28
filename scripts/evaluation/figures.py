@@ -14,7 +14,9 @@ one a person may never look at.
 """
 from __future__ import annotations
 
+import json
 import random
+import re
 import sqlite3
 from typing import Any, Iterable, Optional
 
@@ -106,10 +108,23 @@ class _Flags:
             (uuid, p, entity) in where for p in (period, None) for where in (self.cells, self.under))
 
 
+def _column(matrix_col: Optional[str], dimension: str) -> Optional[str]:
+    """What tells apart two cells with one label: the column of the statement of changes in equity, or the category,
+    such as "Ordinary shares"."""
+    members = [re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.split("_", 1)[-1].removesuffix("Member")).capitalize()
+               for m in (json.loads(dimension) if dimension else {}).values()]
+    return ", ".join(filter(None, [matrix_col, *members])) or None
+
+
+def where(row: dict) -> str:
+    column = f", {row['column']}" if row.get("column") else ""
+    return f"{row['statement']}: {row['field']}{column} ({row['entity']})"
+
+
 def _row(d: dict, kind: str, flagged: bool, **more: Any) -> dict:
     key = (d["concept_uuid"], d["period"], d["entity_scope"], d["dimension_key"])
     return {"key": key_text(key), "kind": kind, "statement": d["statement"], "field": d["field_label"],
-            "column": d.get("matrix_col"), "year": d["period"], "entity": d["entity_scope"],
+            "column": _column(d.get("matrix_col"), d["dimension_key"]), "year": d["period"], "entity": d["entity_scope"],
             "app": d["run_value"], "workbook": d["person_value"], "cell": d["workbook_cell"], "flagged": flagged,
             "figure_id": d["figure_id"], **more}
 
@@ -168,8 +183,8 @@ def _agreeing(fields: dict, cells: dict[Key, PersonCell], run: dict[Key, RunValu
     same = [k for k, c in cells.items() if _filled(c.value) and not c.is_formula and k in run and k[0] in fields
             and fields[k[0]].statement in scored and kind_of(c.value, run[k].value) == "agree"]
     same = random.Random(len(same)).sample(sorted(same), min(SPOTS, len(same)))
-    return [{"key": key_text(k), "where": f"{fields[k[0]].statement}: {fields[k[0]].plain_label} ({k[2]})", "year": k[1],
-             "value": cells[k].value} for k in same]
+    return [{"key": key_text(k), "statement": fields[k[0]].statement, "field": fields[k[0]].plain_label, "entity": k[2],
+             "column": _column(fields[k[0]].matrix_col, k[3]), "year": k[1], "value": cells[k].value} for k in same]
 
 
 def score(conn: sqlite3.Connection, run_id: int, ref: Reference, settled: Iterable[dict] = (),
@@ -196,7 +211,9 @@ def score(conn: sqlite3.Connection, run_id: int, ref: Reference, settled: Iterab
     rows += [_row(d, "wrong_layout", flagged(d)) for d in _outside(conn, run_id, ref, fields, run)
              if d["statement"] not in ref.unfilled]
     agree = {s["statement"]: s["score"]["agree"] for s in result["statements"]}
-    unread = [n for n in result["not_assessed"] if n["statement"] in scored or n["statement"] is None]
+    # A total the template works out is nobody's entry: mTool prints some twice, and neither can then be told apart.
+    unread = [n for n in result["not_assessed"] if (n["statement"] in scored or n["statement"] is None)
+              and not (n["concept_uuid"] in fields and fields[n["concept_uuid"]].is_total)]
     pages = dict(conn.execute("SELECT l.figure_id, MIN(l.page) FROM figure_lines l JOIN figures f ON f.id = l.figure_id "
                               "WHERE f.run_id = ? GROUP BY l.figure_id", (run_id,)).fetchall())
     for r in rows:

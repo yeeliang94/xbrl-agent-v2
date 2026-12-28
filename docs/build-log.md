@@ -1205,3 +1205,6 @@ design is `docs/evaluation-plan.md`, the guide `docs/evaluation-guide.md`, Copil
   Page headers were also copied into notes in Doc 3.
 - **Not run:** Windows, Copilot itself, a workbook a person truly filled, order of liquidity, older mTool versions,
   Group or MPERS live, Playwright. The directors' report and other report fields are not scored.
+- **Reviewed again** the same day by Codex and Gemini Neon, separately. What they found and what changed is in section
+  13 of the plan. One fix reached the app: its workbook reader no longer lists mTool's own marker cells as numbers it
+  could not read.

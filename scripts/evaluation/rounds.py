@@ -21,6 +21,7 @@ from app import db
 from evaluation import cases, figures, notes, pdf_text, reference
 from evaluation.cases import CLIENT, Case, Problem
 
+WHOLE = ("complete", "review_needed")     # it did all of its work
 ENDED = ("complete", "review_needed", "partial", "unknown")   # it left work to use, if not all of it
 FLAGS = "for-review.json"      # each run's For review list, as it was when the run ended
 _LABEL = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,63}")
@@ -160,12 +161,15 @@ def score(data: Path, label: str) -> dict:
             said = notes.score(conn, run_id or None, ref, case.notes, printed, settled["notes"])
             for one in (after, *after["statements"].values()) if not finished else ():   # it submitted nothing
                 one["correct"] = one["safe"] = 0.0
+            if not finished:
+                said["nothing_added"] = 0.0
             filings.append({
                 "case": case.id, "attempt": row["attempt"], "group": case.group, "company": case.company,
                 "tags": case.tags(), "run_id": row.get("run_id"), "finished": finished, "outcome": row.get("outcome"),
                 "corrections": corrections,
-                # Not one figure, note or setup answer for a person to change.
-                "no_editing": finished and not corrections and not after["rows"] and said["ready"] == 1.0
+                # Not one figure, note or setup answer for a person to change, and none left unread or undone.
+                "no_editing": finished and row["outcome"] in WHOLE and not corrections and not after["rows"]
+                and not after["not_read"] and said["ready"] == 1.0
                 and not said["ready_not_checked"] and not said["not_in_the_list"],
                 "cost_usd": row.get("cost_usd"),
                 "seconds": row.get("specialist_seconds"), "models": row.get("settings_models"),

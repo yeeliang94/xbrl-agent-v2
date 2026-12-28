@@ -247,7 +247,7 @@ class _Reader:
         for sheet, template_sheet in sheets.items():
             for row, row_cells in self.cells[sheet].items():
                 texts = [str(raw or "") for kind, raw in row_cells.values() if kind == "S"]
-                if any("::" in t and taxonomy_ids(t) or (t.strip().startswith("#") and t.strip().endswith("#"))
+                if any("::" in t or (t.strip().startswith("#") and t.strip().endswith("#"))
                        for t in texts):
                     continue   # an mTool header or marker row, not a figure
                 for col, cell in row_cells.items():

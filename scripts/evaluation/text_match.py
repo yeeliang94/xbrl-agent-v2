@@ -3,7 +3,8 @@
 Text is a list of units: a paragraph, a table row, or one printed line of a
 PDF. Each becomes words. Letter case, spacing and punctuation are evened out;
 amounts keep their brackets and minus signs, and a dash keeps its place in a
-row, because moving "-" and "1,000" swaps the years.
+row, because moving "-" and "1,000" swaps the years. A blank cell in a column
+of amounts reads as a dash, for the same reason.
 
 A word is *covered* when it sits in a run of four words that the other text
 also has, in the same order. So a paragraph broken in another place still
@@ -33,7 +34,7 @@ _ESCAPE = re.compile(r"_x([0-9a-fA-F]{4})_")
 _BLOCKS = ("p", "div", "h1", "h2", "h3", "h4", "h5", "h6", "li")
 _DASHES = str.maketrans({"–": "-", "—": "-", "−": "-", "‐": "-", "‑": "-", "’": "'", "‘": "'", "`": "'",
                          "“": '"', "”": '"', "\xad": ""})
-_AMOUNT = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?\)?%?")
+_AMOUNT = re.compile(r"\(?-?\d[\d,]*(?:\.\d+)?(?:%\)|\)?%?)")
 _CRITICAL = {"not", "no", "nor", "never", "without", "none"}
 
 
@@ -49,7 +50,7 @@ def words(text: str) -> list[str]:
     text = unicodedata.normalize("NFKC", text).translate(_DASHES).lower().replace("/", " ")   # joined letters (ﬁ) come apart
     text = re.sub(r"\(\s+(?=[\d-])", "(", text)
     text = re.sub(r"(?<=\d)\s+\)", ")", text)
-    text = re.sub(r"\b(rm|usd|sgd)(?=\d)", r"\1 ", text)
+    text = re.sub(r"\b(rm|usd|sgd)(?=\(?-?\d)", r"\1 ", text)
     out = []
     for raw in text.split():
         if set(raw) == {"-"}:
@@ -58,7 +59,7 @@ def words(text: str) -> list[str]:
         found = _AMOUNT.fullmatch(raw.strip(".,;:\"'*"))
         if found:
             number = found.group(0).replace(",", "")
-            negative = number.startswith("(") and number.rstrip("%").endswith(")") or number.startswith("-")
+            negative = number.startswith("(") and ")" in number or number.startswith("-")
             number = number.strip("()-") if "%" not in number else re.sub(r"[()-]", "", number)
             out.append(f"({number})" if negative else number)
             continue
@@ -72,7 +73,25 @@ def is_number(word: str) -> bool:
 
 
 def is_figure(word: str) -> bool:
-    return word == "-" or bool(re.fullmatch(r"\(?\d+(?:\.\d+)?\)?%?", word))
+    return word == "-" or bool(re.fullmatch(r"\(?\d+(?:\.\d+)?%?\)?", word))
+
+
+def is_figure_cell(text: str) -> bool:
+    return bool(said := words(text)) and all(map(is_figure, said))
+
+
+def table_units(rows: Iterable[Sequence[str]]) -> list[Unit]:
+    """A table's rows. A blank cell in a column of amounts becomes a dash, or an amount in the wrong year's column
+    would read the same as one in the right column."""
+    rows = [[" ".join(c.split()) for c in row] for row in rows]
+    amounts = {i for row in rows for i, c in enumerate(row) if i and is_figure_cell(c)}
+    out = []
+    for row in rows:
+        if any(is_figure_cell(c) for c in row[1:]):
+            row = [c or ("-" if i in amounts else "") for i, c in enumerate(row)]
+        if any(row):
+            out.append(Unit(" ".join(c for c in row if c), row=True))
+    return out
 
 
 def tokens(unit: Unit) -> tuple[str, ...]:
@@ -187,15 +206,25 @@ def _amounts(row: Sequence[str]) -> list[str]:
 
 def _row_holds(row: Sequence[str], wanted: Sequence[str]) -> bool:
     """The words of `wanted`, in order, inside one row. Its amounts must be next to one another there: a row
-    of five columns must not lend two of its amounts to another row. A dash one side leaves blank is forgiven
-    only when the row has one amount or none to misplace it by."""
-    if not _in_order(wanted, row):
-        plain, other = _without_dashes(wanted), _without_dashes(row)
-        if "-" in wanted and "-" in row or not _in_order(plain, other):
-            return False
-        wanted, row = plain, other
-    figures, held = _amounts(wanted), [w for w in row if is_figure(w)]
-    return not figures or any(held[i:i + len(figures)] == figures for i in range(len(held) - len(figures) + 1))
+    of five columns must not lend two of its amounts to another row. A dash only one side has is forgiven: blank
+    cells already read as dashes, so it is a column with nothing in it, or one that could not be made out. When
+    both have dashes, one may have more empty columns first, such as one for note numbers, and nothing else."""
+    def holds(row: Sequence[str], wanted: Sequence[str]) -> bool:
+        figures, held = _amounts(wanted), [w for w in row if is_figure(w)]
+        return _in_order(wanted, row) and (not any(map(is_figure, wanted)) or any(
+            held[i:i + len(figures)] == figures for i in range(len(held) - len(figures) + 1)))
+    if holds(row, wanted):
+        return True
+    plain, other = _without_dashes(wanted), _without_dashes(row)
+    if "-" in wanted and "-" in row and _from_first(wanted) != _from_first(row):
+        return False
+    return holds(other, plain)
+
+
+def _from_first(row: Sequence[str]) -> list[str]:
+    """A row's amounts and dashes from its first amount on."""
+    held = [w for w in _amounts(row) if is_figure(w)]
+    return held[next((i for i, w in enumerate(held) if w != "-"), len(held)):]
 
 
 def _woven(row: Sequence[str], lines: Sequence[Sequence[str]], starts: Iterable[int]) -> bool:
@@ -281,12 +310,13 @@ def html_units(text: str) -> list[Unit]:
                     loose.append(re.sub(r"\s+", " ", child) if soup.find(True) else str(child))
             elif child.name == "br":
                 loose.append("\n")
-            elif child.name == "tr":
+            elif child.name == "table":
                 flush()
-                cells = [" ".join(c.get_text(" ").split()) for c in child.find_all(["td", "th"], recursive=False)]
-                if any(cells):
-                    units.append(Unit(" ".join(c for c in cells if c), row=True))
-            elif child.name in _BLOCKS or child.name in ("table", "tbody", "thead", "ul", "ol", "body", "html"):
+                if child.caption:
+                    units.append(Unit(" ".join(child.caption.get_text(" ").split())))
+                units.extend(table_units([c.get_text(" ") for c in row.find_all(["td", "th"], recursive=False)]
+                                         for row in child.find_all("tr") if row.find_parent("table") is child))
+            elif child.name in _BLOCKS or child.name in ("ul", "ol", "body", "html"):
                 flush()
                 walk(child)
                 flush()

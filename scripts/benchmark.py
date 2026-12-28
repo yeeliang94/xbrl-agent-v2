@@ -104,12 +104,13 @@ def _start_server(out: Path):
     console = open(out / "server-console.log", "ab")
     proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=ROOT, env=env,
                             stdout=console, stderr=subprocess.STDOUT)
+    console.close()   # the server has its own copy; a file held open cannot be moved on Windows
     base = f"http://127.0.0.1:{port}"
     for _ in range(120):
         if proc.poll() is not None:
             raise SystemExit(f"The server stopped while starting. See {out / 'server-console.log'}.")
         try:
-            if httpx.get(f"{base}/api/health", timeout=2).status_code == 200:
+            if httpx.get(f"{base}/api/health", timeout=2, trust_env=False).status_code == 200:
                 return proc, base
         except httpx.HTTPError:
             pass
@@ -245,9 +246,11 @@ def file_batch(out: Path, documents: dict[str, tuple[dict, dict]], *, models: di
     XBRL_OUTPUT_DIR already names. `allowed(settings)` may raise before anything is uploaded. `already`: the
     (document, attempt) pairs not to file again."""
     import httpx
+    _abandon.clear()
     proc, base = _start_server(out)
     try:
-        with httpx.Client(base_url=base, timeout=120) as client:
+        # The server is on this machine. Without this, a company's proxy setting would carry each report over the network.
+        with httpx.Client(base_url=base, timeout=120, trust_env=False) as client:
             if any(models.values()):
                 current = client.get("/api/settings").json()["models"]
                 client.put("/api/settings", json={"models": {r: m or current[r] for r, m in models.items()}}

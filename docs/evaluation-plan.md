@@ -153,7 +153,8 @@ score moves about 2 points by chance. On that basis, one run of each version wou
 These are estimates from three easy documents. The pilot will give better ones.
 
 - The verdict is **better, worse or cannot tell**. "Cannot tell" is a normal answer.
-- Any new wrong figure that was not flagged blocks the change, whatever the average says.
+- More wrong figures that were not flagged than before block the change, whatever the average says. (Until 28 December
+  2026 any single new one did. See section 13.)
 - A run that fails or stops counts against the score.
 - Fifteen exam filings with no serious failure still allow a true failure rate of up to 18%. The exam is a
   warning light, not proof.
@@ -243,3 +244,43 @@ reviewed again.
   measures were named instead.
 - *Move an exam case to practice once settled.* Exam cases are left out of settling. Their workbook mistakes lower both
   rounds alike.
+
+## 13. The second reviews of the finished kit
+
+Codex (GPT-6.3-Astra) and Gemini Neon each reviewed the kit on 28 December 2026 without seeing earlier reviews. Both
+said fix first. Each finding was checked against the code, and each fix has a test that fails on the old code.
+
+**Found by both, and fixed:**
+
+- An amount in the wrong year's column passed when the other year was blank. Blank cells now keep their place, in the
+  app's note, the workbook and the PDF. On four rounds of saved real filings this raised no false alarm.
+- Two cells with one label, such as the opening balance of two equity columns, shared one line in `settle.xlsx`, so an
+  answer could change the wrong figure.
+- A heading printed as "Note 5", over two lines, or reworded in `cases.xlsx` was not found, and nothing said so.
+
+**Found by one, and fixed:**
+
+- A company's proxy setting could have carried each report over the network on its way to the private server.
+- Filing any text for a note that cannot be measured raised the score.
+- Notes filed together failed when right, and an invention inside them passed.
+- Words a person had ruled out still passed.
+- One company under two spellings counted as two. A person's spelling now decides.
+- Links to single files, network drives, unknown answers in `cases.xlsx`, and "nan" typed as an amount are refused.
+- "Needed no editing" could count an unfinished filing. Checking this showed that "Not read" was never zero, because
+  mTool's own marker cells were counted. The app's own comparison screen had the same fault.
+
+**The rule that blocks "better" changed.** Codex wanted it stricter, Gemini said it would block nearly every change,
+because the agents vary from run to run. Both are met by comparing how many wrong figures nobody was pointed to, not
+which cells they are in: a rise blocks, a fall does not.
+
+**Codex then checked the fixes** and found eight leftovers, all fixed with tests: a row of "RM" or a column of note
+numbers upset the new column reading, notes filed together could still hide a fault in one of them, and rounding could
+hide a small rise. Those last fixes were checked on the saved real filings, not reviewed again.
+
+**Not taken:**
+
+- *The database may not reopen after Windows stops the server.* Tried with a server stopped by force: it reopens. Not
+  tried on Windows itself.
+- *Read each workbook once, not three times.* It is a small part of the time, and would change the app's own readers.
+- *Compare tables by position on the page in place of the text rules.* The columns are now used, and the text rules
+  still handle rows that wrap.

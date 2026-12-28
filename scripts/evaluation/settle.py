@@ -10,6 +10,8 @@ its misses.
 from __future__ import annotations
 
 import hashlib
+import json
+import math
 import random
 from pathlib import Path
 from typing import Any, Optional
@@ -18,7 +20,7 @@ from openpyxl import Workbook, load_workbook
 
 from evaluation import cases, rounds
 from evaluation.cases import Problem
-from evaluation.figures import key_of
+from evaluation.figures import where as where_of
 from evaluation.sheets import add_sheet, choice, rows_of, save_book
 
 SHEET = "settle.xlsx"
@@ -34,7 +36,9 @@ SPOT_HEAD = ("Item", "Case", "Where", "Year", "Answer", "Is it right?", "Right a
 
 
 def _id(*parts: Any) -> str:
-    return hashlib.sha256("|".join(map(str, parts)).encode("utf-8")).hexdigest()[:12]
+    """An item's name, from the exact cells or fields it is about. Their labels are not enough: one label can stand in
+    several columns."""
+    return hashlib.sha256(json.dumps(parts, sort_keys=True).encode("utf-8")).hexdigest()[:12]
 
 
 def _amount(value: Optional[float]) -> str:
@@ -57,15 +61,10 @@ def _figure_items(filing: dict, settled: list[dict]) -> list[dict]:
         if any(app == wrong for text in app for wrong in done.get(text, {}).get("rejected", ())):
             continue
         out.append({"cells": sorted(app), "app": app, "workbook": {g["key"]: g["workbook"] for g in group},
-                    "where": " / ".join(_where(g) for g in group), "year": r["year"], "group": group,
+                    "where": " / ".join(where_of(g) for g in group), "year": r["year"], "group": group,
                     # The page is the app's. Beside a blank answer it would tell whose the blank is.
                     "page": r["page"] if len(group) == 1 and r["app"] is not None and r["workbook"] is not None else None})
     return out
-
-
-def _where(r: dict) -> str:
-    column = f", {r['column']}" if r.get("column") else ""
-    return f"{r['statement']}: {r['field']}{column} ({r['entity']})"
 
 
 def _said(group: list[dict], side: str) -> str:
@@ -99,7 +98,7 @@ def write(data: Path, label: str, field_names: dict[str, str]) -> tuple[Path, in
     if scored is None:
         raise Problem(f"Score the round {label} first.")
     key: dict[str, dict] = {}
-    pick_rows, passage_rows, spots = [], [], []
+    pick_rows, passage_rows, spots = [], [], {}
     for filing in cases.readable(scored["filings"]):
         if not filing["finished"]:
             continue
@@ -110,7 +109,7 @@ def write(data: Path, label: str, field_names: dict[str, str]) -> tuple[Path, in
         picks, passages = _note_items(filing, settled["notes"], field_names)
         found += [("field", p, (f"Note {p['note']}: which field holds it?", None, p["page"]), p["words"]) for p in picks]
         for kind, item, (where, year, page), said in found:
-            name = _id(kind, case_id, where, year, *said)
+            name = _id(kind, case_id, item.get("note"), item["app"], item["workbook"])
             if name in key:
                 continue
             app_first = random.Random(name).random() < 0.5
@@ -122,13 +121,12 @@ def write(data: Path, label: str, field_names: dict[str, str]) -> tuple[Path, in
             if name not in key:
                 key[name] = {"kind": "passage", "case": case_id, "note": p["note"], "passage": p["id"]}
                 passage_rows.append((name, case_id, p["note"], p["page"], p["text"], None))
-        spots += [(case_id, s) for s in filing["figures"]["agreeing"]]
+        spots.update({_id("spot", case_id, s["key"]): (case_id, s) for s in filing["figures"]["agreeing"]})
     picker = random.Random(label)
     spot_rows = []
-    for case_id, s in picker.sample(spots, min(SPOT_CHECKS, len(spots))):
-        name = _id("spot", case_id, s["where"], s["year"])
+    for name, (case_id, s) in picker.sample(sorted(spots.items(), key=lambda one: one[0]), min(SPOT_CHECKS, len(spots))):
         key[name] = {"kind": "spot", "case": case_id, "cells": [s["key"]], "app": {s["key"]: s["value"]}}
-        spot_rows.append((name, case_id, s["where"], YEARS[s["year"]], _amount(s["value"]), None, None))
+        spot_rows.append((name, case_id, where_of(s), YEARS[s["year"]], _amount(s["value"]), None, None))
     book = Workbook()
     choice(add_sheet(book, "Pick", PICK_HEAD, pick_rows), 8, len(pick_rows), PICKS)
     choice(add_sheet(book, "Words", PASSAGE_HEAD, passage_rows), 6, len(passage_rows), (YES, NO))
@@ -178,7 +176,9 @@ def _settle_figure(settled: list[dict], item: dict, yes: list, no: list, typed: 
         try:
             value = float(str(typed).replace(",", ""))
         except ValueError:
-            raise Problem("The right amount must be a number.") from None
+            value = math.nan
+        if not math.isfinite(value):
+            raise Problem("The right amount must be a number.")
         if len(cells) > 1:
             raise Problem("Leave the right amount empty when an item covers two fields.")
         yes = typed_in = [{cells[0]: value}]

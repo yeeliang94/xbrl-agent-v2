@@ -31,12 +31,13 @@ SHEET = "cases.xlsx"
 NAMES = "names.json"     # the files' own names and the company's, kept apart from case.json
 LARGEST = 12             # the workbook's largest amounts, looked for in the PDF
 SAME = 0.5               # the share of them a true pair prints
-YES, NO = "Yes", "No"
+YES, NO, AS_IS = "Yes", "No", "Yes, as it is"
 LOCKED = "It could not be opened. Close it, then run add again."
 CLUTTER = ("thumbs.db", "desktop.ini")
 CASE_HEAD = ("Case", "PDF", "Workbook", "Company", "Year end", "Standard", "Level", "Unit", "First year", "Layouts",
              "Policies", "Left empty by the person", "Pages", "Scanned pages", "How it was paired", "Problem",
              "Is this the right, final pair?")
+COMPANY = CASE_HEAD.index("Company")
 NOTE_HEAD = ("Case", "Note number", "Title", "First page", "Last page")
 
 
@@ -163,10 +164,12 @@ def _build(conn: sqlite3.Connection, data: Path, pair: Candidate, read: _Reads, 
         how += f"; the PDF prints {share:.0%} of the workbook's largest amounts"
         if share < SAME:
             problems.append("The PDF does not print most of the workbook's amounts, so they may not be the same filing.")
-        if not _names_company(ref, pages):
+        if ref.company and not _names_company(ref, pages):
             how += "; the workbook's company name was not found in the PDF"
         if not any(date_words(ref.year_end).lower() in " ".join(p.printed).lower() for p in pages):
             how += "; the year end was not found in the PDF"
+    if not ref.company:
+        problems.append("The workbook gives no company name. Type it in the Company column.")
     company = cases.company_code(ref.company or pair.workbook.stem)
     case = Case(cases.next_id(data), source, cases.group_for(company, cases.load_all(data)), company, ref.standard,
                 ref.level, ref.unit, ref.year_end, ref.first_statements, ref.policies, ref.layouts, ref.unfilled,
@@ -211,7 +214,7 @@ def add(conn: sqlite3.Connection, data: Path, source: str = CLIENT) -> Report:
         _, wrong = read_sheet(data, confirm=False)
         if wrong:
             raise Problem(f"Put these right in {SHEET} first, so that what you typed is not lost.\n" + "\n".join(wrong))
-        answers = _typed(data)[0]
+        answers = {case_id: answer for case_id, (answer, _) in _typed(data)[0].items()}
     inbox, read = data / "inbox", _Reads(conn)
     known = {digest: c.id for c in cases.load_all(data) for digest in c.files.values()}
     pdfs, books, others = _files(inbox)
@@ -258,7 +261,7 @@ def write_sheet(data: Path, waiting: Iterable[tuple[str, str]] = (), answers: Op
                      "By topic" if c.policies == "by_topic" else "Whole", ", ".join(c.unfilled), c.pages, c.scanned_pages,
                      c.pair, " ".join(c.problems), (answers or {}).get(c.id)))
     sheet = add_sheet(book, "Cases", CASE_HEAD, rows)
-    choice(sheet, len(CASE_HEAD), len(rows), (YES, NO))
+    choice(sheet, len(CASE_HEAD), len(rows), (YES, NO, AS_IS))
     add_sheet(book, "Notes", NOTE_HEAD, [(c.id, n.number, n.title, n.first_page or None, n.last_page or None)
                                          for c in todo for n in c.notes])
     add_sheet(book, "Not used", ("File in the inbox", "Why"), list(waiting))
@@ -294,13 +297,14 @@ def _notes_of(rows: list[tuple], case: Case) -> list[Note]:
     return notes
 
 
-def _typed(data: Path) -> tuple[dict[str, str], dict[str, list[tuple]]]:
-    """What the sheet holds: (each case's answer, each case's rows of notes)."""
+def _typed(data: Path) -> tuple[dict[str, tuple[str, str]], dict[str, list[tuple]]]:
+    """What the sheet holds: (each case's answer and company name, each case's rows of notes)."""
     path = data / SHEET
     if not path.exists():
         raise Problem(f"There is no {SHEET} yet. Add filings first.")
     book = load_workbook(path, read_only=True, data_only=True)
-    answers = {str(row[0]): str(row[len(CASE_HEAD) - 1] or "").strip() for row in rows_of(book, "Cases", len(CASE_HEAD))}
+    answers = {str(row[0]): (str(row[len(CASE_HEAD) - 1] or "").strip(), str(row[COMPANY] or "").strip())
+               for row in rows_of(book, "Cases", len(CASE_HEAD))}
     listed = defaultdict(list)
     for row in rows_of(book, "Notes", len(NOTE_HEAD)):
         listed[str(row[0])].append(row)
@@ -319,12 +323,38 @@ def _dissolve(data: Path, case: Case) -> None:
         (folder / name).unlink(missing_ok=True)
 
 
+def _take_company(data: Path, case: Case, name: str) -> None:
+    """The company's name as the person has it. It decides which filings are one company's, and so the group."""
+    path = cases.folder_of(data, case.id) / NAMES
+    names = cases.read_json(path, {})
+    if name == (names.get("company") or ""):
+        return
+    cases.write_json(path, {**names, "company": name})
+    code = cases.company_code(name)
+    if name and code != case.company:
+        case.company, case.group = code, cases.group_for(code, [c for c in cases.load_all(data) if c.id != case.id])
+
+
+def _open_questions(data: Path, case: Case, name: str, answer: str) -> Optional[str]:
+    """What still stops this case being confirmed."""
+    if not case.notes:
+        return f"{case.id}: list its notes first."
+    if not name:
+        return f"{case.id}: type its company name, written the same way for every year of that company."
+    lost = [] if answer == AS_IS else pdf_text.without_heading(pdf_text.pages(cases.folder_of(data, case.id) / cases.PDF), case.notes)
+    if lost:
+        return (f"{case.id}: no heading was found on the page given for note {', '.join(lost)}, so the wording cannot be checked. "
+                f"Correct the title or the page, or answer \"{AS_IS}\".")
+    return None
+
+
 def read_sheet(data: Path, *, confirm: bool = True) -> tuple[list[Case], list[str]]:
     """Take the person's answers: (cases confirmed, what is still wrong)."""
     answers, listed = _typed(data)
     waiting_for = {c.id: c for c in cases.load_all(data) if not c.confirmed}
     done, wrong = [], []
-    for case_id, answer in answers.items():
+    for case_id, (typed, name) in answers.items():
+        answer = next((a for a in (YES, NO, AS_IS) if a.casefold() == typed.casefold()), typed)
         case = waiting_for.get(case_id)
         if case is None:
             continue
@@ -332,16 +362,20 @@ def read_sheet(data: Path, *, confirm: bool = True) -> tuple[list[Case], list[st
             _dissolve(data, case)
             wrong.append(f"{case.id} was not a pair. Its files are back in the inbox; put each with its right partner.")
             continue
+        if answer not in ("", YES, NO, AS_IS):
+            wrong.append(f"{case.id}: the last column takes {YES}, {NO} or {AS_IS}.")
+            continue
         try:
             case.notes = _notes_of(listed[case_id], case)
         except Problem as exc:
             wrong.append(str(exc))
             continue
-        if confirm and answer == YES:
-            if case.notes:
+        _take_company(data, case, name)
+        if confirm and answer in (YES, AS_IS):
+            if problem := _open_questions(data, case, name, answer):
+                wrong.append(problem)
+            else:
                 case.confirmed, case.problems = True, []   # the person has seen the problem and says the pair is right
                 done.append(case)
-            else:
-                wrong.append(f"{case.id}: list its notes first.")
         cases.save(data, case)
     return done, wrong

@@ -7,8 +7,9 @@ from tests.conftest import make_run
 from tests.evaluation_helpers import (LAYOUTS, NOTES, RISK, add_note, chosen_cells, db, listed, make_filed_run,
                                       make_pdf, make_workbook, reference)
 from evaluation import figures, notes, pdf_text
+from evaluation.cases import Note
 from evaluation.figures import key_text
-from evaluation.text_match import Text, Unit, look_up, words
+from evaluation.text_match import Text, Unit, is_figure, look_up, table_units, words
 
 RECEIVABLES = NOTES[1][3]
 
@@ -298,6 +299,138 @@ def test_a_question_about_one_category_does_not_flag_another(monkeypatch):
     assert figures._Flags(figures.flags_of(None, 1), {}).holds(("u", "CY", "Company", "preference"), 8)
 
 
+def _fitted(filing, tmp_path, blank_row, notes=None):
+    """The filing with a PDF whose receivables table has this row: a blank cell is not printed at all."""
+    cells, ref, _ = filing
+    table = [RECEIVABLES[1][0], RECEIVABLES[1][1], RECEIVABLES[1][2], blank_row, RECEIVABLES[1][4]]
+    changed = _with("2", [RISK, table])
+    make_pdf(tmp_path / "blank.pdf", ref.company, "31 December 2021", [], changed)
+    return (cells, ref, pdf_text.pages(tmp_path / "blank.pdf")), table
+
+
+def test_an_amount_in_the_wrong_years_column_is_caught_when_the_other_is_blank(filing, tmp_path):
+    label = "Less: Allowance for impairment losses"
+    world, table = _fitted(filing, tmp_path, [label, "", "(12,310)"])
+    assert _note("2", _notes(world, _with("2", [RISK, table])))["ready"] is True
+    moved = [r if r[0] != label else [label, "(12,310)", ""] for r in table]
+    checks = _note("2", _notes(world, _with("2", [RISK, moved])))["checks"]
+    assert (checks["complete"], checks["nothing_added"], checks["amounts"]) == (False, False, False)
+    # An empty column for note numbers, which the PDF does not have, is no fault.
+    wider = [[r[0], "5.1" if i == 2 else "", *r[1:]] for i, r in enumerate(table)]
+    row = _note("2", _notes(world, _with("2", [RISK, wider])))
+    assert not any(label in p["text"] for p in (*row["missing"], *row["added"]))
+
+
+def test_blank_cells_in_several_columns_keep_their_place():
+    rows = [["", "Group 2026", "Group 2025"], ["Cash", "", "100", "", "200"], ["Bank", "1", "2", "3", "4"]]
+    filed = Text(table_units(rows))
+    assert [x.held for x in look_up([Unit("Cash 100 - 200 -"), Unit("Cash - 100 - 200"), Unit("Cash 100 200")], filed)] == [False, True, True]
+
+
+def test_notes_filed_together_are_right_when_the_field_holds_both_and_an_invention_in_them_is_caught(filing):
+    both = [*NOTES[2][3], NOTES[3][3][0]]
+    rest = [n for n in NOTES if n[0] not in "34"]
+    good = _notes(filing, rest, extra=[("3, 4", "Inventories and commitments", "Inventories", both)])
+    for number in "34":
+        assert _note(number, good)["checks"]["complete"] is True and _note(number, good)["checks"]["nothing_added"] is True
+    odd = "A further 98,765 of stock was pledged to a bank after the year end."
+    bad = _notes(filing, NOTES, extra=[("3, 4", "More", "Commitments", [odd])])
+    assert [n["number"] for n in bad["rows"] if n["checks"]["nothing_added"] is False] == ["3"]   # counted once
+
+
+def test_text_filed_for_two_notes_hides_no_fault_in_either(filing):
+    both = [*NOTES[2][3], NOTES[3][3][0]]
+    rest = [n for n in NOTES if n[0] not in "34"]
+    # An amount beside a heading is no part of the heading.
+    beside = _notes(filing, rest, extra=[("3, 4", "Both", "Inventories", [*both, "4. Capital commitments Loan balance 999,999"])])
+    assert _note("3", beside)["checks"]["nothing_added"] is False and _note("3", beside)["checks"]["amounts"] is False
+    # Filed with another note and again alone.
+    again = _notes(filing, [*rest, NOTES[3]], extra=[("3, 4", "Both", "Inventories", both)])
+    assert [p["why"] for n in again["rows"] for p in n["added"]] == ["repeated"]
+    # Ruled out of one note, but printed in the other.
+    line = Unit(NOTES[3][3][0])
+    settled = {"3": {"does_not_belong": [notes.passage_id(line)]}}
+    good = _notes(filing, rest, extra=[("3, 4", "Both", "Inventories", both)], settled=settled)
+    assert not any(n["added"] for n in good["rows"])
+    # One of the two cannot be checked: what is known about the other stays.
+    cells, ref, pages = filing
+    sources = notes.prepare(ref, listed(), pages)
+    sources.sources[3] = None
+    bad = _with("3", [*NOTES[2][3], "Bank balance 999,999 pledged to a lender."])
+    run_id = make_filed_run({}, [n for n in bad if n[0] != "4"])
+    with db.connect() as conn:
+        add_note(conn, run_id, "3, 4", "Both", "Commitments", [NOTES[3][3][0]])
+        row = _note("3", notes.score(conn, run_id, ref, listed(), sources))
+    assert row["checks"]["nothing_added"] is False and row["checks"]["amounts"] is False
+
+
+def _printed(*rows, size=10):
+    """The lines of a page with these rows: (text, right edge) pairs, the first of each row starting at the margin."""
+    import pymupdf
+    with pymupdf.open() as doc:
+        page = doc.new_page()
+        for i, row in enumerate(rows):
+            for text, right in row:
+                x = 60 if right is None else right - pymupdf.get_text_length(text, fontsize=size)
+                page.insert_text((x, 80 + 15 * i), text, fontsize=size)
+        return pdf_text._lines(page)
+
+
+def test_blanks_are_seen_in_right_aligned_columns_and_never_in_a_sentence():
+    a, b, c, d = 300, 370, 440, 510
+    years = [("2025", a), ("2024", b), ("2025", c), ("2024", d)]
+    group = _printed(years, [("RM", x) for x in (a, b, c, d)], [("Cash", None), ("100", a), ("100", c)],
+                     [("Bank", None), ("200", c)], [("Loans", None), ("1,200", a), ("(1,300)", b), ("1,400", c), ("-", d)])
+    assert group[1:] == ["RM RM RM RM", "Cash 100 - 100 -", "Bank - - 200 -", "Loans 1,200 (1,300) 1,400 -"]
+    noted = _printed([("Note", 250), ("2025", a), ("2024", b)], [("Cash", None), ("5", 250), ("100", a)], [("Bank", None), ("75", a)])
+    assert noted[1:] == ["Cash 5 100 -", "Bank 75 -"]
+    # A second table lower down, with its years and units on one line, has columns of its own.
+    second = _printed(years[:2], [("Cash", None), ("100", a), ("200", b)], [("Note", 200), ("2025", c - 22), ("RM", c), ("2024", d - 22), ("RM", d)],
+                      [("Rent", None), ("300", c)])
+    assert second[3] == "Rent 300 -"
+    prose = _printed(years[:2], [("Cash", None), ("100", a), ("200", b)], [("The lease expired on 31 December", None), ("2025.", a)],
+                     [("The lease expired on 31 December", None), ("2025", a)], [("It was not renewed.", None)])
+    assert prose[2:] == ["The lease expired on 31 December 2025.", "The lease expired on 31 December 2025", "It was not renewed."]
+    unnamed = _printed([("31.12.2025", a), ("31.12.2024", b)], [("Cash", None), ("100", a), ("200", b)], [("Bank", None), ("75", b)])
+    assert unnamed[2] == "Bank - 75"
+
+
+def test_words_a_person_ruled_out_fail_when_a_later_run_files_them(filing):
+    line = "Inventories are stated at the lower of cost and net realisable value."
+    without = _note("3", _notes(filing, _with("3", [NOTES[2][3][1]])))
+    settled = {"3": {"does_not_belong": [p["id"] for p in without["missing"]]}}
+    assert [p["text"] for p in without["missing"]] == [line]
+    assert _note("3", _notes(filing, _with("3", [NOTES[2][3][1]]), settled=settled))["ready"] is True
+    assert _note("3", _notes(filing, NOTES, settled=settled))["checks"]["nothing_added"] is False
+
+
+def test_filing_anything_for_a_note_that_cannot_be_measured_gains_nothing(filing):
+    cells, ref, pages = filing
+    ref.notes = [n for n in ref.notes if "apital commitments" not in " ".join(u.text for u in n.units)]
+    pages[-1].has_text, pages[-1].lines = False, []
+    world = (cells, ref, pages)
+    left_out, junk = (_notes(world, [n for n in NOTES if n[0] != "4"] + more)
+                      for more in ([], [("4", "Capital commitments", "Commitments", ["Some words that say nothing at all."])]))
+    assert left_out["kept"] == junk["kept"] and _note("4", left_out)["checks"]["found"] is False
+    assert _note("4", left_out)["kept"] is None
+
+
+@pytest.mark.parametrize("lines,title", [
+    (["2.", "Trade and other receivables"], "Trade and other receivables"),
+    (["Note 2: Trade and other receivables"], "Trade and other receivables"),
+    (["2. Trade and other receivables from", "customers and related companies"], "Trade and other receivables from customers and related companies"),
+    (["2. Trade and other receivables"], "Trade receivables and deposits"),
+])
+def test_a_heading_is_found_however_it_is_printed(lines, title):
+    body = ["Body of the first note.", *lines, "Body of the second note."]
+    page = pdf_text.Page(1, ["1. General information", *body], True)
+    notes = [Note("1", "General information", 1, 1), Note("2", title, 1, 1)]
+    found = pdf_text.note_units([page], notes)
+    assert [u.text for u in found[0]] == ["Body of the first note."] and [u.text for u in found[1]] == ["Body of the second note."]
+    assert pdf_text.without_heading([page], notes) == []
+    assert pdf_text.without_heading([page], [notes[0], Note("7", "Leases", 1, 1)]) == ["7"]
+
+
 def test_policies_gathered_from_several_notes_count_as_kept_in_each(filing):
     policy = NOTES[2][3][0]
     scored = _notes(filing, _with("3", [NOTES[2][3][1]]), extra=[
@@ -340,6 +473,7 @@ def test_settled_words_and_fields_are_not_failed_again(filing):
 
 def test_words_keep_what_changes_an_amount_and_drop_what_does_not():
     assert words("RM1,000 ( 30 ) – oﬃce") == ["rm", "1000", "(30)", "-", "office"]
+    assert words("RM(12,310) (12.3%)") == ["rm", "(12310)", "(12.3%)"] and is_figure("(12.3%)")
     source = [Unit("Property, plant and 10 20"), Unit("equipment")]
     assert all(look.held for look in look_up(source, Text([Unit("Property, plant and equipment 10 20", row=True)])))
     assert words("31 March 2024/1 April 2024") == words("31 March 2024/ 1 April 2024")

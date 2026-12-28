@@ -8,7 +8,7 @@ from app.utils.paths import PROJECT_ROOT
 from tests.evaluation_helpers import NOTES, TEMPLATE, chosen_cells, db, make_pdf, make_workbook, reference
 from tests.mtool_fill_helpers import GENUINE, setup_of
 from evaluation import build, cases
-from evaluation.cases import Problem
+from evaluation.cases import Case, Problem
 import evaluate  # noqa: E402  (scripts/ is on the path once the helpers are in)
 
 
@@ -158,6 +158,17 @@ def test_a_link_out_of_the_data_folder_is_refused_and_temporary_files_stay_insid
     (data / "rounds").symlink_to(tmp_path / "elsewhere")
     with pytest.raises(Problem, match="link to somewhere else"):
         cases.data_folder(data)
+    (data / "rounds").unlink()
+    (data / "rounds").mkdir()
+    (data / "errors.log").symlink_to(tmp_path / "elsewhere" / "errors.log")   # a single file too
+    with pytest.raises(Problem, match="link to somewhere else"):
+        cases.data_folder(data)
+
+
+def test_a_network_drive_is_refused():
+    from pathlib import PureWindowsPath
+    paths = (r"\\server\restricted\evaluation", r"\\?\UNC\server\restricted", r"C:\restricted", r"\\?\C:\restricted")
+    assert [cases.on_network(PureWindowsPath(p)) for p in paths] == [True, True, False, False]
 
 
 def test_a_case_is_used_only_after_a_person_confirms_it_and_while_its_files_are_unchanged(data):
@@ -168,7 +179,10 @@ def test_a_case_is_used_only_after_a_person_confirms_it_and_while_its_files_are_
     def correct(sheet):
         sheet["C2"].value = "Corporate information"
         sheet.append(["case-001", "5", "Events after the year end", 3, 3])
-    _answer(data, "Yes", correct)
+    _answer(data, "Yes", correct)   # the PDF has no note 5: its wording could never be checked, so that is said
+    done, wrong = build.read_sheet(data)
+    assert done == [] and len(wrong) == 1 and "for note 5, so" in wrong[0]
+    _answer(data, build.AS_IS)
     done, wrong = build.read_sheet(data)
     assert [c.id for c in done] == ["case-001"] and wrong == []
     case = cases.load(data, "case-001")
@@ -193,6 +207,39 @@ def test_a_wrong_page_is_refused_and_adding_more_keeps_corrections_already_typed
     _answer(data, "Yes", lambda sheet: setattr(sheet["D2"], "value", 2))
     _add(data)
     assert openpyxl.load_workbook(data / build.SHEET)["Cases"].cell(2, len(build.CASE_HEAD)).value == "Yes"
+
+
+def test_an_answer_the_sheet_does_not_know_is_said_and_capitals_do_not_matter(data):
+    _drop(data, "one/a.pdf", "one/a.xlsx")
+    _add(data)
+    _answer(data, "ok")
+    assert build.read_sheet(data)[1] == ["case-001: the last column takes Yes, No or Yes, as it is."]
+    _answer(data, "yes")
+    assert [c.id for c in build.read_sheet(data)[0]] == ["case-001"]
+
+
+def test_the_company_name_a_person_types_decides_which_filings_belong_together(data):
+    assert cases.company_code("ABC & Co Sdn. Bhd.") == cases.company_code("ABC and Co Sendirian Berhad")
+    other = Case("case-900", "client", "exam", cases.company_code("New Name Sdn Bhd"), "MFRS", "Company", "RM", "2024-12-31", False,
+                 "whole", {})
+    cases.folder_of(data, other.id).mkdir()
+    cases.save(data, other)
+    _drop(data, "one/a.pdf", "one/a.xlsx")
+    _add(data)
+    made = next(c for c in cases.load_all(data) if c.id != other.id)
+
+    def name(value):
+        _answer(data, "Yes")
+        book = openpyxl.load_workbook(data / build.SHEET)
+        row = next(r for r in book["Cases"].iter_rows(min_row=2) if r[0].value == made.id)
+        row[build.COMPANY].value = value
+        book.save(data / build.SHEET)
+    name(None)
+    assert any("type its company name" in w for w in build.read_sheet(data)[1])
+    name("NEW NAME SENDIRIAN BERHAD")
+    build.read_sheet(data)
+    case = cases.load(data, made.id)
+    assert (case.company, case.group, case.confirmed) == (other.company, "exam", True)
 
 
 def test_every_year_of_a_company_stays_in_one_group_and_exam_fills_after_the_pilot():
