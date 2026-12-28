@@ -147,7 +147,7 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
                     c["concept_uuid"],
                     c["period"] if c["target_kind"] == "figure" else None,
                     c["entity_scope"],
-                    c["dimension_key"] or None,
+                    c["dimension_key"] if c["dimension_key"] is not None else "",
                 )
             if c["status"] == "answered":
                 deps.answered[c["id"]] = c["outcome"]

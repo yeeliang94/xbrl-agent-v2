@@ -337,6 +337,8 @@ async def run_agent(
     capped_seconds = min(spec.max_seconds, configured["agent_max_minutes"] * 60)
     if capped_steps != spec.max_steps or capped_seconds != spec.max_seconds:
         spec = replace(spec, max_steps=capped_steps, max_seconds=capped_seconds)
+    if deps is not None and isinstance(getattr(deps, "max_steps", None), int) and deps.max_steps > spec.max_steps:
+        deps.max_steps = spec.max_steps
     # A run that started from a Word or Excel file: the agent also gets the file's own words and numbers.
     spec = file_tools.for_run(spec, run_id)
     rec = Recorder(spec, run_id, job_id, readable)

@@ -28,8 +28,8 @@ const TECHNICAL_DEFAULTS: TechnicalLimits = {
   agent_max_minutes: 120,
 };
 const LIMITS: { field: keyof TechnicalLimits; label: string; values: number[]; text: (n: number) => string }[] = [
-  { field: "document_upload_mb", label: "Maximum document upload", values: [25, 50, 100, 200, 500], text: megabytes },
-  { field: "workbook_upload_mb", label: "Maximum workbook upload", values: [10, 25, 50, 100, 200], text: megabytes },
+  { field: "document_upload_mb", label: "Maximum document upload", values: [25, 50, 100, 150, 200], text: megabytes },
+  { field: "workbook_upload_mb", label: "Maximum workbook upload", values: [10, 25, 50, 100], text: megabytes },
   { field: "max_concurrent_calls", label: "Model calls at once", values: [4, 8, 16, 32, 64], text: String },
   { field: "agent_max_steps", label: "Maximum agent steps", values: [30, 45, 60, 90, 120], text: String },
   { field: "agent_max_minutes", label: "Agent time limit", values: [15, 30, 60, 90, 120, 180], text: minutes },

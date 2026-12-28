@@ -182,7 +182,9 @@ def test_technical_limits_defaults_caps_and_live_db_under_on_copy(isolated, tmp_
         assert settings_store.technical_limits()["max_concurrent_calls"] == 4
 
     with pytest.raises(settings_store.SettingsError, match="Maximum document upload"):
-        settings_store.update({"limits": {"document_upload_mb": 9999}}, "admin@firm.my")
+        settings_store.update({"limits": {"document_upload_mb": 201}}, "admin@firm.my")
+    with pytest.raises(settings_store.SettingsError, match="Maximum workbook upload"):
+        settings_store.update({"limits": {"workbook_upload_mb": 101}}, "admin@firm.my")
 
 
 def test_tool_error_hook_logs_stack_frames_without_leaking_document_text(caplog):
@@ -231,7 +233,79 @@ def test_loop_enforces_configured_agent_step_cap(isolated):
         return "ok"
 
     spec = loop.AgentSpec(name="cap-test", model_id="gpt-6-luna", instructions="Test.", tools=[ping], max_steps=40)
-    outcome = asyncio.run(loop.run_agent(spec, "Go.", model=FunctionModel(always_call)))
+    deps = SimpleNamespace(max_steps=40)
+    outcome = asyncio.run(loop.run_agent(spec, "Go.", deps=deps, model=FunctionModel(always_call)))
     assert outcome.status == loop.STEP_LIMIT
     assert outcome.steps == 10
     assert calls == 10
+    assert deps.max_steps == 10
+
+
+def test_uncategorized_comment_does_not_allow_editing_categorized_figure():
+    from app.figures import _rows
+
+    with _rows.tagged(1, [7], allow_edited=[("concept-1", "CY", "Company", "")]):
+        assert _rows.edited_allowed(("concept-1", "CY", "Company", "")) is True
+        assert _rows.edited_allowed(("concept-1", "CY", "Company", '{"cls":"Ordinary"}')) is False
+
+
+def test_note_confirm_marks_fill_stale_only_when_blocks_change(catalogue_db):
+    import json
+
+    with db.connect(immediate=True) as conn:
+        run_id = _make_run(conn)
+        stamp = "2026-01-01T00:00:00Z"
+        cur = conn.execute(
+            "INSERT INTO notes(run_id, blocks_json, updated_by, updated_at, created_at) VALUES (?, '[]', 'a', ?, ?)",
+            (run_id, stamp, stamp),
+        )
+        note_id = int(cur.lastrowid)
+        conn.execute(
+            "INSERT INTO fills(run_id, job_status, template_filename, template_path, template_sha256, "
+            "created_by, created_at, started_at, finished_at) "
+            "VALUES (?, 'ready', 'tpl.xlsx', 'tpl.xlsx', 'abc', 'ana@firm.my', ?, ?, ?)",
+            (run_id, stamp, stamp, stamp),
+        )
+        fill_row = conn.execute("SELECT * FROM fills WHERE run_id = ?", (run_id,)).fetchone()
+        same = json.dumps({"blocks": [{"id": "b1", "unsure": []}]})
+        conn.execute(
+            "INSERT INTO note_history(note_id, run_id, action, actor_kind, actor_name, before_json, after_json, changed_at) "
+            "VALUES (?, ?, 'confirm', 'person', 'ana@firm.my', ?, ?, '2026-01-02T00:00:00Z')",
+            (note_id, run_id, same, same),
+        )
+        assert receipts.is_stale(conn, run_id, fill_row) is False
+        before = json.dumps({"blocks": [{"id": "b1", "unsure": ["bold"]}]})
+        after = json.dumps({"blocks": [{"id": "b1", "unsure": []}]})
+        conn.execute(
+            "INSERT INTO note_history(note_id, run_id, action, actor_kind, actor_name, before_json, after_json, changed_at) "
+            "VALUES (?, ?, 'confirm', 'person', 'ana@firm.my', ?, ?, '2026-01-03T00:00:00Z')",
+            (note_id, run_id, before, after),
+        )
+        assert receipts.is_stale(conn, run_id, fill_row) is True
+
+
+def test_split_printed_line_blank_cell_keeps_existing_row_revision():
+    from app.figures import views
+    from app.reading import printed
+
+    page = {"kind": "statement", "blocks": [{"type": "table", "html": (
+        "<table><tr><td>Depreciation of plant and equipment</td><td>2,300</td><td>2,000</td></tr>"
+        "<tr><td>Depreciation of right-of-use assets</td><td>1,526</td><td>-</td></tr></table>")}]}
+    family = SimpleNamespace(level="company", entity_scopes=["Company"], periods=["CY", "PY"])
+    concept = SimpleNamespace(concept_uuid="dep", plain_label="Depreciation", is_total=False,
+                              sheet="SOFP", row=1, writable=True, kind="LEAF")
+    base = {"certainty": "sure", "reason": "", "person_edited": 0, "origin": "agent", "locked": 0,
+            "children_status": None, "stated_value": None, "sign_question": 0}
+    cy = {**base, "id": 1, "revision": 3, "value": 3826.0, "lines": [
+        {"printed_label": "Depreciation of plant and equipment", "page": 11, "amount": 2300.0, "print_order": 0, "coefficient": 1.0, "section": ""},
+        {"printed_label": "Depreciation of right-of-use assets", "page": 11, "amount": 1526.0, "print_order": 1, "coefficient": 1.0, "section": ""},
+    ]}
+    py = {**base, "id": 2, "revision": 4, "value": 2000.0, "lines": [
+        {"printed_label": "Depreciation of plant and equipment", "page": 11, "amount": 2000.0, "print_order": 0, "coefficient": 1.0, "section": ""},
+    ]}
+    rows = views._report_rows(family, {"dep": concept}, {("dep", "Company", "CY"): cy, ("dep", "Company", "PY"): py},
+                              set(), {11: printed.printed_rows(page)})
+    rou_row = next(r for r in rows if "right-of-use" in r["label"])
+    assert rou_row["cells"]["Company:PY"]["value"] is None
+    assert rou_row["cells"]["Company:PY"]["figure_id"] is None
+    assert rou_row["cells"]["Company:PY"]["revision"] == 4

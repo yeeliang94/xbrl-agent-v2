@@ -220,11 +220,12 @@ def receipt(report: dict, not_found: frozenset = frozenset()) -> dict:
 
 def _latest_change_at(conn: sqlite3.Connection, run_id: int) -> Optional[str]:
     """Latest content-changing timestamp for figures, notes or report fields on this run.
-    Confirmations and recalculations change no values written to mTool, so they do not stale a fill."""
+    Recalculations and confirmations that do not change rendered blocks leave a fill fresh."""
     row = conn.execute(
         "SELECT MAX(ts) FROM ("
         "  SELECT MAX(changed_at) AS ts FROM figure_history WHERE run_id = ? AND action NOT IN ('calculate', 'confirm', 'flag') "
-        "  UNION ALL SELECT MAX(changed_at) AS ts FROM note_history WHERE run_id = ? AND action != 'confirm' "
+        "  UNION ALL SELECT MAX(changed_at) AS ts FROM note_history WHERE run_id = ? "
+        "    AND (action != 'confirm' OR COALESCE(json_extract(before_json, '$.blocks'), '') != COALESCE(json_extract(after_json, '$.blocks'), '')) "
         "  UNION ALL SELECT MAX(updated_at) AS ts FROM report_fields WHERE run_id = ?"
         ")",
         (run_id, run_id, run_id),

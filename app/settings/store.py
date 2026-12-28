@@ -52,8 +52,8 @@ _LOGIN_BOUNDS = {
 }
 
 _LIMIT_BOUNDS = {
-    "document_upload_mb": (10, 500, "Maximum document upload", "MB"),
-    "workbook_upload_mb": (5, 200, "Maximum workbook upload", "MB"),
+    "document_upload_mb": (10, 200, "Maximum document upload", "MB"),
+    "workbook_upload_mb": (5, 100, "Maximum workbook upload", "MB"),
     "max_concurrent_calls": (1, 64, "Model calls at once", "calls"),
     "agent_max_steps": (10, 120, "Maximum agent steps", "steps"),
     "agent_max_minutes": (5, 180, "Agent time limit", "minutes"),
