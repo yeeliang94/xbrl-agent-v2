@@ -164,10 +164,10 @@ A skill file at `.github/skills/evaluate-agents/SKILL.md`, a place Copilot in VS
 run a round, explain the misses, compare two rounds. Every job is also one plain command, so the kit works without
 Copilot.
 
-**The firm must first say whether Copilot may read client documents.** Copilot sends what it reads to an outside
+**Copilot may read client documents** (owner, 28 December 2026), so it reads the practice cases to explain misses. It
+stays out of the exam cases and the file that says which answer is the app's. Copilot sends what it reads to an outside
 service. GitHub's exclusion setting covers VS Code on Business and Enterprise plans, but GitHub says it is "not a
-filesystem security boundary". Until there is a yes, the kit shows Copilot only case numbers, field names and
-counts, and a person reads the detail.
+filesystem security boundary". What the commands print is still only case numbers, field names and counts.
 
 ## 9. Keeping client data in
 

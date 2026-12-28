@@ -7,10 +7,10 @@ copy of the app, then compares the result with the workbook and with the PDF.
 
 ## Before the first run at work
 
-1. Ask the firm whether Copilot may read client documents. Until the answer is yes, it reads only what the commands
-   print: case numbers, field names and counts. The skill tells it so, but **a skill is an instruction, not a lock**.
-   Keep the data folder outside the folder Copilot has open.
-2. Ask whether a page of totals (`summary.md`) may leave the work environment.
+1. Copilot may read client documents (owner, 28 December 2026). Its skill lets it read the practice cases, and keeps it
+   out of the exam cases and the file that says which answer is the app's. **A skill is an instruction, not a lock.**
+2. Results stay at work unless the firm agrees otherwise. The one page made to be shared is `summary.md`: scores only,
+   with no client names, amounts or wording.
 3. Switch off pushing on the work machine:
 
 ```bash
@@ -118,4 +118,4 @@ not, so never use `--test` while a client file is in the inbox.
 ## When something goes wrong
 
 A command that fails prints one plain sentence. The full error is in `errors.log` in the data folder. **Client data:** it
-may hold file names or wording, so do not paste it into Copilot.
+may hold file names or wording, so it stays at work. Copilot may read it there.
