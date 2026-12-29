@@ -33,6 +33,8 @@ one place. `build-log.md` holds the history behind it.
 - **Step 10 (reports and part-filled workbooks)**: server built and reviewed on branch `step-10-reports`
   (cut from uncommitted step 9), not merged. Its screens are built from the approved
   `prototypes/step-10-prototype.html`. See `build-log.md`, step 10.
+- **Evaluation kit** (28 December 2026) is built and reviewed on branch `evaluation-kit`. Next is the pilot with 10
+  filings on the work machine: `docs/evaluation-guide.md`.
 - **Next:** step 11 (switch-over). Live
   model spend is capped at $5 for now; about $2.46 is used.
 

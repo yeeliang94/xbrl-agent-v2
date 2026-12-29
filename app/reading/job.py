@@ -96,6 +96,8 @@ async def _transcribe(run_id: int, job_id: Optional[int], model_id: str, model: 
         await transcribe.drained(save)
         if result.content is None:
             message = f"Page {result.page} could not be read: {result.error}"
+        elif result.content.get("part_read"):
+            message = f"Page {result.page} could not be read in full."
         elif result.blank:
             message = f"Page {result.page} is blank."
         elif result.reused_from:

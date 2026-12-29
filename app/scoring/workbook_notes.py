@@ -97,8 +97,21 @@ def read_filled_notes(conn: sqlite3.Connection, run_id: int, path: str) -> list[
     """The note fields of the run's templates that hold text in the workbook. Stores nothing.
 
     Raises `xlsx_cells.WorkbookUnreadable`."""
+    found = []
+    for note_field, cell, text in filled_texts(run_note_fields(conn, run_id), path):
+        lines = text_lines(text)
+        if lines:
+            found.append(WorkbookNote(note_field.field_id, cell,
+                                      tuple(line for line in lines if len(line) <= HEADING_LINE_CHARS)))
+    return found
+
+
+def filled_texts(note_fields: Iterable[NoteField], path: str) -> list[tuple[NoteField, str, str]]:
+    """(field, its workbook cell, its text as stored) for each of these fields the workbook holds text for.
+
+    Raises `xlsx_cells.WorkbookUnreadable`."""
     data, cells = read_workbook(path)
-    fields = [f for f in run_note_fields(conn, run_id) if not f.heading]
+    fields = [f for f in note_fields if not f.heading]
     mtool = mtool_layout.has_taxonomy_names(cells)
     stored: dict[tuple[str, str], str] = {}
     occurrences: mtool_layout.Occurrences = {}
@@ -122,10 +135,8 @@ def read_filled_notes(conn: sqlite3.Connection, run_id: int, path: str) -> list[
             continue
         typed = _cell_text(cells, *where)
         text = stored.get(where) or ("" if typed.strip() == offline_fill._TEXT_BLOCK_MARKER else typed)
-        lines = text_lines(text)
-        if lines:
-            found.append(WorkbookNote(note_field.field_id, f"{where[0]}!{where[1]}",
-                                      tuple(line for line in lines if len(line) <= HEADING_LINE_CHARS)))
+        if text.strip():
+            found.append((note_field, f"{where[0]}!{where[1]}", text))
     return found
 
 

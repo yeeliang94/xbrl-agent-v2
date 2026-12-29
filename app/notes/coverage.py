@@ -3,11 +3,12 @@ where it is really placed, or reported with a reason (v1 lessons: notes
 were silently lost; a jump in the numbering can be a missed note).
 
 Code works coverage out from the store across every session, by source
-blocks: a placed note is open while any block of it, up to its last placed
-block, is in no field, or a part of a split note is missing. A report
+blocks: a placed note is open while any block of it, to the end of its listed
+pages, is in no field, or a part of a split note is missing. A report
 excuses a note left wholly unplaced, never words left out of a placed one.
 The agent's reports go into `note_reports` through
-`app/notes/store_reports.py`.
+`app/notes/store_reports.py`. What is still open when placing ends is
+marked on the note itself (`flag_left_out`), so For review shows it.
 
 The finish (as the figures agent's, `app/extraction/checking.py`): the agent
 is sent back once, with every reason at once: in the placing session while
@@ -62,6 +63,9 @@ class Status:
     reports: list[str] = field(default_factory=list)
     open: list[str] = field(default_factory=list)
     by_note: dict[int, str] = field(default_factory=dict)   # listed position -> its open point
+    # For each placed note with words in no field: its note ids, those blocks, its parts not placed, its pages not read.
+    left_out: list[tuple[list[int], list[source.Block], list[int], list[int]]] = field(default_factory=list)
+    nowhere: list[dict] = field(default_factory=list)       # the listed notes neither placed nor reported
     placed: int = 0
     reported: int = 0
 
@@ -77,18 +81,25 @@ def _parts(here: list[dict]) -> tuple[str, list[int]]:
 
 
 def status(conn, deps: NotesDeps) -> Status:
-    """Coverage by source blocks: a note counts as placed when every block of it, up to its last placed block,
+    """Coverage by source blocks: a note counts as placed when every block of it, to the end of its listed pages,
     is in a field (its own or another note's), and every part of a split note is placed."""
     notes = store.run_notes(conn, deps.run_id, blocks=True)
-    reports = store_reports.run_reports(conn, deps.run_id)
+    reports = [r for r in store_reports.run_reports(conn, deps.run_id) if r["actor_name"] != store_reports.CHECK]
     reported_numbers = {source.plain_number(r["note_number"]) for r in reports if r["note_number"]}
+    kinds: dict[int, set[str]] = {}
+    for r in reports:   # a report names its note by number, or by title
+        if r["note_number"] and (at := find_listed(deps.notes_list, r["note_number"])) is not None:
+            kinds.setdefault(at, set()).add(r["kind"].replace("_", " "))
+    spans = source.note_spans(deps.contents, deps.notes_list, deps.page_count)
     held = {b["id"] for n in notes if n["field"] for b in n["blocks"]}
+    headers = source.page_headers(deps.contents)
     out = Status(reported=len(reports))
     matched: set[int] = set()
     for i, listed in enumerate(deps.notes_list):
         number = source.plain_number(listed["number"])
-        here = [n for n in notes if n["field"] and (source.plain_number(n["number"]) == number if number
-                                                    else n["title"].lower() == listed["title"].lower())]
+        saved = [n for n in notes if (source.plain_number(n["number"]) == number if number
+                                      else n["title"].lower() == listed["title"].lower())]
+        here = [n for n in saved if n["field"]]
         matched.update(n["id"] for n in here)
         pages = f"p{listed['first_page']}" + (f"-{listed['last_page']}" if listed["last_page"] != listed["first_page"]
                                               else "")
@@ -99,8 +110,9 @@ def status(conn, deps: NotesDeps) -> Status:
             where = "; ".join(f"note id {n['id']} in {deps.outline.note_ids.get(n['field']['node_uuid'], '?')} "
                               f"{n['field']['label']}" + (f" (part {n['part']} of {n['parts']})" if n["parts"] > 1
                                                           else "") for n in here)
-            span = source.note_span(deps.contents, deps.notes_list, i, deps.page_count)
-            judged, missing = source.unplaced(span, {b["id"] for n in here for b in n["blocks"]}, held, listed)
+            span = spans[i]
+            own = {b["id"] for n in here for b in n["blocks"]}
+            judged, missing = source.unplaced(span, own, held, listed, headers)
             placed_words, missing_parts = _parts(here)
             gaps = []
             if missing:
@@ -112,15 +124,19 @@ def status(conn, deps: NotesDeps) -> Status:
                 point = f"Note {label}: {placed_words}; {'; '.join(gaps)}."
                 out.open.append(point)
                 out.by_note[i] = point
-        elif number and number in reported_numbers:
-            kinds = sorted({r["kind"].replace("_", " ") for r in reports
-                            if source.plain_number(r["note_number"]) == number})
-            out.lines.append(f"{name} — reported ({', '.join(kinds)})")
+            # No one can place words that were not read, so only a person is told.
+            unread = source.unread(deps.contents, listed, (page for page, _ in source.parse_refs(sorted(own), deps.contents)[0]))
+            if gaps or unread:
+                out.left_out.append(([n["id"] for n in here], missing, missing_parts, unread))
+        elif i in kinds:
+            out.lines.append(f"{name} — reported ({', '.join(sorted(kinds[i]))})")
         else:
             out.lines.append(f"{name} — not placed or reported yet")
             point = f"Note {label} is neither placed nor reported."
             out.open.append(point)
             out.by_note[i] = point
+            if not saved:   # one taken out of its field already waits in For review as not placed
+                out.nowhere.append(listed)
     for hole in _holes(deps.notes_list):
         if hole not in reported_numbers and not any(source.plain_number(n["number"]) == hole for n in notes):
             out.open.append(f"The list has no note {hole}: check the pages for a missed note, or report it as a "
@@ -130,6 +146,42 @@ def status(conn, deps: NotesDeps) -> Status:
     out.reports = [f"{r['kind'].replace('_', ' ')}" + (f", note {r['note_number']}" if r["note_number"] else "")
                    + f": {r['reason']}" for r in reports]
     return out
+
+
+def _left_out(blocks: list[source.Block], parts: list[int], unread: list[int]) -> str:
+    said = []
+    if blocks:
+        pages = [b.page for b in blocks]
+        words = (blocks[0].data.get("text") or "").split()
+        first = " ".join(words[:12]) + ("…" if len(words) > 12 else "")
+        said.append(f"{counted(len(blocks), 'passage')} on page" + (f" {pages[0]}" if pages[0] == pages[-1]
+                                                                    else f"s {pages[0]} to {pages[-1]}")
+                    + (f", starting with \u201c{first}\u201d" if first else ""))
+    if parts:
+        said.append(f"part {', '.join(map(str, parts))}")
+    said += [f"page {p}, which could not be read in full" for p in unread]
+    return f"{store.LEFT_OUT} {'; '.join(said)}. mTool will not get what is in no field."
+
+
+def flag_left_out(conn, deps: NotesDeps, *, nowhere: bool = True) -> None:
+    """When placing ends, however it ends, a note with words in no field is marked unsure with what is missing, so
+    it waits in For review for a person's confirm. One a person confirmed since it was last placed, every part of
+    it, stays as they left it. A listed note that is `nowhere` and unexplained is reported too, once any is placed."""
+    if setup_changed(conn, deps.run_id, deps.setup_version):
+        return
+    found = status(conn, deps)
+    actor = store.Actor("agent", store_reports.CHECK)
+    missing = {}
+    for ids, *what in found.left_out:
+        waiting = next((i for i in ids if not store.checked_by_person(conn, i)), None)
+        missing[waiting] = _left_out(*what)
+    for n in store.run_notes(conn, deps.run_id):
+        own = n["certainty_reason"].partition(store.LEFT_OUT)[0].strip()
+        reason = " ".join(x for x in (own, missing.get(n["id"], "")) if x)
+        if n["field"] and reason != n["certainty_reason"] and not store.checked_by_person(conn, n["id"]):
+            store.set_certainty(conn, deps.run_id, n["id"], "unsure" if reason else "sure", reason, actor)
+    for note in found.nowhere if nowhere and found.placed else []:
+        store_reports.report_nowhere(conn, deps.run_id, note["number"] or note["title"], note["first_page"])
 
 
 # Reports ---------------------------------------------------------------------

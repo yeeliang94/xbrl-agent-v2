@@ -144,6 +144,9 @@ def _save(conn: sqlite3.Connection, run_id: int, note_id: Optional[int], new: di
     note_id, history_id = rows.write(conn, run_id, note_id, new, action=action, actor_kind=actor.kind,
                                      actor_name=actor.name, reason=reason)
     rows.event(conn, run_id, note_id, history_id, action, message)
+    if new.get("node_uuid"):
+        row = _note(conn, run_id, note_id)
+        store_reports.settle_nowhere(conn, run_id, row["note_number"] or row["title"])
     return {**get_note(conn, run_id, note_id), "history_id": history_id}
 
 
@@ -214,16 +217,42 @@ def move_note(conn: sqlite3.Connection, run_id: int, note_id: int, node_uuid: st
                else f"Placed {rows.note_name(row)} in {new_label}.")
     new: dict[str, Any] = {"node_uuid": node_uuid, "template_id": field["template_id"], "position": int(position)}
     if node_uuid != row["node_uuid"]:
-        new.update(_placement_checked(actor) if actor.kind == "person" else _UNCHECKED)
+        new.update(_placement_checked(row, actor) if actor.kind == "person" else _UNCHECKED)
     return _save(conn, run_id, note_id, new, "move", actor, reason, message)
 
 
-def _placement_checked(actor: Actor) -> dict[str, Any]:
-    return {"confirmed_by": actor.name, "confirmed_at": now(), "certainty": "sure", "certainty_reason": ""}
+LEFT_OUT = "In no field:"   # opens the reason of a note marked unsure because some of its words are in no field
+
+
+def _placement_checked(row: sqlite3.Row, actor: Actor) -> dict[str, Any]:
+    """The field is right. Words the note lacks are another question, so that mark stays until `confirm_note`."""
+    _, mark, what = row["certainty_reason"].partition(LEFT_OUT)
+    return {"confirmed_by": actor.name, "confirmed_at": now(), "certainty": "unsure" if mark else "sure",
+            "certainty_reason": mark + what}
 
 
 # An agent that puts a note in another field undoes any person's check: nobody has looked at the new field.
 _UNCHECKED: dict[str, Any] = {"confirmed_by": None, "confirmed_at": None}
+
+
+FIELD_ONLY = "The field is right."   # the reason of a confirm that says nothing about the note's words
+
+
+def checked_by_person(conn: sqlite3.Connection, note_id: int) -> bool:
+    """A person confirmed the whole note, has not taken that back, and it has not been placed again since."""
+    last = conn.execute("SELECT h.action, h.actor_kind, n.confirmed_by FROM note_history h JOIN notes n ON n.id = h.note_id "
+                        "WHERE h.note_id = ? AND h.action IN ('place', 'move', 'confirm') AND h.reason != ? "
+                        "ORDER BY h.id DESC LIMIT 1", (note_id, FIELD_ONLY)).fetchone()
+    return bool(last and last["confirmed_by"]) and last["action"] == "confirm" and last["actor_kind"] == "person"
+
+
+def set_certainty(conn: sqlite3.Connection, run_id: int, note_id: int, certainty: str, reason: str,
+                  actor: Actor) -> dict:
+    """Mark a placed note sure, or unsure with its reason, for a person to confirm."""
+    row = _note(conn, run_id, note_id)
+    new = {"certainty": _sure(certainty), "certainty_reason": reason, **(_UNCHECKED if certainty == "unsure" else {})}
+    return _save(conn, run_id, note_id, new, "place", actor, reason,
+                 f"{rows.note_name(row)}: {reason}" if reason else f"{rows.note_name(row)} is whole now.")
 
 
 def confirm_placement(conn: sqlite3.Connection, run_id: int, note_id: int, actor: Actor) -> dict:
@@ -232,7 +261,7 @@ def confirm_placement(conn: sqlite3.Connection, run_id: int, note_id: int, actor
     if row["node_uuid"] is None:
         raise Refused("The note is in no field, so there is no field to confirm.")
     label = rows.field_label(conn, row["node_uuid"])
-    return _save(conn, run_id, note_id, _placement_checked(actor), "confirm", actor, "",
+    return _save(conn, run_id, note_id, _placement_checked(row, actor), "confirm", actor, FIELD_ONLY,
                  f"Confirmed {rows.note_name(row)} belongs in {label}.")
 
 

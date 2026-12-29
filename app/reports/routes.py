@@ -1,5 +1,6 @@
-"""A run's reports: list every field, edit one with its revision, clear one,
-and read one field's history (`docs/api-contract.md`, Step 10).
+"""A run's reports: list every field, edit one with its revision, confirm a
+report's wording, clear a field, and read one field's history
+(`docs/api-contract.md`, Step 10).
 
 A person's changes go through the same report store the reports agent uses.
 """
@@ -29,6 +30,10 @@ class EditBody(BaseModel):
     blocks: list[str] = []          # the narrative: block ids or ranges, such as p12b0-p13b4
     pages: list[int] = []
     reason: str = ""
+
+
+class ConfirmBody(BaseModel):
+    revision: int
 
 
 class ClearBody(BaseModel):
@@ -92,6 +97,13 @@ def edit_field(run_id: int, report: str, field: str, body: EditBody, user: User 
         return {"field": store.save_field(conn, run_id, report, field, write, _person(user),
                                           expected_revision=body.revision)}
     return _answer(work, write=True, run_id=run_id, user=user)
+
+
+@router.post("/{report}/{field}/confirm")
+def confirm_wording(run_id: int, report: str, field: str, body: ConfirmBody, user: User = Depends(current_user)):
+    return _answer(lambda conn: {"field": store.confirm_wording(conn, run_id, report, field, _person(user),
+                                                                expected_revision=body.revision)},
+                   write=True, run_id=run_id, user=user)
 
 
 @router.post("/{report}/{field}/clear")

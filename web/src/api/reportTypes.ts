@@ -39,7 +39,7 @@ export interface Reports {
   reports: Report[];
 }
 
-/** A person's change to a short field. The narrative is only cleared from the screen. */
+/** A person's change to a short field. The narrative is only confirmed or cleared from the screen. */
 export interface ReportFieldEdit {
   revision: number;
   status?: "filled" | "not_shown" | "unsure";

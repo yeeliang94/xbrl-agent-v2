@@ -820,7 +820,8 @@ sentence, the run's status is `"failed"`, and finished pages are kept.
 Progress is the `read` stage plus the run's events (`GET
 /api/runs/{run_id}/events`, Step 1). Reading writes events such as
 "Reading 38 pages.", "Read page 21 of 38.", "Page 2 is blank.", "Page 7
-could not be read: <reason>", the Reader's own steps and tools, then one
+could not be read: <reason>", "Page 9 could not be read in full." (most of
+its words are missing, after a second try), the Reader's own steps and tools, then one
 event per statement found ("Financial position on page 13.",
 "Comprehensive income is not printed.") and "The document map is saved."
 
@@ -2281,7 +2282,8 @@ template order, top to bottom:
 | `POST /api/runs/{run_id}/notes/reports/{report_id}/leave-empty` | `{"report": NoteReport}` |
 | `POST /api/runs/{run_id}/notes/reports/{report_id}/reopen` | `{"report": NoteReport}` |
 
-`NoteReport` is what the notes agent reported:
+`NoteReport` is what the notes agent reported, or a listed note the coverage check found in no field when placing
+ended (a `source_gap`, settled when the note is placed):
 
 ```json
 {"id": 31, "kind": "source_gap", "note_id": 3, "note_number": "5", "node_uuid": null, "field_label": null,
@@ -2458,9 +2460,11 @@ After the open agent comments, in this order:
 - `note_too_long`: one per field whose whole text is too long for mTool at
   every tier; `note_id` is the field's first note. Clears when it fits.
 - `note_to_check`: a placed note whose `format_state` is not `"fine"` or
-  whose placement is unsure. Clears on Confirm, or a look change that
+  whose placement is unsure, also one with words in no field ("In no
+  field: 3 passages on pages 21 to 24, …"). Clears on Confirm, or a look change that
   leaves it fine.
-- `unplaced_note`: a note in no field. Clears when it is placed.
+- `unplaced_note`: a note in no field. Clears when it is placed. A listed note the agents never filed has no
+  `note_id`; its `report_id` can also be settled with `leave-empty`.
 - `note_gap`: an open source gap. Clears when its note is confirmed.
 - `missing_field`: an open missing mandatory field that no note fills.
   Clears when a note is placed there or a person leaves it empty.
@@ -2762,6 +2766,7 @@ The screens wait on an owner-approved prototype (10f).
 |---|---|---|
 | `GET /api/runs/{run_id}/reports` | | `{"stage": {"status", "error"} \| null, "reports": Report[]}`: all three reports, every field in template order |
 | `PATCH /api/runs/{run_id}/reports/{report}/{field}` | `{"revision", "status"?, "value"?, "blocks"?, "pages"?, "reason"?}` | `{"field": ReportField}` with `history_id` |
+| `POST /api/runs/{run_id}/reports/{report}/{field}/confirm` | `{"revision"}` | `{"field": ReportField}` with `history_id` |
 | `POST /api/runs/{run_id}/reports/{report}/{field}/clear` | `{"revision", "reason"?}` | `{"field": ReportField}` with `history_id` |
 | `GET /api/runs/{run_id}/reports/{report}/{field}/history` | | `{"history": ReportFieldChange[]}`, oldest first |
 
@@ -2776,6 +2781,10 @@ The screens wait on an owner-approved prototype (10f).
   filled short field takes `value`; the narrative takes `blocks`, block ids
   or ranges from the run's pages (`["p5b0-p5b2"]`), whose words code copies,
   as for notes. An empty field needs `reason`.
+- Confirm is for wording the agent saved from a page that could not be read
+  in full. The wording and its pages stay, `reason` is emptied and the field
+  leaves For review. Refused 422 when nothing is saved: "<Label> has no saved
+  wording to confirm."
 - Clear empties a field on purpose (`status` `"cleared"`): the fill leaves
   its cell blank. Only a person clears.
 - Every write adds a history row and an event. A person's write is kept:
@@ -2814,7 +2823,7 @@ The screens wait on an owner-approved prototype (10f).
   with the house style, as mTool gets it) and `fit` (`{"tier", "chars",
   "limit"}`), both null until it is filled.
 
-`ReportFieldChange` is `{"id", "action" ("save", "edit" or "clear"),
+`ReportFieldChange` is `{"id", "action" ("save", "edit" or "clear"; a confirm is an "edit"),
 "actor_kind", "actor_name", "changed_at", "before", "after"}`; `before` is
 null for a field's first assessment.
 

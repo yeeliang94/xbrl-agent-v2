@@ -88,10 +88,10 @@ def holders(conn, deps: NotesDeps) -> dict[str, str]:
     return out
 
 
-def note_text(deps: NotesDeps, position: int, holder: dict[str, str]) -> str:
-    """One listed note's source blocks with their ids, as show_note_source gives them."""
+def note_text(deps: NotesDeps, position: int, holder: dict[str, str], whole: list[source.Block]) -> str:
+    """One listed note's source blocks (`whole`, its span) with their ids, as show_note_source gives them."""
     note = deps.notes_list[position]
-    span = source.note_span(deps.contents, deps.notes_list, position, deps.page_count)
+    span = source.shown(whole, note)
     head = f"=== Note {note['number'] or '(no number)'} {note['title']}, listed on p{note['first_page']}"
     head += (f"-{note['last_page']}" if note["last_page"] != note["first_page"] else "") + ":"
     if not span:
@@ -103,7 +103,9 @@ def note_text(deps: NotesDeps, position: int, holder: dict[str, str]) -> str:
             described[0] += f" [placed: {holder[block.id]}]"
         lines += described
     last = span[-1]
-    if len(span) >= source.MAX_BLOCKS:
+    lines += [f"(Page {p} could not be read in full, so words are missing here. View it, and report a gap.)"
+              for p in source.unread(deps.contents, note)]
+    if len(span) < len(whole):
         lines.append(f"(Shown up to {last.id}; the note may go on. Read the next page.)")
     else:
         lines.append(f"(Ends before the next note heading after {last.id}. Check the page to confirm.)")
@@ -122,13 +124,14 @@ def show_note_source(ctx: RunContext[NotesDeps], notes: list[str]) -> str:
         return f"Ask for at most {MAX_NOTES} notes at a time."
     with db.connect() as conn:
         holder = holders(conn, deps)
+    spans = source.note_spans(deps.contents, deps.notes_list, deps.page_count)
     out = []
     for wanted in notes:
         position = coverage.find_listed(deps.notes_list, wanted)
         if position is None:
             out.append(f"{wanted!r} is not in the notes list; give its number as listed, or read the pages.")
             continue
-        out.append(note_text(deps, position, holder))
+        out.append(note_text(deps, position, holder, spans[position]))
     return "\n\n".join(out)
 
 
@@ -251,12 +254,9 @@ def _same_note(n: dict, number: str, title: str, part: int) -> bool:
 
 def _foreign_heading(deps: NotesDeps, pairs: list[tuple[int, int]], number: str) -> Optional[str]:
     """The first block after the first that is printed as another listed note's heading, if any."""
-    others = [n for n in deps.notes_list if source.plain_number(n["number"]) != source.plain_number(number)]
-    for page, index in pairs[1:]:
-        blocks = (deps.contents.get(page) or {}).get("blocks", [])
-        if index < len(blocks) and any(source.starts_note(blocks[index], n) for n in others):
-            return f"p{page}b{index}"
-    return None
+    others = {at for n, at in zip(deps.notes_list, source.starts(deps.contents, deps.notes_list))
+              if source.plain_number(n["number"]) != source.plain_number(number)}
+    return next((f"p{page}b{index}" for page, index in pairs[1:] if (page, index) in others), None)
 
 
 def _chosen(deps: NotesDeps, fid: str, f: NoteField) -> str:

@@ -5,11 +5,14 @@ export const REPORT_CODES: ReportCode[] = ["DIRECTORS_REPORT", "STATEMENT_BY_DIR
 
 export const isReport = (section: string | null): section is ReportCode => REPORT_CODES.includes(section as ReportCode);
 
-/** A field left empty or not read yet shows why as a status label; a filled field shows nothing. */
+/** A report's wording the agent saved with words that may be missing: it waits for a person's Confirm. */
+export const toConfirm = (field: ReportField) => field.kind === "html" && field.status === "filled" && field.actor_kind === "agent" && field.reason !== "";
+
+/** A field left empty or not read yet shows why as a status label; a filled field shows one only when it waits for a person. */
 export function fieldStatus(field: ReportField): { kind: StatusKind; word: string } | null {
   switch (field.status) {
     case "filled":
-      return null;
+      return toConfirm(field) ? { kind: "neutral", word: "Unsure" } : null;
     case "unsure":
       return { kind: "neutral", word: "Unsure" };
     case "not_shown":
@@ -41,8 +44,8 @@ export function pageRange(pages: number[]): string {
   return parts.length ? `p${parts.join(", ")}` : "";
 }
 
-/** What waits for a person in a report: its unsure fields. */
-export const reportCount = (report: Report) => report.fields.filter((f) => f.status === "unsure").length;
+/** What waits for a person in a report: its unsure fields, and wording to confirm. */
+export const reportCount = (report: Report) => report.fields.filter((f) => f.status === "unsure" || toConfirm(f)).length;
 
 /** The start of a report's wording, for its row in the fields list. */
 export function textPreview(field: ReportField, length = 60): string {

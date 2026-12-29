@@ -12,6 +12,7 @@ and any other page at the cap.
 """
 from __future__ import annotations
 
+from collections import Counter
 from typing import Optional, Tuple
 
 import pymupdf
@@ -208,6 +209,35 @@ def render_page_jpeg(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: 
     if pix.alpha:
         pix = pymupdf.Pixmap(pymupdf.csRGB, pix)
     return pix.tobytes("jpeg", jpg_quality=quality)
+
+
+_PRINT_DPI = 100
+# The darkest pixels that make up this share of a page are taken as its ink; a few black specks are fewer.
+_INK_SHARE = 0.005
+
+
+def print_marks(path: str, page_num: int) -> int:
+    """How much is printed on a page: the strokes met going along every line of pixels, at 100 DPI. It grows
+    with the letters on the page (about 13 a letter in ordinary type), and rules and solid areas add little. What
+    counts as print is judged against the page's own paper and ink, so a pale photocopy measures as a dark one."""
+    doc = pymupdf.open(path)
+    try:
+        if not 1 <= page_num <= len(doc):
+            raise NoSuchPage(f"This document has no page {page_num}.")
+        page = doc[page_num - 1]
+        zoom = min(_PRINT_DPI / 72, (MAX_PIXELS / max(1.0, abs(page.rect.width * page.rect.height))) ** 0.5)
+        gray = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY)
+        pixels = bytes(gray.samples)
+        levels = Counter(pixels[::7])
+        paper, left, ink = max(levels, key=levels.get), levels.total() * _INK_SHARE, 0
+        for ink in sorted(levels):
+            left -= levels[ink]
+            if left <= 0:
+                break
+        cut = (paper + ink) / 2
+        return pixels.translate(bytes(1 if v < cut else 0 for v in range(256))).count(b"\x00\x01")
+    finally:
+        doc.close()
 
 
 def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:

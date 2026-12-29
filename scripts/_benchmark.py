@@ -2,7 +2,8 @@
 
 A benchmark files test documents the way a careful person would: it confirms
 the Reader's suggested setup, corrects only the facts the answer key states
-(standard, level, unit, year end), and answers an agent's scope question with
+(standard, level, unit, year end, and each statement's layout when the key is
+a filled workbook), and answers an agent's scope question with
 the choice the key supports. Every correction and answer is recorded, because
 each one is a moment a real person would have had to step in.
 
@@ -20,6 +21,7 @@ from typing import Any, Optional
 import score_answer_key
 from app.catalog.statements import NOT_PREPARED
 from app.runs.performance import summary
+from app.scope.fields import NOT_PRINTED
 from app.scoring import answer_key
 
 UNITS = ("RM", "RM'000", "RM'000,000")                     # the setup screen's units
@@ -56,6 +58,21 @@ def _statement(found: dict, standard: str) -> dict:
             "included": bool(found.get("found")) and layout != NOT_PREPARED, "pages": list(found.get("pages") or [])}
 
 
+def _key_layout(statement: dict, layouts: dict[str, str]) -> tuple[dict, Optional[dict]]:
+    """The statement as the key files it, and the correction made. A statement the Reader did not find has no
+    pages to extract from, so it stays out and is scored as missed."""
+    code, layout = statement["statement"], layouts.get(statement["statement"])
+    if layout is None:
+        if not statement["included"]:
+            return statement, None
+        return {**statement, "included": False}, {"field": code, "reader": statement["layout"], "key": NOT_PREPARED}
+    if not statement["included"] and not statement["pages"]:
+        return statement, {"field": code, "reader": "not found", "key": layout}
+    if statement["included"] and statement["layout"] == layout:
+        return statement, None
+    return {**statement, "layout": layout, "included": True}, {"field": code, "reader": statement["layout"], "key": layout}
+
+
 def confirmed_setup(suggested: dict, doc_map: dict, key: dict) -> tuple[dict, list[dict]]:
     """The setup to confirm, and the corrections made to the Reader's suggestion."""
     reader = {name: (suggested.get(name) or {}).get("value") for name in ("standard", "level", "unit", "year_end")}
@@ -70,11 +87,22 @@ def confirmed_setup(suggested: dict, doc_map: dict, key: dict) -> tuple[dict, li
             chosen[name] = value
     by_code = {s["statement"]: s for s in suggested.get("statements") or []}
     first = (suggested.get("first_statements") or {}).get("value") == "yes"
-    body = {"company": ((suggested.get("company") or {}).get("value") or "").strip(),
+    if "first_statements" in key and key["first_statements"] != first:
+        corrections.append({"field": "first_statements", "reader": first, "key": key["first_statements"]})
+        first = key["first_statements"]
+    statements = [_statement(by_code[c], chosen["standard"]) for c in DISPLAY_ORDER if c in by_code]
+    if key.get("layouts"):
+        settled = [_key_layout(s, key["layouts"]) for s in statements]
+        statements = [s for s, _ in settled]
+        corrections += [c for _, c in settled if c]
+    company = ((suggested.get("company") or {}).get("value") or "").strip()
+    if not company:   # a person would have had to type it
+        corrections.append({"field": "company", "reader": None, "key": "not read"})
+    body = {"company": company or "Company name not read",
             "year_end": chosen["year_end"], "standard": chosen["standard"], "level": chosen["level"],
             "unit": chosen["unit"],
-            "statements": [_statement(by_code[c], chosen["standard"]) for c in DISPLAY_ORDER if c in by_code],
-            "notes_included": True, "first_statements": first, "policies": "whole",
+            "statements": statements, "notes_included": True, "first_statements": first,
+            "policies": key.get("policies", "whole"),
             "notes": [{k: n[k] for k in ("number", "title", "first_page", "last_page")}
                       for n in doc_map.get("notes") or []]}
     return body, corrections
@@ -85,6 +113,8 @@ def pick_answer(question: dict, key: dict) -> dict:
     confirmed setup's. The second case keeps the run going without guessing."""
     choices = question.get("choices") or []
     truth = key_facts(key).get(question.get("field"))
+    if question.get("field") == "layout" and key.get("layouts"):
+        truth = key["layouts"].get(question.get("statement"), NOT_PRINTED)
     index = next((i for i, c in enumerate(choices) if truth is not None and c.get("value") == truth), None)
     basis = "key"
     if index is None:

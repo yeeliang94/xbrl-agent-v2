@@ -16,7 +16,7 @@ import sqlite3
 from dataclasses import dataclass
 from typing import Optional
 
-from app.catalog.lookup import run_family
+from app.catalog.lookup import RunFamily, run_family
 from app.catalog.parser import derive_template_id
 from app.catalog.statements import CATCH_ALL_ELEMENTS, NOTE_TEMPLATES, PROSE_NOTES, prose_note_path
 from app.catalog.taxonomy import field_depths
@@ -98,12 +98,15 @@ def numeric_text_field(conn: sqlite3.Connection, node_uuid: str) -> Optional[sql
 
 
 def run_note_fields(conn: sqlite3.Connection, run_id: int) -> list[NoteField]:
-    """Every note field of the run's standard and level, headings included,
-    template by template in reading order, top to bottom. Empty for a run
-    that does not exist or whose standard and level are not chosen yet."""
+    """`family_note_fields` of the run. Empty for a run that does not exist or
+    whose standard and level are not chosen yet."""
     family = run_family(conn, run_id)
-    if family is None or not family.standard:
-        return []
+    return family_note_fields(conn, family) if family is not None and family.standard else []
+
+
+def family_note_fields(conn: sqlite3.Connection, family: RunFamily) -> list[NoteField]:
+    """Every note field of a standard and level, headings included, template by
+    template in reading order, top to bottom."""
     fields: list[NoteField] = []
     for note in NOTE_TEMPLATES:
         if note in PROSE_NOTES:

@@ -19,6 +19,7 @@ from pydantic_ai.models.function import AgentInfo, FunctionModel
 from app import db
 from app.catalog.reports import REPORTS, report_fields
 from app.reports import job, store
+from app.review import needs_you
 from app.runs import extraction, status as run_status
 from app.utils.paths import output_dir
 from tests.report_helpers import reports_run
@@ -271,3 +272,40 @@ def test_a_reason_is_kept_to_500_characters():
                                  store.FieldWrite("not_shown", reason="Not printed. " * 100),
                                  store.Actor("agent", "reports"))
     assert len(saved["reason"]) == 500
+
+
+@pytest.mark.parametrize("page, change", [
+    (3, "content_json = json_set(content_json, '$.part_read', json('true'))"),
+    (3, "content_json = NULL, read_error = 'test'"),      # the report's last page, so no block of it is cited
+])
+def test_wording_with_a_page_not_read_in_full_waits_for_a_person(page, change):
+    run_id = reports_run()
+    with db.connect() as conn:
+        conn.execute(f"UPDATE pages SET {change} WHERE page = ?", (page,))
+    seen: list = []
+    steps = [("show_blocks", {"pages": [2, 3]}),
+             ("save_narrative", {"report": "DIRECTORS_REPORT", "blocks": ["p2b0-p2b3"]}), (FINAL, DONE), (FINAL, DONE)]
+    asyncio.run(job.run_reports(run_id, queued(run_id), model=scripted(steps, seen)))
+
+    shown = returns(seen[-1], "show_blocks")[0]
+    assert "Only part of this page was read" in shown or "view the page to read it" in shown
+    assert "Page 3 could not be read in full" in returns(seen[-1], "save_narrative")[0]
+    with db.connect() as conn:
+        waiting = [i for i in needs_you.report_items(conn, run_id) if i["field_id"] == "DIR-5"]
+        assert [i["message"] for i in waiting] == ["Page 3 could not be read in full, so words may be missing here."]
+        before = store.get_field(conn, run_id, "DIRECTORS_REPORT", "DIR-5")
+        after = store.confirm_wording(conn, run_id, "DIRECTORS_REPORT", "DIR-5", store.Actor("person", "ann@firm.com"),
+                                      expected_revision=before["revision"])
+        assert (after["html"], after["pages"], after["reason"]) == (before["html"], before["pages"], "")
+        assert not needs_you.report_items(conn, run_id)
+        store.clear_field(conn, run_id, "DIRECTORS_REPORT", "DIR-5", store.Actor("person", "ann@firm.com"))
+        assert not needs_you.report_items(conn, run_id)
+
+
+def test_wording_whose_pages_were_all_read_asks_nothing():
+    run_id = reports_run()
+    steps = [("show_blocks", {"pages": [2, 3]}),
+             ("save_narrative", {"report": "DIRECTORS_REPORT", "blocks": ["p2b0-p3b1"]}), (FINAL, DONE), (FINAL, DONE)]
+    asyncio.run(job.run_reports(run_id, queued(run_id), model=scripted(steps, [])))
+    with db.connect() as conn:
+        assert not needs_you.report_items(conn, run_id)

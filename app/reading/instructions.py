@@ -141,6 +141,7 @@ def page_index(pages: list[dict], contents: dict[int, dict]) -> str:
         title = f" - {p['title']}" if p["title"] else ""
         content = contents.get(p["page"])
         notes = _headings(content) if p["kind"] == "notes" else ""
-        lines.append(f"- p{p['page']}: folio {folio}, {p['kind']}{turned}{title}{notes}{_uncertain(content)}")
+        lines.append(f"- p{p['page']}: folio {folio}, {p['kind']}{turned}{title}{notes}{_uncertain(content)}"
+                     + ("; only part of it was read, so view the page" if (content or {}).get("part_read") else ""))
     lines.append("Map the document, then save the map with save_map.")
     return "\n".join(lines)

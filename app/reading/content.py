@@ -12,7 +12,7 @@ from html import escape, unescape
 from html.parser import HTMLParser
 from typing import Literal, Optional
 
-from pydantic import BaseModel, Field, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from pydantic.json_schema import SkipJsonSchema
 
 PageKind = Literal["cover", "contents", "directors_report", "statement_by_directors", "statutory_declaration",
@@ -138,12 +138,28 @@ class Box(BaseModel):
         return self
 
 
+# What each kind of block asks the model for, in the order it writes them. Every field asked for is required and
+# no other is offered: an optional field a Claude model skips cannot be filled in later in the same answer, so
+# with one shape for all blocks it sent headings with no words, then a page with only its heading when told
+# (12 of 1,583 readings failed and 10 lost most of the page, December 2026).
+_ASKED = {"heading": ("level", "text"), "paragraph": ("text",), "list": ("items",), "table": ("html",)}
+
+
 class Block(BaseModel):
     type: BlockType
     text: str = Field(default="", description="The words of a heading or paragraph, verbatim.")
     level: int = Field(default=0, ge=0, le=3, description="Heading level: 1 page title, 2 section or note, 3 sub-note.")
     items: list[str] = Field(default_factory=list, description="A list's items, verbatim, numbering included.")
     html: str = Field(default="", description="A table as HTML: table, tr, th, td and br only, with rowspan or colspan.")
+
+    @classmethod
+    def __get_pydantic_json_schema__(cls, core_schema, handler):
+        fields = handler.resolve_ref_schema(handler(core_schema))["properties"]
+        return {"anyOf": [{"type": "object", "additionalProperties": False, "required": ["type", *names],
+                           "properties": {"type": {"type": "string", "enum": [kind]},
+                                          **{name: {k: v for k, v in fields[name].items() if k != "default"}
+                                             for name in names}}}
+                          for kind, names in _ASKED.items()]}
 
     @model_validator(mode="after")
     def _shape(self):
@@ -197,9 +213,18 @@ class Mark(BaseModel):
     box: Box
 
 
+def _all_asked(schema: dict) -> None:
+    schema["required"] = list(schema["properties"])
+    for field in schema["properties"].values():
+        field.pop("default", None)
+
+
 class PageContent(BaseModel):
     """One page, read once. Running headers and footers are left out of the
     blocks and recorded in `running_text`."""
+    # Every field is asked for, for the reason given at `_ASKED`; stored content may still lack one.
+    model_config = ConfigDict(json_schema_extra=_all_asked)
+
     folio: Optional[str] = Field(description="The page number printed on the page, as printed, or null when none is printed.")
     text_top: TextTop = Field(
         default="top", description="The edge of the picture that the top of the letters points to: top when the "
@@ -253,6 +278,19 @@ def plain_text(content: dict) -> str:
     return "\n".join(p for p in parts if p)
 
 
+def letters(text: str) -> int:
+    return sum(ch.isalnum() for ch in text)
+
+
+def letters_read(content: dict) -> int:
+    """The letters and digits in a page's blocks."""
+    return letters(plain_text({"blocks": content.get("blocks") or []}))
+
+
+PART_READ = ("(Only part of this page was read: it prints far more than the words above. View the page before relying "
+             "on it.)")
+
+
 def as_reading(content: dict) -> str:
     """The page as an agent reads it: headings marked with #, tables as HTML."""
     lines: list[str] = []
@@ -265,6 +303,8 @@ def as_reading(content: dict) -> str:
             lines.extend(f"- {item}" for item in block.get("items", []))
         else:
             lines.append(block.get("html", ""))
+    if content.get("part_read"):
+        lines.append(PART_READ)
     if content.get("uncertain"):
         lines.append("Uncertain words: " + "; ".join(
             f"saw {u['seen']!r}, read as {u['reading']!r}" if u.get("reading") else f"saw {u['seen']!r}, no reading"

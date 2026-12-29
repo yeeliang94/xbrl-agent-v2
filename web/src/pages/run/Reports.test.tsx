@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Report, ReportField } from "../../api";
 import { mockFetch, pickOption, valueOf } from "../../test-utils";
-import { pageRange, shownValue, textPreview } from "./reportModel";
+import { pageRange, reportCount, shownValue, textPreview } from "./reportModel";
 import { ReportSide } from "./ReportSide";
 import { ReportWork } from "./ReportView";
 
@@ -62,6 +62,21 @@ describe("Reports", () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     const clear = fetch.mock.calls.find(([url]) => String(url).endsWith("/clear"));
     expect(JSON.parse(String(clear?.[1]?.body))).toEqual({ revision: 2 });
+  });
+
+  it("confirms wording that may miss words, and keeps it", async () => {
+    const onChanged = vi.fn(async () => {});
+    const unsure = { ...TEXT, reason: "Page 35 could not be read in full, so words may be missing here." };
+    const fetch = mockFetch({ "POST /api/runs/1/reports/AUDITORS_REPORT/AUD-1/confirm": { body: { field: { ...unsure, reason: "", actor_kind: "person", revision: 3 } } } });
+    const { rerender } = render(<ReportSide runId={1} field={unsure} busy={false} onOpenText={vi.fn()} onChanged={onChanged} />);
+    expect(screen.getByText("Unsure")).toBeInTheDocument();
+    expect(reportCount({ ...report, fields: [unsure] })).toBe(1);
+    fireEvent.click(screen.getByRole("button", { name: "Confirm" }));
+    await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(1));
+    const sent = fetch.mock.calls.find(([url]) => String(url).endsWith("/confirm"));
+    expect(JSON.parse(String(sent?.[1]?.body))).toEqual({ revision: 2 });
+    rerender(<ReportSide runId={1} field={TEXT} busy={false} onOpenText={vi.fn()} onChanged={onChanged} />);
+    expect(screen.queryByRole("button", { name: "Confirm" })).not.toBeInTheDocument();
   });
 
   it("shows a stale edit's sentence and keeps what the person typed", async () => {

@@ -7,7 +7,7 @@ import { PagePicture } from "../../components/PagePicture";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
 import { TextInput } from "../../components/TextInput";
-import { fieldStatus, pageRange } from "./reportModel";
+import { fieldStatus, pageRange, toConfirm } from "./reportModel";
 
 export interface ReportSideProps {
   runId: number;
@@ -17,7 +17,7 @@ export interface ReportSideProps {
   onChanged: () => Promise<void>;
 }
 
-/** The chosen report field: why it is empty, its value to change, Clear, and the page it was read from. */
+/** The chosen report field: why it is empty, its value to change, Confirm for wording to check, Clear, and the page it was read from. */
 export function ReportSide({ runId, field, busy, onOpenText, onChanged }: ReportSideProps) {
   const [typed, setTyped] = useState(field?.value ?? "");
   const [error, setError] = useState("");
@@ -57,6 +57,7 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
     void act(() => track(() => api.editReportField(runId, f.report, f.field_id, { revision: f.revision, status: "filled", value, pages: f.pages }).then(() => true)));
   };
   const clear = () => void act(() => track(() => api.clearReportField(runId, f.report, f.field_id, f.revision).then(() => true)));
+  const confirm = () => void act(() => track(() => api.confirmReportWording(runId, f.report, f.field_id, f.revision).then(() => true)));
   const locked = busy || saving;
 
   return (
@@ -82,6 +83,11 @@ export function ReportSide({ runId, field, busy, onOpenText, onChanged }: Report
         ) : (
           <Button size="small" disabled={locked || typed.trim() === (field.value ?? "")} onClick={save}>
             Save
+          </Button>
+        )}
+        {toConfirm(field) && (
+          <Button size="small" disabled={locked} onClick={confirm}>
+            Confirm
           </Button>
         )}
         {field.status !== "cleared" && field.status !== "not_assessed" && (

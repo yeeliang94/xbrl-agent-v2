@@ -6,7 +6,7 @@ import { Segmented } from "../../components/Segmented";
 import { Select } from "../../components/Select";
 import { Status } from "../../components/Status";
 import { FigureTable } from "./FigureTable";
-import { fieldOptions, noteFlags, noteParts, NOT_PLACED } from "./noteList";
+import { fieldOptions, gapName, noteFlags, noteParts, NOT_PLACED } from "./noteList";
 import { applyLook, lookNow, partCovers, toolsFor, type LookAction, type NoteSelection } from "./noteModel";
 import { NotePaper, NoteSkeleton } from "./NotePaper";
 import { NoteToolbar } from "./NoteToolbar";
@@ -185,11 +185,13 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
 
   if (view.kind === "missing") {
     const report = data.reports.find((r) => r.id === view.id);
+    const gap = report?.kind === "source_gap";
+    const settled = gap ? "Confirmed" : "Left empty";
     return (
       <>
         <div className="wh">
-          <h2>{report?.field_label ?? "Missing field"}</h2>
-          {!working && report && (report.status === "settled" ? <Status kind="neutral">Left empty</Status> : <Status kind="neutral">Missing</Status>)}
+          <h2>{gap ? gapName(report) : report?.field_label ?? "Missing field"}</h2>
+          {!working && report && (report.status === "settled" ? <Status kind="neutral">{settled}</Status> : <Status kind="neutral">{gap ? "Not placed" : "Missing"}</Status>)}
         </div>
         {/* Nothing to draw: one sentence in the panel, not an empty page. */}
         {working ? (
@@ -200,7 +202,7 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
           </div>
         ) : (
           <div className="wb">
-            <div className="empty">No note in the report fills this field.</div>
+            <div className="empty">{gap ? "No field holds this text." : "No note in the report fills this field."}</div>
           </div>
         )}
       </>
@@ -250,7 +252,7 @@ export function NoteWork({ runId, data, view, sel, onSelect, busy, working, comm
           <>
             {flags.tooLong && <Status kind="failure">Too long for mTool</Status>}
             {flags.check && <Status kind="neutral">Check formatting</Status>}
-            {flags.placement && <Status kind="neutral">Check field</Status>}
+            {flags.placement && <Status kind="neutral">Check note</Status>}
             {flags.gaps.length > 0 && <Status kind="neutral">Gap in source</Status>}
             {flags.notPlaced && <Status kind="neutral">Not placed</Status>}
             {!flags.tooLong && flags.tier && <Status kind="neutral">{flags.tier}</Status>}

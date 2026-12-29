@@ -349,6 +349,12 @@ async def _together(runs: list) -> None:
         raise error
 
 
+def _flag_left_out(run_id: int, nowhere: bool) -> None:
+    deps, _ = agent.build_deps(run_id, "placing")
+    with db.connect(immediate=True) as conn:
+        coverage.flag_left_out(conn, deps, nowhere=nowhere)
+
+
 async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: Any, sessions: tuple[str, ...],
                     max_steps: Optional[int], record: dict, questions: tuple) -> Optional[str]:
     """Placing, then formatting, with the numeric session beside both. Returns "asked" or "stopped" when the
@@ -358,8 +364,13 @@ async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: An
     before = await asyncio.to_thread(_finished_before, run_id) if len(sessions) > 1 else _Before()
 
     async def placing_then_formatting() -> None:
-        if "placing" in sessions and "placing" not in before.sessions and await run.run("placing", "placing") != "done":
-            return
+        if "placing" in sessions and "placing" not in before.sessions:
+            try:
+                await run.run("placing", "placing")
+            finally:   # a stop or a failure keeps its notes, so a person is told what they lack
+                await asyncio.to_thread(_flag_left_out, run_id, run.ended.get("placing") != "asked")
+            if run.ended["placing"] != "done":
+                return
         if "look" in sessions and not run.asked():
             await run.formatting(before.looked)
 

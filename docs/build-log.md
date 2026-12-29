@@ -1183,3 +1183,111 @@ is a test itself):
 Partly taken: Codex asked to tie each kept conversation to a saved database copy on Azure. An agent taken up again is
 already told what is saved now, so it is only told, too, that its last few saves may be missing. Not taken: measuring
 the second reading's database copy on a large database, left until runs grow. The fixes were not reviewed again.
+
+## An evaluation kit for filings people have done (28 December 2026)
+
+`scripts/evaluate.py` and `scripts/evaluation/`, on branch `evaluation-kit`. It measures the app on a PDF and the mTool
+workbook a person filled from it, on the work machine, where client files must stay and only GitHub Copilot runs. The
+design is `docs/evaluation-plan.md`, the guide `docs/evaluation-guide.md`, Copilot's skill
+`.github/skills/evaluate-agents/SKILL.md`.
+
+- **Cases build themselves.** The workbook gives the standard, level, unit, dates, layouts, figures and notes. All ten
+  genuine templates come out right. A person confirms the pair and the list of notes.
+- **Figures** are scored against the workbook alone, so a missed statement, another layout or an invented figure now
+  lowers the score. The in-app comparison still has those gaps.
+- **Notes** get five checks against the PDF's own text. A scan has none, so its notes are compared with the workbook
+  and never called ready.
+- **Rounds** reuse `scripts/benchmark.py`, which now starts on Windows' Python path and follows the key's layouts.
+  Client filings run only through the company gateway.
+- **Tried on:** planted faults (each caught), six saved Haiku runs, and three live Haiku filings on the test documents.
+- **Found in the app:** in many saved filings of Doc 2, note 12 (pages 20 to 24) was filed only in part, and For review
+  did not say so. Fixed the same day, see the next entry. Page headers were also copied into notes in Doc 3, not fixed.
+- **Not run:** Windows, Copilot itself, a workbook a person truly filled, order of liquidity, older mTool versions,
+  Group or MPERS live, Playwright. The directors' report and other report fields are not scored.
+- **Reviewed again** the same day by Codex and Gemini Neon, separately. What they found and what changed is in sections
+  13 and 14 of the plan. One fix reached the app: its workbook reader no longer lists mTool's own marker cells as numbers it
+  could not read.
+
+## Long notes filed whole, and what is left out reaches a person (28 December 2026)
+
+Of 61 saved filings of Docs 1 to 3, 27 notes had words in no field and nobody was told. The Reader's list was right.
+`app/notes/source.py` cut the notes, and the coverage check used the same cut, so it saw nothing missing.
+
+- **Where a note ends.** A heading that only ended with another note's title cut the note: "Amount due from related
+  parties" in note 12 read as note 14, "Related parties". Now each listed note's own heading is found once (number and
+  title together, or one alone on its first listed page), and a note runs to the next one's.
+- **Long notes.** Only the first 80 blocks were shown and checked. An agent that placed the rest replaced the start.
+  Now all of a note's listed pages are shown and checked. The first message grows for long notes.
+- **The check** judges a placed note to the end of its listed pages. Page headers and page numbers are left out.
+- **For review.** When placing ends, also after a stop or a failure, a note with words in no field is marked unsure with
+  how many passages, on which pages, and the first words. It clears when a person confirms the note, not only its
+  field. A page the Reader could not read is named too. A listed note that is nowhere, with no reason given, is
+  reported.
+- **No new rule or hard stop** for the agent. It is told what is missing, as before, only correctly.
+- **Reviewed** by a panel of four and twice by Codex, each time "fix first". The first version saved the gaps as
+  reports of their own, which went stale. Marking the note replaced that. Not taken: a size limit on one note's shown
+  text (cutting is what lost the words), and the case of the same short sentence opening a third of all pages. The
+  fixes after Codex's second review were not reviewed again.
+- **Live on Haiku:** 12 filings of Docs 1 to 3 ($1.91). Every block the Reader captured for a placed note was filed, bar
+  one repeated heading. In both Doc 1 filings the listed cash flow notes were placed nowhere, and For review says so.
+  The last fixes (after Codex's second review) were checked on tests and saved filings, not live.
+- **Found: pages the Reader copies only in part.** In 7 of 960 saved page readings the answer held little more than
+  the page's heading, with no error, so every later step takes the rest as not printed. Fixed next, see below.
+
+## Pages read whole, or said not to be (28 December 2026)
+
+Of 1,583 saved page readings on Haiku, 12 failed as malformed and 10 kept only a heading.
+
+- **The cause was the form, not the scan.** One block shape served headings, paragraphs, lists and tables, with every
+  field optional. Claude 5.5 and earlier write fields in order and cannot go back to one they skipped, so a heading
+  that skipped `text` had nowhere left to put its words. It came back empty, or as "x". Told to correct it, the model
+  often sent only the heading.
+- **The fix.** Each kind of block now has its own shape, and every field asked for is required (`app/reading/content.py`,
+  `_ASKED`). What is stored has not changed. The instructions add one sentence: a corrected answer is the whole page.
+- **The check** (`app/reading/part_read.py`) sets a page's letters against the print in its picture. Over 2,073
+  readings, whole pages hold 0.033 to 0.1 letters per mark of print, part-read ones under 0.009, so the line sits at
+  0.02. A page under it is read
+  once more, afresh. If it is still short, the agents are told to view it, Activity says "Page 24 could not be read in
+  full.", and a note on it goes to For review. It never fails a page: a photograph also has marks and no letters.
+- **What it cannot see:** a page missing a few lines, or one with under about 200 letters.
+- `READING_VERSION` is 2, so pages read before are read again in a new filing.
+- **Reviewed by Gemini Neon** ("fix first"). Fixed: the agent for the directors' and auditors' reports is now told
+  which pages were read in part, and wording it saves from one goes to For review. A picture that cannot be measured
+  keeps the first reading. Pale and grey scans measure the same as clean ones. A PDF with its own text is also held
+  against that text. Not taken: sideways tables (tried, they stay well above the line), counting headers and footers
+  as text (that would have hidden a real half-read page), and keeping part-read pages for later filings (reading them
+  again is the point).
+- **Live on Haiku:** 564 page readings, none failed, none in part, no false alarm ($0.61), and three whole filings
+  ($0.56). The fixes after the review were checked on tests, not live.
+
+## Gemini Neon's review of the two earlier fixes (28 December 2026)
+
+It reviewed the long notes fix and the evaluation kit separately, and said "fix first" to both. The kit's part is in
+section 14 of `docs/evaluation-plan.md`. In the app:
+
+- **A listed note in no field** opened a screen for a missing field, with a Place dropdown that did nothing. It now
+  shows the note's name, its page, a comment box and Confirm, and reads "Not placed", not "Gap in source".
+- **Confirming only the field** also silenced later warnings about missing words, and so did a confirm that was undone.
+  Only a confirm of the whole note that still stands does that now.
+- **Note numbers** such as "12(b)" are recognised, and "U.S. dollar" is not read as note "U".
+- **A list of the notes** printed far from a note is not taken for its heading. On 77 saved filings (1,211 notes) no
+  note's start or end moved.
+- **Not taken:** reporting notes as nowhere when nothing at all was placed (the stage has failed by then, and says so),
+  a guard around the check when a stage fails (both errors are already in the log), and a tighter end for a note when
+  the next heading cannot be read (its words are only counted when they are in no field).
+- These fixes were not reviewed again.
+
+## Codex and Greptile on the pull request (29 December 2026)
+
+Seven comments, all checked against the code. In the app:
+
+- **A report's wording could not be confirmed.** Wording saved from a page read only in part went to For review, where the
+  only ways out were to leave it or clear it. It now has Confirm: the words stay and the item goes. The field reads
+  "Unsure" until then, and its report counts it.
+- **A page past the listed ones** that a note was placed from is now also checked for having been read in full.
+- **A heading printed again on the next page**, without "continued", no longer moves a note's start there when the title
+  stands on its first listed page. On 77 saved filings (1,211 notes) no note's start or end moved.
+- **Not taken:** ignoring a note's number and title together when they stand far from its listed pages. The list's pages
+  can be wrong, and the full heading is the better evidence.
+
+The kit's part is in section 15 of `docs/evaluation-plan.md`.

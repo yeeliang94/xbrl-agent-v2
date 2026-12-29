@@ -9,6 +9,9 @@ export const NOT_PLACED = "";
 /** "Related parties, part 1" for a note split across fields. */
 export const noteName = (n: NoteSummary) => (n.parts > 1 ? `${n.title}, part ${n.part}` : n.title);
 
+/** What a report about no field is called: its note, by number or title. */
+export const gapName = (r: NoteReport) => (r.note_number ? (/^\d|^.{1,2}$/.test(r.note_number) ? `Note ${r.note_number}` : r.note_number) : "The notes");
+
 export const REDUCED_TIER: Partial<Record<SizeTier, string>> = { compact: "Compact styling", lite: "Lite styling", flat: "No styling" };
 export const TIER_WHY: Partial<Record<SizeTier, string>> = {
   compact: "Kept the look with slimmer styling so the field fits mTool.",

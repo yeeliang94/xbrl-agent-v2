@@ -123,13 +123,15 @@ function FigureSide({ runId, note, sel, together, comments, busy, onChanged }: {
   );
 }
 
-/** A mandatory field no note fills: why, a note to place in it, or leave it empty. */
+/** A mandatory field no note fills: why, a note to place in it, or leave it empty. Or text of the report that is in no
+ *  field: why, a comment for the agent, or confirm it as it is. */
 function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { runId: number; data: NoteData; report: NoteReport; busy: boolean; onChanged: () => Promise<void>; onOpenNote: (id: number) => void }) {
+  const gap = report.kind === "source_gap";
   if (report.status === "settled") {
     return (
       <div className="det">
         <div className="bar">
-          <span>{`Left empty by ${report.settled_by ?? "a person"}`}</span>
+          <span>{`${gap ? "Confirmed" : "Left empty"} by ${report.settled_by ?? "a person"}`}</span>
           <span className="spacer" />
           {!busy && (
             <Button variant="quiet" size="small" onClick={() => void data.reopen(report.id)}>
@@ -155,13 +157,15 @@ function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { run
       <p className="why">{report.reason}</p>
       {!busy && (
         <>
-          <div className="frow">
-            <span>Place</span>
-            <Select aria-label="Place" options={options} value="" onChange={(id) => void place(id)} />
-          </div>
+          {!gap && (
+            <div className="frow">
+              <span>Place</span>
+              <Select aria-label="Place" options={options} value="" onChange={(id) => void place(id)} />
+            </div>
+          )}
           <div className="bar">
             <span className="spacer" />
-            <Button onClick={() => void data.leaveEmpty(report.id)}>Leave empty</Button>
+            <Button onClick={() => void data.leaveEmpty(report.id)}>{gap ? "Confirm" : "Leave empty"}</Button>
           </div>
           <CommentBox draftKey={`xbrl-comment:${runId}:missing:${report.id}`} onAdd={comment} />
         </>
@@ -174,7 +178,13 @@ function MissingSide({ runId, data, report, busy, onChanged, onOpenNote }: { run
 export function NoteSide({ runId, data, view, sel, onSelect, together, comments, busy, working, onChanged, onOpenNote }: NoteSideProps) {
   if (view.kind === "missing") {
     const report = data.reports.find((r) => r.id === view.id);
-    return report ? <MissingSide runId={runId} data={data} report={report} busy={busy || working} onChanged={onChanged} onOpenNote={onOpenNote} /> : null;
+    if (!report) return null;
+    return (
+      <>
+        <MissingSide runId={runId} data={data} report={report} busy={busy || working} onChanged={onChanged} onOpenNote={onOpenNote} />
+        {report.kind === "source_gap" && <Pages runId={runId} pages={report.pages} />}
+      </>
+    );
   }
   const note = view.kind === "note" && data.note?.id === view.id ? data.note : null;
   // A note still loading shows nothing yet; the work panel beside it says it is loading.

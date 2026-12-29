@@ -101,15 +101,15 @@ def _start_server(out: Path):
     import httpx
     port = _free_port()
     env = {**os.environ, "AUTH_MODE": "dev", "XBRL_OUTPUT_DIR": str(out), "PORT": str(port), "HOST": "127.0.0.1"}
-    console = open(out / "server-console.log", "ab")
-    proc = subprocess.Popen([str(ROOT / "venv/bin/python"), "-m", "app.main"], cwd=ROOT, env=env,
-                            stdout=console, stderr=subprocess.STDOUT)
+    with open(out / "server-console.log", "ab") as console:   # the server has its own copy; a file held open cannot be moved on Windows
+        proc = subprocess.Popen([sys.executable, "-m", "app.main"], cwd=ROOT, env=env,
+                                stdout=console, stderr=subprocess.STDOUT)
     base = f"http://127.0.0.1:{port}"
     for _ in range(120):
         if proc.poll() is not None:
             raise SystemExit(f"The server stopped while starting. See {out / 'server-console.log'}.")
         try:
-            if httpx.get(f"{base}/api/health", timeout=2).status_code == 200:
+            if httpx.get(f"{base}/api/health", timeout=2, trust_env=False).status_code == 200:
                 return proc, base
         except httpx.HTTPError:
             pass
@@ -145,14 +145,14 @@ def _file_one(client, out: Path, base_record: dict, entry: dict, key: dict, dead
     record = {**base_record, "started_at": datetime.now(timezone.utc).isoformat(),
               "setup_corrections": [], "questions": []}
     if _abandon.is_set():
-        record["error"] = "Not started: an earlier filing ran past the time limit."
+        record["error"], record["not_started"] = "Not started: an earlier filing ran past the time limit.", True
         _save(out, record, key)
         return record
     try:
         _drive(client, record, entry, key, deadline_s)
     except Exception as exc:  # noqa: BLE001 - one broken filing must not lose the others' results
         record["error"] = f"{type(exc).__name__}: {exc}"
-        _log(f"{record['doc']} #{record['attempt']}: stopped with an error: {record['error']}")
+        _log(f"{record['doc']} #{record['attempt']}: stopped with an error: {type(exc).__name__}")   # its text may quote the document
     _save(out, record, key)
     return record
 
@@ -239,6 +239,36 @@ def report(out: Path) -> dict:
     return result
 
 
+def file_batch(out: Path, documents: dict[str, tuple[dict, dict]], *, models: dict, repeat: int = 1, parallel: int = 1,
+               timeout_minutes: float = 45, allowed=None, already: frozenset[tuple[str, int]] = frozenset()) -> None:
+    """File every document ({name: (its manifest entry, its key)}) through a private server on `out`, which
+    XBRL_OUTPUT_DIR already names. `allowed(settings)` may raise before anything is uploaded. `already`: the
+    (document, attempt) pairs not to file again."""
+    import httpx
+    _abandon.clear()
+    proc, base = _start_server(out)
+    try:
+        # The server is on this machine. Without this, a company's proxy setting would carry each report over the network.
+        with httpx.Client(base_url=base, timeout=120, trust_env=False) as client:
+            if any(models.values()):
+                current = client.get("/api/settings").json()["models"]
+                client.put("/api/settings", json={"models": {r: m or current[r] for r, m in models.items()}}
+                           ).raise_for_status()
+            settings = client.get("/api/settings").json()
+            if allowed:
+                allowed(settings)
+            _log(f"Models: {settings['models']}. Route: {settings['route']}. Folder: {out}")
+            shared = {"settings_models": settings["models"], "route": settings["route"],
+                      "parallel": parallel, "code": _code_version()}
+            jobs = [{**shared, "doc": d, "attempt": a} for a in range(1, repeat + 1) for d in documents
+                    if (d, a) not in already]
+            with ThreadPoolExecutor(max_workers=max(1, parallel)) as pool:
+                list(pool.map(lambda job: _file_one(client, out, job, *documents[job["doc"]], timeout_minutes * 60),
+                              jobs))
+    finally:
+        _stop_server(proc)
+
+
 def main(argv=None) -> int:
     args = _args(argv)
     out = BENCHMARKS / args.label
@@ -255,26 +285,10 @@ def main(argv=None) -> int:
     if _unfinished_jobs():
         raise SystemExit(f"Benchmark {args.label} has unfinished work from an earlier batch, which the server would "
                          "pick up again and pay for. Start a new --label.")
-    keys = {d: json.loads((ROOT / manifest[d]["key"]).read_text(encoding="utf-8")) for d in names}
+    documents = {d: (manifest[d], json.loads((ROOT / manifest[d]["key"]).read_text(encoding="utf-8"))) for d in names}
     models = {role: getattr(args, role) or args.model for role in ("reading", "extraction", "review")}
-    proc, base = _start_server(out)
-    import httpx
-    try:
-        with httpx.Client(base_url=base, timeout=120) as client:
-            if any(models.values()):
-                current = client.get("/api/settings").json()["models"]
-                client.put("/api/settings", json={"models": {r: m or current[r] for r, m in models.items()}}
-                           ).raise_for_status()
-            settings = client.get("/api/settings").json()
-            _log(f"Models: {settings['models']}. Route: {settings['route']}. Folder: {out}")
-            shared = {"settings_models": settings["models"], "route": settings["route"],
-                      "parallel": args.parallel, "code": _code_version()}
-            jobs = [{**shared, "doc": d, "attempt": a} for a in range(1, args.repeat + 1) for d in names]
-            with ThreadPoolExecutor(max_workers=max(1, args.parallel)) as pool:
-                list(pool.map(lambda job: _file_one(client, out, job, manifest[job["doc"]], keys[job["doc"]],
-                                                    args.timeout_minutes * 60), jobs))
-    finally:
-        _stop_server(proc)
+    file_batch(out, documents, models=models, repeat=args.repeat, parallel=args.parallel,
+               timeout_minutes=args.timeout_minutes)
     print(json.dumps(report(out), indent=2))
     return 0
 
