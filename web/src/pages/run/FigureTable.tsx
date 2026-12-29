@@ -41,6 +41,10 @@ export interface FigureTableProps {
   onEdit?: (row: StatementRow, column: StatementColumn, value: number | null) => Promise<string | null>;
 }
 
+/** Returned by `onEdit` when a save conflicted with a newer edit and the grid refreshed: closes the editor
+ * and keeps focus on the same cell so the person sees the latest figure. */
+export const EDIT_CONFLICT = "__edit_conflict__";
+
 /** The arrow keys move from a focused figure or line to its neighbour and open it, skipping headings. */
 function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => void) {
   const cell = (event.target as HTMLElement).closest("td, th");
@@ -161,6 +165,15 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, fina
     if (value === undefined) return WRITE_AS;
     // The figure saved is the line the edit started on, whatever the list shows by now.
     const refused = await onEdit!(edit.row, column, value);
+    if (refused === EDIT_CONFLICT) {
+      if (current.current?.id !== edit.id) return null;
+      setEditing(null);
+      const index = latestRows.current.findIndex((r) => lineOf(r) === lineOf(edit.row));
+      requestAnimationFrame(() => {
+        if (current.current === null && index >= 0) buttonAt(index, column.key)?.focus();
+      });
+      return null;
+    }
     if (refused) return refused;
     // A newer edit started while this one saved: it is left alone, and so is the keyboard.
     if (current.current?.id !== edit.id) return null;

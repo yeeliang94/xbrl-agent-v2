@@ -32,6 +32,7 @@ class EditBody(BaseModel):
     page: Optional[int] = None
     printed_label: Optional[str] = None
     reason: Optional[str] = None
+    revision: Optional[int] = None
 
 
 class ConfirmBody(BaseModel):
@@ -67,6 +68,8 @@ def _change(run_id: int, user: User, work):
             return result
     except runs.RunNotFound as exc:
         return _error(404, str(exc))
+    except store.Conflict as exc:
+        return _error(409, str(exc))
     except store.Refused as exc:
         return _error(422, str(exc))
 
@@ -98,7 +101,7 @@ def edit_figure(run_id: int, body: EditBody, user: User = Depends(current_user))
         figure = store.edit_by_person(
             conn, run_id, _person(user), concept_uuid=body.concept_uuid, period=body.period,
             entity_scope=body.entity_scope, value=body.value, dimensions=body.dimensions, page=body.page,
-            printed_label=body.printed_label, reason=body.reason)
+            printed_label=body.printed_label, reason=body.reason, revision=body.revision)
         # The change Undo puts back.
         return {"figure": figure, "history_id": store.latest_change(conn, run_id, figure["id"])}
     return _change(run_id, user, work)

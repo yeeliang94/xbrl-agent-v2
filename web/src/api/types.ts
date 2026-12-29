@@ -83,6 +83,14 @@ export interface LoginLimits {
   lockout_minutes: number;
 }
 
+export interface TechnicalLimits {
+  document_upload_mb: number;
+  workbook_upload_mb: number;
+  max_concurrent_calls: number;
+  agent_max_steps: number;
+  agent_max_minutes: number;
+}
+
 export interface Settings {
   route: "direct" | "gateway";
   models: Record<ModelRole, string>;
@@ -90,13 +98,15 @@ export interface Settings {
   claude_sandbox_real_documents: boolean;
   house_style: HouseStyle;
   login: LoginLimits;
+  limits?: TechnicalLimits;
 }
 
 /** Any subset of the fields an admin can change. */
-export type SettingsChange = Partial<Omit<Settings, "route" | "models" | "house_style" | "login">> & {
+export type SettingsChange = Partial<Omit<Settings, "route" | "models" | "house_style" | "login" | "limits">> & {
   models?: Partial<Settings["models"]>;
   house_style?: Partial<HouseStyle>;
   login?: Partial<LoginLimits>;
+  limits?: Partial<TechnicalLimits>;
 };
 
 export interface Model {
@@ -289,6 +299,7 @@ export interface StatementColumn {
 
 export interface Cell {
   figure_id: number | null;
+  revision?: number | null;
   concept_uuid: string;
   value: number | null;
   printed: number | null;
@@ -386,6 +397,7 @@ export interface FigureEdit {
   value: number | null;
   page?: number;
   printed_label?: string;
+  revision?: number;
 }
 
 export type CheckStatus = "passed" | "failed" | "warning" | "not_applicable" | "not_assessed";
@@ -853,6 +865,8 @@ export interface Fill {
   investigation_error?: string | null;
   /** How many proposed places wait for a person's Use or Skip. Present when the fill is read on its own. */
   placements_open?: number;
+  /** True when figures, notes or reports changed after this fill started. */
+  stale?: boolean;
   receipt?: FillReceipt | null;
 }
 

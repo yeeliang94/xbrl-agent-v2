@@ -306,7 +306,8 @@ class _Sessions:
         logger.info("Run %s: the notes %s session ended %s after %s steps in %.0f s, %s change(s).", self.run_id,
                     name, outcome.status, outcome.steps, seconds, deps.writes)
         if outcome.error:
-            logger.warning("Run %s: the notes agent's %s error: %s", self.run_id, name, outcome.error)
+            logger.warning("Run %s: the notes agent's %s session ended with %s; see the run's transcript.",
+                           self.run_id, name, outcome.error.split(":", 1)[0])
         if deps.asked is not None or (outcome.status == loop.STOPPED and self.asked()):
             ended = "asked"
         elif outcome.status == loop.STOPPED and stop_requested(self.run_id):

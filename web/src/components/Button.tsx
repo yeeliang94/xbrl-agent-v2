@@ -3,7 +3,7 @@ import { Hint, hintFor } from "./Hint";
 import "./Button.css";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
-  variant?: "primary" | "outline" | "quiet";
+  variant?: "primary" | "outline" | "quiet" | "destructive";
   size?: "normal" | "small";
   icon?: ReactNode;
   /** Why the button cannot act now, in one sentence ("Place the note in a field first."). Given, an

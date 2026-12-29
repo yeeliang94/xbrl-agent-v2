@@ -21,4 +21,6 @@
 .tbl td.nw { white-space: nowrap; }
 .tbl tr.tbl-empty td { height: auto; padding: 0; }
 .tbl td.cut { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl td.cut .cut-btn, .tbl td.cut .cut-hint { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl td.cut .cut-hint:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); border-radius: var(--radius-sm); }
 .pad > .tbl, .pad > .sec > .tbl, dialog.dlg > .tbl { width: calc(100% + 2 * var(--space-2)); margin: 0 calc(-1 * var(--space-2)); }

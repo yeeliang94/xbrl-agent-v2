@@ -270,7 +270,7 @@ def test_restore_brings_back_how_a_total_is_added_up():
     with db.connect() as conn:
         restored = store.restore_figure(conn, run_id, itemised_entry, PERSON)
     assert (restored["children_status"], restored["stated_value"], restored["value"]) == ("itemised", 100, None)
-    _save(run_id, other_ppe, 70)
+    _save(run_id, other_ppe, 70, actor=PERSON)
     assert _value(run_id, total) == 70  # added up from its lines again, not kept at 150
 
 
@@ -283,7 +283,7 @@ def test_restore_brings_back_a_total_given_with_no_breakdown():
         typed_entry = store.figure_history(conn, run_id, typed["id"])[-1]["id"]
         store.clear_figure(conn, run_id, typed["id"], PERSON)
     line = _save(run_id, other_ppe, 100)
-    _save(run_id, total, 120, total="printed", lines=_line(120, label=label))
+    _save(run_id, total, 120, total="printed", lines=_line(120, label=label), actor=PERSON)
     with db.connect() as conn:
         store.clear_figure(conn, run_id, line["id"], PERSON)
         restored = store.restore_figure(conn, run_id, typed_entry, PERSON)

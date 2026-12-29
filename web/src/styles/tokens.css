@@ -10,15 +10,15 @@
   --tint: #F4F5F7;
   --chosen: #E8EBEE;      /* a chosen row, segment, sidebar item or figure */
   --line: #E4E7EA;        /* the edge of a floating thing and a spreadsheet's grid; never between rows */
-  --edge: #D0D5DA;
+  --edge: #868F98;        /* control borders and off-switch track: ≥3:1 on white and page grey (owner, 28 Dec 2026) */
   --ink: #1F2328;
   --on-ink: #FFFFFF;      /* text on a filled surface: the primary button, the toast */
   --muted: #5F6B76;
-  --faint: #8D969F;       /* a line with no figure, a sheet's row and column names */
+  --faint: #5F6B76;       /* readable secondary/empty lines merged to --muted for ≥4.5:1 contrast (owner, 28 Dec 2026) */
   --skeleton: #E4E7EA;
   --scrim: rgba(31, 35, 40, .32);
   --scroll: #D0D5DA;      /* a scroll bar's thumb at rest: light, so it stays out of the way */
-  --scroll-active: #8D969F; /* the thumb while the pointer is over its area: --faint, about 3 to 1 on white */
+  --scroll-active: #8D969F; /* the thumb while the pointer is over its area, about 3 to 1 on white */
   --float: 0 4px 16px rgba(31, 35, 40, .08);
 
   /* Accent means "act here": the one primary button, "Review required", a comment mark, the count of
@@ -28,8 +28,9 @@
   --accent-text: #A83B00;
   --accent-soft: #FDF1EA;
 
-  /* Errors only */
+  /* Errors and final destructive confirmations (owner, 28 Dec 2026) */
   --err: #B42318;
+  --err-hover: #911C13;
   --err-soft: #FDECEA;
 
   /* Spacing: four gaps, each with one job (docs/design.md, Spacing).
@@ -84,12 +85,11 @@
   --spinner: 12px;
   --spinner-sm: 10px;
   --icon: 16px;
-  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E"); /* a mask: drawn in the text colour */
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E"); /* a mask: drawn in the text colour */
   --select-list-max-h: 400px;  /* the open dropdown list: about ten choices before it scrolls */
   --select-list-max-w: 360px;
-  --layer-menu: 30;        /* an open dropdown list sits above dialogs (20) */
   /* The dropdown's arrow, drawn in --muted (#5F6B76): a background picture cannot read a colour token. */
-  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235F6B76' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235F6B76' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
   --switch-w: 36px;
   --switch-h: 20px;
   --switch-knob: 16px;

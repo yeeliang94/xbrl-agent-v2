@@ -140,7 +140,7 @@ describe("Users", () => {
     const fetch = show(mira, "Users", { ...list, "POST /api/admin/users/odell%40samplefirm.example/admin": { body: { user: account({ ...odell, is_admin: true }) } } });
     fireEvent.click(await screen.findByText("Odell Brambleworth"));
     const dialog = screen.getByRole("dialog");
-    expect(within(dialog).getByRole("button", { name: "Save role" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Save role" })).toHaveAttribute("aria-disabled", "true");
     fireEvent.click(within(dialog).getByRole("radio", { name: "Admin" }));
     fireEvent.click(within(dialog).getByRole("button", { name: "Save role" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
@@ -163,7 +163,8 @@ describe("Users", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Save role" }));
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(refusal);
     fireEvent.click(within(dialog).getByRole("button", { name: "Disable" }));
-    await waitFor(() => expect(within(dialog).getByRole("alert")).toHaveTextContent(refusal));
+    fireEvent.click(screen.getByRole("button", { name: "Disable user" }));
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent(refusal));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
   });
 
@@ -175,6 +176,7 @@ describe("Users", () => {
     });
     fireEvent.click(await screen.findByText("Odell Brambleworth"));
     fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disable user" }));
     await waitFor(() => expect(screen.getByText("Odell Brambleworth").closest("tr")).toHaveTextContent("Disabled"));
     fireEvent.click(screen.getByText("Jonty Applecross"));
     fireEvent.click(screen.getByRole("button", { name: "Enable" }));
@@ -298,7 +300,7 @@ describe("Issues", () => {
 
   it("says when there are no issues, or none of the kind asked for", async () => {
     show(mira, "Issues", { "GET /api/issues": { body: { issues: [closed] } } });
-    expect(await screen.findByText("No open issues")).toBeInTheDocument();
+    expect(await screen.findByText("No open issues.")).toBeInTheDocument();
   });
 
   it("says when no issue has been reported", async () => {
@@ -355,7 +357,7 @@ describe("Issues", () => {
     fireEvent.click(screen.getByRole("button", { name: "Delete issue" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(sent(fetch, "DELETE").map((c) => c.url)).toEqual(["/api/issues/14"]);
-    expect(screen.getByText("No open issues")).toBeInTheDocument();
+    expect(screen.getByText("No open issues.")).toBeInTheDocument();
   });
 });
 

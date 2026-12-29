@@ -84,7 +84,7 @@ describe("Compare", () => {
     });
     render(<CompareView runId={1} onOpen={vi.fn()} />);
     fireEvent.click(await screen.findByRole("button", { name: "Remove" }));
-    fireEvent.click(within(screen.getByRole("dialog", { name: "Remove the filled workbook?" })).getByRole("button", { name: "Remove" }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Remove the filled workbook?" })).getByRole("button", { name: "Remove workbook" }));
     expect(await screen.findByText(/No filled workbook/)).toBeInTheDocument();
     expect(fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true);
   });

@@ -222,7 +222,7 @@ describe("Setup page", () => {
     fireEvent.click(screen.getByRole("switch", { name: "Cash flows" }));
     pickOption(screen.getByLabelText("Profit or loss layout"), "Function");
     // Start waits for the guidance of the company as now named.
-    await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "Start run" })).not.toHaveAttribute("aria-disabled"));
     fireEvent.click(screen.getByRole("button", { name: "Start run" }));
     await waitFor(() => expect(window.location.hash).toBe("#/runs/5"));
     expect(sent).toEqual({
@@ -416,7 +416,7 @@ describe("Setup page", () => {
       expect(screen.getByLabelText("Amounts in")).toBeDisabled();
       expect(screen.getByLabelText("Profit or loss layout")).toBeDisabled();
       expect(screen.getByLabelText("Financial position layout")).toBeEnabled();
-      expect(screen.getByRole("button", { name: "Start run" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Start run" })).toHaveAttribute("aria-disabled", "true");
 
       fireEvent.click(screen.getByRole("button", { name: /RM thousands/ }));
       expect(valueOf(screen.getByLabelText("Amounts in"))).toBe("RM'000");
@@ -427,7 +427,7 @@ describe("Setup page", () => {
       expect(valueOf(screen.getByLabelText("Profit or loss layout"))).toBe("Nature");
       expect(screen.getByRole("switch", { name: "Profit or loss" })).toHaveAttribute("aria-checked", "false");
       expect(screen.queryByRole("heading", { name: /Which layout/ })).toBeNull();
-      expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Start run" })).not.toHaveAttribute("aria-disabled");
     });
 
     it("shows the page a card's reason points to in the Source panel", async () => {
@@ -493,7 +493,7 @@ describe("Setup page", () => {
       expect(period("This year only")).toBeEnabled();
       // The reason shows in the hint of the "Check" label.
       expect(Array.from(window.document.querySelectorAll(".hint-card")).some((hint) => hint.textContent === reason)).toBe(true);
-      expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Start run" })).not.toHaveAttribute("aria-disabled");
       await start();
       expect(sent.body).toMatchObject({ first_statements: true });
     });
@@ -509,7 +509,7 @@ describe("Setup page", () => {
       await open({ first_statements: { value: "no", pages: [14], reason: "Page 14 has two columns of amounts.", unsure: false } });
       expect(screen.queryByRole("heading", { name: /first financial statements/ })).toBeNull();
       expect(period("This year and last year")).toHaveAttribute("aria-checked", "true");
-      expect(screen.getByRole("button", { name: "Start run" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Start run" })).not.toHaveAttribute("aria-disabled");
     });
 
     it("offers RM millions and sends it as printed", async () => {

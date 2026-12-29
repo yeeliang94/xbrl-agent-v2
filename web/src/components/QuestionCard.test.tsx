@@ -68,4 +68,14 @@ describe("Question card", () => {
     fireEvent.keyDown(document.body, { key: "4" });
     expect(onChoose).not.toHaveBeenCalled();
   });
+
+  it("ignores number keys while a native dialog is open", () => {
+    const { onChoose } = setup();
+    const dlg = document.createElement("dialog");
+    dlg.setAttribute("open", "");
+    document.body.append(dlg);
+    fireEvent.keyDown(dlg, { key: "1" });
+    expect(onChoose).not.toHaveBeenCalled();
+    dlg.remove();
+  });
 });

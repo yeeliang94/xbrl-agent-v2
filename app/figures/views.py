@@ -44,12 +44,14 @@ def _columns(family: lookup.RunFamily) -> list[dict]:
             for scope in family.entity_scopes for period in family.periods]
 
 
-def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[float] = None) -> dict:
+def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[float] = None, *,
+          existing_revision: Optional[int] = None) -> dict:
     writable = not (figure and figure["locked"]) and (
         (concept.writable and not concept.is_total)
         or bool(figure and figure["children_status"] == "aggregate_only"))
     return {
         "figure_id": figure["id"] if figure else None,
+        "revision": figure.get("revision") if figure else existing_revision,
         "concept_uuid": concept.concept_uuid,
         "value": figure["value"] if figure else None,
         "printed": printed,
@@ -59,7 +61,7 @@ def _cell(figure: Optional[dict], concept: lookup.Concept, printed: Optional[flo
         "edited": bool(figure and figure["person_edited"]),
         "origin": figure["origin"] if figure else None,
         "writable": writable,
-        "agent_writable": writable and not (figure and figure["origin"] == "typed_in_workbook"),
+        "agent_writable": writable and not (figure and (figure["origin"] == "typed_in_workbook" or figure["person_edited"])),
         "lines_sum": figure.get("lines_sum") if figure else None,
         "no_lines": bool(figure and figure.get("no_lines")),
         # A last-year figure kept from the starting workbook: the report's comparative as the agent read
@@ -293,7 +295,8 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
                 # printed line, else blank. A figure printed on other lines is not this line's (PR review:
                 # a year saved on one of two lines showed its whole figure on the other).
                 figure = figures.get((c.concept_uuid, col["entity_scope"], col["period"]))
-                return _cell(figure if figure and not figure["lines"] else None, c)
+                return _cell(figure if figure and not figure["lines"] else None, c,
+                             existing_revision=figure.get("revision") if figure else None)
 
             cells = {col["key"]: entry["cells"].get(col["key"]) or other_year(col) for col in columns}
             return _row("total" if c.is_total else "line", slot["label"], c.plain_label, cells, failing,

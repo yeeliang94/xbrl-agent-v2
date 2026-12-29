@@ -58,6 +58,7 @@ describe("Reports", () => {
     const patch = fetch.mock.calls.find(([, init]) => init?.method === "PATCH");
     expect(JSON.parse(String(patch?.[1]?.body))).toEqual({ revision: 2, status: "filled", value: "Ernst & Young PLT (AF 0039)", pages: [34] });
     fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+    fireEvent.click(screen.getByRole("button", { name: "Clear field" }));
     await waitFor(() => expect(onChanged).toHaveBeenCalledTimes(2));
     const clear = fetch.mock.calls.find(([url]) => String(url).endsWith("/clear"));
     expect(JSON.parse(String(clear?.[1]?.body))).toEqual({ revision: 2 });

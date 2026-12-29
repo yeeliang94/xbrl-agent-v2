@@ -35,7 +35,37 @@ describe("Fill mTool workbook", () => {
     const dialog = screen.getByRole("dialog", { name: "Fill mTool workbook" });
     expect(await within(dialog).findByText("No workbook chosen")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Choose workbook" })).toBeInTheDocument();
-    expect(within(dialog).getByRole("button", { name: "Fill workbook" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Fill workbook" })).toHaveAttribute("aria-disabled", "true");
+  });
+
+  it("warns when a ready workbook is out of date after edits and keeps Check placements reachable", async () => {
+    mockFetch({
+      ...NO_BOOK,
+      "GET /api/runs/1/fills": { body: { fills: [fill({ job_status: "ready", status: "ok", stale: true })] } },
+      "GET /api/runs/1/fills/4": { body: { fill: fill({ job_status: "ready", status: "ok", stale: true, investigation: "done", placements_open: 2, receipt: receipt() }) } },
+    });
+    render(<FillDialog runId={1} open onClose={vi.fn()} />);
+    const dialog = await screen.findByRole("dialog", { name: "mTool workbook is out of date" });
+    expect(within(dialog).getByText(/changed after this workbook was filled/)).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Fill fresh workbook" })).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Check placements" })).toBeInTheDocument();
+  });
+
+  it("checks freshness before downloading and warns instead of downloading if stale", async () => {
+    const fetch = mockFetch({
+      ...NO_BOOK,
+      "GET /api/runs/1/fills": { body: { fills: [fill({ job_status: "ready", status: "ok", stale: false })] } },
+      "GET /api/runs/1/fills/4": (() => {
+        let calls = 0;
+        return () => ({ body: { fill: fill({ job_status: "ready", status: "ok", stale: ++calls > 1, receipt: receipt() }) } });
+      })(),
+      "GET /api/runs/1/fills/4/file": { body: {} },
+    });
+    render(<FillDialog runId={1} open onClose={vi.fn()} />);
+    const ready = await screen.findByRole("dialog", { name: "mTool workbook filled" });
+    fireEvent.click(within(ready).getByRole("button", { name: "Download" }));
+    expect(await screen.findByRole("dialog", { name: "mTool workbook is out of date" })).toBeInTheDocument();
+    expect(fetch.mock.calls.map(([u]) => String(u))).not.toContain("/api/runs/1/fills/4/file");
   });
 
   it("shows the chosen template with Replace, then fills, waits and shows the receipt", async () => {
@@ -67,10 +97,12 @@ describe("Fill mTool workbook", () => {
   });
 
   it("shows only the counts when the receipt lists nothing, and downloads the file", async () => {
+    const readyFill = fill({ job_status: "ready", stale: false, receipt: receipt({ lines: [], counts: { written: 9, not_written: 0, notes: 0, notes_not_written: 0 } }) });
     const fetch = mockFetch({
       ...NO_BOOK,
       "GET /api/runs/1/fills": { body: { fills: [] } },
-      "POST /api/runs/1/fills": { status: 202, body: { fill: fill({ job_status: "ready", receipt: receipt({ lines: [], counts: { written: 9, not_written: 0, notes: 0, notes_not_written: 0 } }) }) } },
+      "POST /api/runs/1/fills": { status: 202, body: { fill: readyFill } },
+      "GET /api/runs/1/fills/4": { body: { fill: readyFill } },
       "GET /api/runs/1/fills/4/file": { body: {} },
     });
     vi.stubGlobal("URL", Object.assign(URL, { createObjectURL: vi.fn(() => "blob:x"), revokeObjectURL: vi.fn() }));

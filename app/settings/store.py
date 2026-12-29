@@ -34,6 +34,14 @@ DEFAULTS: dict[str, Any] = {
     # Sign-in limits, moved from .env to this page (owner, 18 November 2026).
     # The defaults are v1's: one hour idle, five tries, fifteen minutes locked.
     "login": {"idle_timeout_minutes": 60, "max_attempts": 5, "lockout_minutes": 15},
+    # Technical limits, moved from code onto Settings (owner, 28 December 2026).
+    "limits": {
+        "document_upload_mb": 100,
+        "workbook_upload_mb": 25,
+        "max_concurrent_calls": 16,
+        "agent_max_steps": 120,
+        "agent_max_minutes": 120,
+    },
 }
 
 # Allowed range and the name a refusal uses, for each login limit.
@@ -41,6 +49,14 @@ _LOGIN_BOUNDS = {
     "idle_timeout_minutes": (5, 1440, "Sign out after idle", "minutes"),
     "max_attempts": (3, 20, "Attempts before lockout", "attempts"),
     "lockout_minutes": (1, 1440, "Lockout time", "minutes"),
+}
+
+_LIMIT_BOUNDS = {
+    "document_upload_mb": (10, 200, "Maximum document upload", "MB"),
+    "workbook_upload_mb": (5, 100, "Maximum workbook upload", "MB"),
+    "max_concurrent_calls": (1, 64, "Model calls at once", "calls"),
+    "agent_max_steps": (10, 120, "Maximum agent steps", "steps"),
+    "agent_max_minutes": (5, 180, "Agent time limit", "minutes"),
 }
 
 _CHOICES = {
@@ -106,6 +122,16 @@ def _check_login(value: Any) -> dict:
     return value
 
 
+def _check_limits(value: Any) -> dict:
+    if not isinstance(value, dict) or set(value) - set(_LIMIT_BOUNDS):
+        raise SettingsError("That is not a technical limit setting.")
+    for name, number in value.items():
+        low, high, label, unit = _LIMIT_BOUNDS[name]
+        if type(number) is not int or not low <= number <= high:
+            raise SettingsError(f"{label} must be a whole number of {unit} from {low} to {high}.")
+    return value
+
+
 # What the audit log calls each setting, and how it words a value.
 _SETTING_LABELS = {
     "models": {role: f"{role.capitalize()} model" for role in ROLES},
@@ -113,6 +139,7 @@ _SETTING_LABELS = {
                     "smallest_table_font_pt": "Smallest table font", "double_underline": "Double underline",
                     "bold_totals": "Bold totals"},
     "login": {name: bounds[2] for name, bounds in _LOGIN_BOUNDS.items()},
+    "limits": {name: bounds[2] for name, bounds in _LIMIT_BOUNDS.items()},
     "code_workbench": "Code workbench",
     "claude_sandbox_real_documents": "Claude sandbox for real documents",
 }
@@ -127,8 +154,10 @@ def _words(group: str, name: str, value: Any) -> str:
         return "on" if value else "off"
     if group == "models":
         return catalog.label(str(value))   # the name Settings shows, not the provider's id
-    if group == "login" and name.endswith("_minutes"):
+    if group in ("login", "limits") and name.endswith("_minutes"):
         return _count(value // 60, "hour") if value % 60 == 0 else _count(value, "minute")
+    if group == "limits" and name.endswith("_mb"):
+        return f"{value} MB"
     if name.endswith("_pt"):
         return f"{value} pt"
     return str(value).replace("_", " ")
@@ -164,6 +193,22 @@ def login_limits() -> dict[str, int]:
     return limits
 
 
+def technical_limits() -> dict[str, int]:
+    """The technical limits (uploads, concurrency, agent caps), read from the live database so a
+    second reading on a database copy still follows admin changes immediately."""
+    limits = dict(DEFAULTS["limits"])
+    try:
+        with db.connect(live=True) as conn:
+            row = conn.execute("SELECT value_json FROM settings WHERE key = 'limits'").fetchone()
+        if row is not None:
+            stored = json.loads(row["value_json"])
+            limits.update({k: v for k, v in stored.items() if k in limits and type(v) is int})
+    except Exception:  # noqa: BLE001 - fall back to the defaults, and say so
+        limits = dict(DEFAULTS["limits"])
+        logger.warning("Could not read the technical limits; using the defaults %s.", limits, exc_info=True)
+    return limits
+
+
 def update(changes: dict[str, Any], actor_email: str) -> dict[str, Any]:
     """Validate and save any subset of the changeable fields. Each value that changes adds an audit row."""
     if "route" in changes:
@@ -183,6 +228,8 @@ def update(changes: dict[str, Any], actor_email: str) -> dict[str, Any]:
                 to_save[name] = {**current["house_style"], **_check_house_style(value)}
             elif name == "login":
                 to_save[name] = {**current["login"], **_check_login(value)}
+            elif name == "limits":
+                to_save[name] = {**current["limits"], **_check_limits(value)}
             elif isinstance(value, bool):
                 to_save[name] = value
             else:

@@ -105,6 +105,11 @@ class ReviewClear(figure_tools.FigureClear):
     entity: Optional[Literal["Group", "Company"]] = ENTITY
 
 
+def _allowed_edits(deps: ReviewDeps, ids) -> list[tuple[str, Optional[str], Optional[str], Optional[str]]]:
+    """Person-edited figures a comment in `ids` specifically asks the Reviewer to change (hard stop 10)."""
+    return [deps.targets[i] for i in ids if i in deps.targets]
+
+
 def save_figures(ctx: RunContext[ReviewDeps], figures: list[ReviewSave], note: Optional[str] = None) -> str:
     """Save figures by field id, both years in one entry, as the figures agent does, naming the comments each
     answers. Saving a field again replaces it. Each figure is judged on its own. The result ends with what the
@@ -121,7 +126,7 @@ def save_figures(ctx: RunContext[ReviewDeps], figures: list[ReviewSave], note: O
         if problem or refused:
             out.append(problem or refused)
             continue
-        with store.tagged(deps.round_id, ids):
+        with store.tagged(deps.round_id, ids, allow_edited=_allowed_edits(deps, ids)):
             out.append(figure_tools.save_for(deps, group, note, entity))
         note = None   # the note describes the call once
     return "\n".join(out + ["", _report_text(deps)])
@@ -142,7 +147,7 @@ def clear_figures(ctx: RunContext[ReviewDeps], figures: list[ReviewClear], note:
         if problem or refused:
             out.append(problem or refused)
             continue
-        with store.tagged(deps.round_id, ids):
+        with store.tagged(deps.round_id, ids, allow_edited=_allowed_edits(deps, ids)):
             out.append(figure_tools.clear_for(deps, group, note, entity))
         note = None
     return "\n".join(out + ["", _report_text(deps)])
@@ -190,7 +195,7 @@ def move_figures(ctx: RunContext[ReviewDeps], moves: list[Move], note: Optional[
             # move back, history rows included.
             conn.execute("SAVEPOINT one_move")
             try:
-                with store.tagged(deps.round_id, m.comment_ids):
+                with store.tagged(deps.round_id, m.comment_ids, allow_edited=_allowed_edits(deps, m.comment_ids)):
                     store.move_figure(conn, deps.run_id, rows[0]["id"], target.concept_uuid,
                                       figure_tools._actor(deps), whole_row=m.period == "both")
                 conn.execute("RELEASE one_move")

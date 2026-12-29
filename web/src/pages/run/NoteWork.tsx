@@ -130,7 +130,10 @@ function CopyButton({ runId, note, shown, onStale, disabled, why }: { runId: num
         </span>
       )}
       <Button icon={<Icon name={copied ? "done" : "copy"} />} disabled={disabled} why={why} onClick={copy}>
-        {copied ? "Copied" : "Copy for mTool"}
+        <span className="btn-steady-wrap">
+          <span className="btn-steady-size" aria-hidden="true">Copy for mTool</span>
+          <span>{copied ? "Copied" : "Copy for mTool"}</span>
+        </span>
       </Button>
     </>
   );

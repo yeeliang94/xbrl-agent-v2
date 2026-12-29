@@ -2,20 +2,27 @@
 
 Read this before you design or change any screen in `web/`.
 
-**Status: the owner approved this version on 5 Dec 2026, and the calmer,
-livelier look on 10 Dec 2026** (from `prototypes/livelier/`). It applies the
-owner's taste principles (`~/.agents/taste/`) to this product. Where this
-file is more specific, it wins. `web/src/styles/tokens.css` and the shared
-parts in `web/src/components/` hold these values. The changes from each
-earlier version are listed at the end.
+**Status: the owner approved this version on 5 Dec 2026, the calmer,
+livelier look on 10 Dec 2026** (from `prototypes/livelier/`), and the
+**28 Dec 2026 Taste alignment update** (contrast, red delete confirmations,
+desktop-only declaration, component and keyboard tables, and small-fix
+workflow). It applies the owner's taste principles (`~/.agents/taste/`) to
+this product. Where this file is more specific, it wins.
+`web/src/styles/tokens.css` and the shared parts in `web/src/components/`
+hold these values.
+
+Rule strength tags follow `~/.agents/taste/ui.md`: `MUST` / `MUST NOT` are
+binding; `SHOULD` are strong defaults; `OPEN` are product choices.
 
 The visual board is "XBRL Agent design system v2" in Claude Design:
-https://claude.ai/artifact/Qtj9T2mxaLUz16THSzCPW1. It shows each rule below
-drawn, with the old look beside the new where they differ.
+https://claude.ai/artifact/Qtj9T2mxaLUz16THSzCPW1. Keep it updated whenever
+tokens or shared parts change (owner, 28 Dec 2026).
 
-## Purpose
+## Purpose & mode
 
-These five answers settle most design choices. Hold to them on every screen.
+These five answers settle most design choices. Hold to them on every screen (`MUST`).
+
+- **Responsive mode (`MUST`):** `desktop-only` (`--page-min-w: 1280px`). Accountants check multi-column financial statements beside source PDFs on office monitors, never on phones.
 
 | Question | Answer | So |
 |---|---|---|
@@ -38,37 +45,48 @@ Every value is a CSS variable in `tokens.css`. Never type a hex, pixel size
 or font into a component. The values below are the whole set. Adding one
 needs the owner's agreement.
 
-### Colour
+### Colour (`MUST`)
 
 Each colour has one job.
 
-| Token | Value | Job |
-|---|---|---|
-| `--bg` | `#F4F5F7` | The sidebar, a hovered row, the sign-in page |
-| `--panel` | `#FFFFFF` | The page, dialogs, menus |
-| `--chosen` | `#E8EBEE` | The chosen row, the chosen segment (new) |
-| `--line` | `#E4E7EA` | The edge of a floating thing, a spreadsheet's grid |
-| `--edge` | `#D0D5DA` | Control borders |
-| `--faint` | `#8D969F` | An empty line, a sheet's row and column names |
-| `--muted` | `#5F6B76` | Labels, table headers, secondary text |
-| `--ink` | `#1F2328` | Text, the current tab, a switch that is on |
-| `--accent` | `#D04A02` | Act here (see below) |
-| `--accent-hover` | `#B84102` | The primary button under the pointer |
-| `--accent-text` | `#A83B00` | A status word or a count the person must act on |
-| `--accent-soft` | `#FDF1EA` | Not used by any part today; kept as the soft tint of the accent |
-| `--err` | `#B42318` | Failure text |
-| `--err-soft` | `#FDECEA` | The tint of a failure |
+| Token | Value | Job | Rule |
+|---|---|---|---|
+| `--bg` / `--tint` | `#F4F5F7` | The sidebar, a hovered row, the sign-in page | `MUST` |
+| `--panel` | `#FFFFFF` | The page, dialogs, menus | `MUST` |
+| `--chosen` | `#E8EBEE` | The chosen row, the chosen segment | `MUST` |
+| `--line` | `#E4E7EA` | The edge of a floating thing, a spreadsheet's grid | `MUST` |
+| `--edge` | `#868F98` | Control borders and off-switch track (≥3:1 on white and `--bg`; owner, 28 Dec 2026) | `MUST` |
+| `--faint` | `#5F6B76` | Merged to `--muted` so empty lines, sheet headings and timestamps meet ≥4.5:1 text contrast (owner, 28 Dec 2026) | `MUST` |
+| `--muted` | `#5F6B76` | Labels, table headers, secondary text | `MUST` |
+| `--ink` | `#1F2328` | Text, the current tab, a switch that is on | `MUST` |
+| `--on-ink` | `#FFFFFF` | Text on filled surfaces (primary button, destructive button, toast, dark hint) | `MUST` |
+| `--skeleton` | `#E4E7EA` | Still loading bars | `MUST` |
+| `--scrim` | `rgba(31, 35, 40, .32)` | Modal dialog backdrop | `MUST` |
+| `--scroll` / `--scroll-active` | `#D0D5DA` / `#8D969F` | Thin scrollbar thumb at rest and on hover | `SHOULD` |
+| `--float` | `0 4px 16px rgba(31, 35, 40, .08)` | Floating shadow on dialogs, menus and card hints | `MUST` |
+| `--accent` | `#D04A02` | Act here (see below) | `MUST` |
+| `--accent-hover` | `#B84102` | The primary button under the pointer | `MUST` |
+| `--accent-text` | `#A83B00` | A status word or a count the person must act on | `MUST` |
+| `--accent-soft` | `#FDF1EA` | Reserved soft tint of the accent | `OPEN` |
+| `--err` | `#B42318` | Failure text and final irreversible delete confirmations (owner, 28 Dec 2026) | `MUST` |
+| `--err-hover` | `#911C13` | Destructive button under the pointer | `MUST` |
+| `--err-soft` | `#FDECEA` | The tint of a failure | `MUST` |
 
-- **Orange means "act here", and nothing else.** It appears on the one
+- **Orange means "act here", and nothing else (`MUST`).** It appears on the one
   primary button, a "Review required" word, a figure's mark that needs you
   and the count of items that need you. Being where you are is not acting: the
   current tab, a switch that is on and a chosen row or figure are ink and
   grey. A screen where orange marks something the person need not act on is
   wrong.
-- **Red is for failures only.** No green and no amber. A complete run is a
-  grey word; success needs no colour.
-- **No black surfaces.** The darkest thing on a screen is the text. The
+- **Red is for failures and final irreversible delete confirmations (`MUST`).**
+  No green and no amber. A complete run is a grey word; success needs no colour.
+  Final delete confirm buttons (`Delete run`, `Delete issue`, `Remove workbook`,
+  `Clear field`, `Disable user`, `Reset password`) use `variant="destructive"`
+  (`--err`). Opening a confirmation dialog uses `outline`, never `quiet` (`MUST NOT`).
+- **No black surfaces (`MUST NOT`).** The darkest thing on a screen is the text. The
   toast is the one dark surface, because it floats over everything.
+
+*(Approved product override: `14px / 22px` body text and `28px` compact controls are kept for dense, all-day specialist financial tables, overriding `ui.md`'s 16px example default.)*
 
 ### Type
 
@@ -271,31 +289,50 @@ open menu, a dialog) before showing it:
 4. **Say in the report** which screens and states were measured, and any
    that were not.
 
-## Shared parts
+## Shared parts (Component inventory, `MUST`)
 
 One part per job. Reuse a part before adding one. The shapes and behaviour
 follow widely used libraries (Radix, shadcn/ui, Fluent, Carbon), so they
 feel familiar. The patterns are borrowed; no library is installed.
 
-| Job | Part | Look |
-|---|---|---|
-| Any action | `Button` | Primary (orange fill, one per view), secondary (white, grey border), quiet (text only). Normal and compact. |
-| Icon-only action | `IconButton` | 28 square, with an `aria-label` and a `Hint`. When it cannot act it is marked unavailable (`aria-disabled`), so focus stays on it. |
-| A name or a reason on hover | `Hint` | A name hint (ink label) for an icon button, or a card hint behind a mark. See "Hints". |
-| On or off | `Switch` | Ink when on |
-| Views of one thing | `Tabs` | Words on a line. The current tab has a 2px ink underline. |
-| Pick one of a few | `Segmented` | Joined buttons in one grey border. The chosen one has the `--chosen` fill. |
-| Pick from a list | `Select` | The browser's own customizable select in the app's look, opening a list in the `Menu` look with a tick on the chosen item. |
-| A list of choices | `Menu` | White, radius 10, line border and shadow. Items 36 high, radius 6. Hover is the page grey. |
-| Type text | `TextInput`, `TextArea` | White, grey border. An error turns the border red. |
-| A state | `Status` | A plain word (see below) |
-| A container | `Panel` | No fill of its own, padding 24 |
-| Something loading | `Skeleton` | Grey bars in the shape of what is coming |
-| Rows of records | `Table` | No row lines. Hover grey, chosen `--chosen`. |
-| A question that blocks | `Dialog` | The browser's own `<dialog>`: title, one sentence, buttons at the bottom right. |
-| A failure | `Failure` | A red-tint box with what happened and what to do |
-| Nothing to show | Empty state | One short sentence, and the one action where there is one |
-| A quiet confirmation | `Toast` | Ink fill, radius 6, bottom centre, with Undo where the action can be undone. See "Feedback after an action". |
+| Component | Code path | Variants & props | Defaults | MUST NOT |
+|---|---|---|---|---|
+| `AppShell` | `web/src/components/AppShell.tsx` | `user`, `nav`, `runId`, `version`, `NavSlot` | Resizable sidebar (`232px`) | Hide navigation or drop version/user footer |
+| `Button` | `web/src/components/Button.tsx` | `variant: primary \| outline \| quiet \| destructive`, `size: normal \| small`, `icon`, `why` | `variant="outline"`, `size="normal"` | Destructive + `quiet`; >1 `primary` per screen; disabled `primary` without `why` or inline explanation |
+| `IconButton` | `web/src/components/IconButton.tsx` | `label`, `pressed`, `why`, `Icon` (`16×16`, `1.6` stroke) | `28×28`, `aria-disabled` with `Hint` | Omit `label`; use native `title` instead of `Hint`; sit beside a `36px` control |
+| `Hint` | `web/src/components/Hint.tsx` | `kind: tip \| card`, `hintFor(id)`, `focusQuietly` | `kind="tip"`, native `popover="hint"` | Put on a labelled button or field; hold the only copy of a fact |
+| `Switch` | `web/src/components/Switch.tsx` | `label`, `checked`, `onChange`, `disabled` | Off (`--edge`), on (`--ink`) | Omit `label`; drop hover/pressed/reduced-motion rules |
+| `Tabs` | `web/src/components/Tabs.tsx` | `label`, `options` (with `count`, `attention`), `value`, `panelId` | 2px ink underline, `focusgroup` | Add full-width rule across tab bar; navigate between unrelated areas |
+| `Segmented` | `web/src/components/Segmented.tsx` | `label`, `options`, `value`, `disabled` | `role="radiogroup"`, `--chosen` active | Exceed 5–7 options |
+| `Select` | `web/src/components/Select.tsx` | `options`, `value`, `onChange`, `disabled`, `aria-invalid` | Native customizable `<select>` (`base-select`) | Add z-index or portal; skip top-layer picker styling |
+| `TextInput` / `TextArea` | `web/src/components/TextInput.tsx`, `TextArea.tsx` | Standard HTML props, `aria-invalid` | `36px` height (input), `field-sizing: content` (textarea) | Omit hover (`--muted`), focus (`--ink`) or invalid (`--err`) border |
+| `Status` | `web/src/components/Status.tsx` | `kind: finished \| attention \| check \| neutral \| failure \| working` | Plain word, muted grey; spinner on `working` | Use pills, fills or decorative dots |
+| `Count` | `web/src/components/Count.tsx` | `value`, `attention` | Plain 12px tabular number; hidden on zero | Use pill background |
+| `Panel` | `web/src/components/Panel.tsx` | `title`, `padded` | White, `24px` padding, no border/shadow | Stack border + shadow + tint; nest cards inside dialogs |
+| `Skeleton` | `web/src/components/Skeleton.tsx` | `label` | Still grey bars at row height | Add shimmer animation |
+| `Spinner` | `web/src/components/Spinner.tsx` | `small` | 0.8s spin (3s under reduced motion) | Show full-screen spinner when only one part loads |
+| `Table` | `web/src/components/Table.tsx` | `columns` (`align`, `muted`, `nowrap`, `cut`, `width`), `rows`, `onRowClick`, `selected`, `empty` | Left text, right tabular numbers, no row lines | Clickable row without a keyboard-reachable `<button>` in a cell; centred columns; missing filtered-empty vs true-empty state |
+| `Dialog` | `web/src/components/Dialog.tsx` | `open`, `title`, `actions`, `wide` (`600px` for PDF pages/placements), `titleAside`, `dismissOnOutsideClick` | `520px` width, `showModal()`, `closedby="any"` | Open a modal from inside another modal; allow outside-click dismiss on unsaved forms or once-only secrets |
+| `Failure` | `web/src/components/Failure.tsx` | `label`, `children` | `--err-soft` box with `--err` text | Vague text without what happened and what to do |
+| `Toast` | `web/src/components/Toast.tsx` | `message: { text, undo? }`, `useToast()` | `--ink` popover, 6s, waits for modals | Ask a question inside a toast; replace quiet header saves |
+| `QuestionCard` | `web/src/components/QuestionCard.tsx` | `question`, `evidence`, `choices`, `onChoose`, `onOther`, `onPage` | Keys `1`–`n` (blocked when `dialog[open]`) | Fire shortcut keys while a dialog or input is active |
+| `PagePicture` / `PageDialog` | `web/src/components/PagePicture.tsx` | `runId`, `page`, `wide` dialog (`600px`) | Aspect-preserving page view | Drop fallback text when image fails to load |
+| `SheetGrid` | `web/src/components/SheetGrid.tsx` | Excel source sheet viewer | `--line` grid, sticky headers | Drop Excel grid lines |
+| `Splitter` | `web/src/components/Splitter.tsx` | `width`, `min`, `max`, `onChange`, `onPreview` | `role="separator"`, persisted width | Shift layout while dragging |
+| `ReportIssueDialog` | `web/src/components/ReportIssueDialog.tsx` | `runId`, `onClose` | `dismissOnOutsideClick={false}`, `why` hint on `Send` | Discard report on accidental backdrop click |
+
+## Accessibility & keyboard map (`MUST`)
+
+| Control / Pattern | Keys | Focus & ARIA behaviour | Contrast / Target |
+|---|---|---|---|
+| `Button` / Link | `Enter`, `Space` | 2px `--ink` `:focus-visible` ring. **Approved exception to `ui.md:98` (owner, 28 Dec 2026):** unavailable buttons with `why` stay focusable (`aria-disabled="true"`) so keyboard users receive the explanation hint; buttons without `why` use native `disabled` and are skipped by Tab. | ≥4.5:1 text (`#FFFFFF` on `#D04A02` = 4.50:1); `36px` desktop control (`28px` compact inside rows/toolbars) |
+| `Dialog` | `Esc`, `Tab` | Native `showModal()` traps focus inside and returns focus to trigger on close; `closedby="closerequest"` (`dismissOnOutsideClick={false}`) on dialogs with unsaved forms or secrets. | ≥3:1 borders (`--edge` `#868F98` = 3.28:1 on white, 3.01:1 on `--bg`) |
+| `Tabs` / Toolbars | `← →`, `Home`, `End` | One Tab stop via `focusgroup`; active tab `aria-selected="true"`. | 2px `--ink` underline border (survives `forced-colors`) |
+| `Segmented` / `Select` | `↑ ↓ ← →`, `Enter`, `Esc` | Radio group roving `tabIndex`; native `<select>` handles typing, arrows and `Esc`. | ≥3:1 control border; `forced-colors` checkmark/chevron |
+| `Table` clickable rows | `Tab`, `Enter`, `Space` | Every clickable row includes a native `<button className="pick-name">` in its primary cell so keyboard users can open the row while row-level action buttons remain independent. | Row hover `--tint`, chosen `--chosen`, `forced-colors` outline |
+| Statement `FigureTable` | `↑ ↓ ← →`, `Enter`, `F2`, `Esc` | Arrow keys move between cells; `Enter`/`F2`/digit starts inline edit; `Esc` cancels edit or clears selection. | Tabular digits; hanging brackets; non-colour labels on hover/focus/side panel |
+| `QuestionCard` | `1`–`n` | Picks choice or focuses "Something else"; ignored inside inputs, comboboxes, or whenever `dialog[open]` is present. | Clear focus ring on options |
+| `Switch` | `Space`, `Enter` | `role="switch"`, `aria-checked`; hover and press feedback; reduced motion honoured on `::after`. | Off track `--edge` (3.28:1 on white), on track `--ink` (15.8:1) |
 
 ### Status
 
@@ -619,12 +656,21 @@ shown as balanced when it is not.
 
 ## How to work
 
-1. Start every UI change as an HTML prototype in `prototypes/`, built from
-   these values. The owner approves it before app code changes.
-2. Build with the shared parts and tokens only.
-3. Check every state in a browser, and run the alignment checks on each.
-4. If you change a token or a shared part, update the board and this file in
-   the same step.
+1. For new screens, new layouts, or major redesigns, start with a quick HTML prototype in `prototypes/` built from these values and get owner approval before changing app code. Small fixes and tweaks inside this existing `DESIGN.md` go straight to app code (owner, 28 Dec 2026).
+2. Build with the shared parts and tokens only (`MUST`).
+3. Check every state in a browser, and run `docs/alignment-check.js` on each (`MUST`).
+4. If you change a token or a shared part, update both this file and the Claude Design board in the same step (owner, 28 Dec 2026).
+
+## What changed on 28 Dec 2026
+
+Approved from the cross-validated Taste review (`taste-review-validated.md`):
+
+1. **Contrast (`MUST`):** `--edge` darkened from `#D0D5DA` to `#868F98` (≥3:1 on white and `--bg`) and readable `--faint` text merged into `--muted` (`#5F6B76`, ≥4.5:1).
+2. **Red destructive confirmations:** Final irreversible delete buttons (`Delete run`, `Delete issue`, `Remove workbook`, `Clear field`, `Disable user`, `Reset password`) use `variant="destructive"` (`--err` / `--err-hover`); destructive triggers use `outline`, never `quiet`.
+3. **Desktop-only and small-fix workflow:** Declared `desktop-only` (`1280px`) explicitly; small fixes inside `design.md` go straight to code instead of requiring a prototype.
+4. **Reachable disabled buttons recorded as an explicit exception:** Unavailable buttons with `why` stay focusable (`aria-disabled="true"`) with a hint.
+5. **AI-ready tables added:** Full Component Inventory (with code paths, props, defaults and `MUST NOT`) and Accessibility & keyboard map, with rule strength tags (`MUST`, `MUST NOT`, `SHOULD`, `OPEN`).
+6. **External Claude Design board kept:** Board link and sync obligation retained per owner decision.
 
 ## What changed on 10 Dec 2026
 

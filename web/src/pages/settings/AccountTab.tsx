@@ -76,7 +76,12 @@ export function AccountTab({ user }: { user: User }) {
             </p>
           )}
           {changed && <Status kind="finished">Password changed</Status>}
-          <Button type="submit" variant="primary" disabled={busy || !current || !next || !repeat}>
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={busy || !current || !next || !repeat}
+            why={!current || !next || !repeat ? "Fill in all three password fields first." : undefined}
+          >
             Change password
           </Button>
         </form>

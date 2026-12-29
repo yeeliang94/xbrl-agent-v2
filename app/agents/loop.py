@@ -31,7 +31,7 @@ import os
 import re
 import time
 from contextlib import suppress
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Awaitable, Callable, Optional, Sequence
 
@@ -331,6 +331,14 @@ async def run_agent(
         raise ValueError(f"The step limit must be between 1 and {MAX_STEPS_CEILING}.")
     if spec.max_seconds <= 0:
         raise ValueError("The time limit must be above zero.")
+    from app.settings import store as settings_store
+    configured = settings_store.technical_limits()
+    capped_steps = min(spec.max_steps, configured["agent_max_steps"])
+    capped_seconds = min(spec.max_seconds, configured["agent_max_minutes"] * 60)
+    if capped_steps != spec.max_steps or capped_seconds != spec.max_seconds:
+        spec = replace(spec, max_steps=capped_steps, max_seconds=capped_seconds)
+    if deps is not None and isinstance(getattr(deps, "max_steps", None), int) and deps.max_steps > spec.max_steps:
+        deps.max_steps = spec.max_steps
     # A run that started from a Word or Excel file: the agent also gets the file's own words and numbers.
     spec = file_tools.for_run(spec, run_id)
     rec = Recorder(spec, run_id, job_id, readable)
@@ -430,7 +438,9 @@ async def run_agent(
         outcome.status = FAILED
         outcome.message = failure_sentence(exc, during_setup=during_setup)
         outcome.error = mask(f"{type(exc).__name__}: {exc}")
-        logger.warning("Agent %s failed: %s", spec.name, outcome.error, exc_info=exc)
+        # Raw exception text can carry document excerpts, so full detail stays in the run's transcript only.
+        logger.warning("Agent %s failed (%s); see the run's transcript.\n%s",
+                       spec.name, type(exc).__name__, tooling.safe_traceback(exc))
         # Taken up before and no further on, on an error of its own: the conversation itself may be the trouble.
         stuck = bool(earlier) and outcome.steps <= 1 and resilience.is_retryable(exc) and not resilience.is_outage(exc)
         take_up = resuming.worth_taking_up(exc) and not stuck

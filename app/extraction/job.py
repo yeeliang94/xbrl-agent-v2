@@ -282,7 +282,8 @@ async def _first(run_id: int, job_id: Optional[int], statements: tuple[str, ...]
                 "finished: %s.", run_id, outcome.status, named, outcome.steps, seconds, deps.writes,
                 usage["cost_usd"] or 0.0, ", ".join(done) or "none")
     if outcome.error:
-        logger.warning("Run %s: the figures agent's error: %s", run_id, outcome.error)
+        logger.warning("Run %s: the figures agent ended with %s; see the run's transcript.",
+                       run_id, outcome.error.split(":", 1)[0])
     if deps.stale or agent.setup_stale(run_id, deps.setup_version):
         logger.info("Run %s: discarding late %s extraction result because the setup changed.", run_id, entity)
         raise SetupChanged()

@@ -19,6 +19,8 @@
 }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-ink); }
 .btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.destructive { background: var(--err); border-color: var(--err); color: var(--on-ink); }
+.btn.destructive:hover { background: var(--err-hover); border-color: var(--err-hover); }
 .btn.outline { border-color: var(--edge); background: var(--panel); }
 .btn.outline:hover { background: var(--tint); }
 /* A quiet button is a highlight: no border, so its word sits exactly its padding in from its box. */
@@ -30,3 +32,7 @@
 .btn.sm { height: var(--control-sm-h); padding: 0 var(--space-2); }
 .btn svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+/* Keeps a button's width steady when its label changes briefly, e.g. Copy -> Copied (docs/design.md). */
+.btn-steady-wrap { display: inline-grid; place-items: center; }
+.btn-steady-wrap > * { grid-area: 1 / 1; }
+.btn-steady-size { visibility: hidden; height: 0; overflow: hidden; }

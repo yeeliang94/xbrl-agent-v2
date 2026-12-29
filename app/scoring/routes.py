@@ -16,25 +16,34 @@ from app.auth.store import User
 from app.runs import store as runs
 from app.scoring import attached
 from app.scoring.workbook_read import NothingMatches
+from app.settings import store as settings_store
 from app.workbook.xlsx_cells import WorkbookUnreadable
 
 router = APIRouter(prefix="/api/runs/{run_id}")
 
-MAX_UPLOAD_BYTES = 25 * 1024 * 1024   # as v1: an mTool workbook is a few hundred KB
+_DEFAULT_UPLOAD_BYTES = 25 * 1024 * 1024
+MAX_UPLOAD_BYTES = _DEFAULT_UPLOAD_BYTES   # as v1: an mTool workbook is a few hundred KB
 _CHUNK = 1024 * 1024
 _SUFFIXES = (".xlsx", ".xlsm")
+
+
+def workbook_limit_bytes() -> int:
+    if MAX_UPLOAD_BYTES != _DEFAULT_UPLOAD_BYTES:
+        return MAX_UPLOAD_BYTES
+    return settings_store.technical_limits()["workbook_upload_mb"] * 1024 * 1024
 
 
 def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
 
 
-def _read_capped(upload: UploadFile) -> bytes | None:
+def _read_capped(upload: UploadFile, limit: int | None = None) -> bytes | None:
     """The upload, or None once it passes the limit. Never holds more than the limit plus a chunk."""
+    cap = workbook_limit_bytes() if limit is None else limit
     chunks, total = [], 0
     while chunk := upload.file.read(_CHUNK):
         total += len(chunk)
-        if total > MAX_UPLOAD_BYTES:
+        if total > cap:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
@@ -45,9 +54,10 @@ def attach_workbook(run_id: int, file: UploadFile = File(...), user: User = Depe
     filename = Path(file.filename or "").name
     if not filename.lower().endswith(_SUFFIXES):
         return _error(422, "Choose an .xlsx or .xlsm workbook.")
-    data = _read_capped(file)
+    cap = workbook_limit_bytes()
+    data = _read_capped(file, cap)
     if data is None:
-        return _error(413, "This file is over 25 MB.")
+        return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
     if not data:
         return _error(422, "This file is empty.")
     try:

@@ -28,6 +28,7 @@ describe("Starting workbook at setup", () => {
     expect(screen.getByText("MFRS, Company, RM thousands")).toBeInTheDocument();
     expect(onBusy).toHaveBeenLastCalledWith(false);
     fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    fireEvent.click(screen.getByRole("button", { name: "Remove workbook" }));
     expect(await screen.findByRole("button", { name: "Attach workbook" })).toBeInTheDocument();
     expect(fetch.mock.calls.some(([, init]) => init?.method === "DELETE")).toBe(true);
   });

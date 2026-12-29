@@ -23,6 +23,7 @@ class ReviewDeps(FiguresDeps):
     comment_ids: list[int] = field(default_factory=list)       # the round's comments, in order
     scopes: dict[int, str] = field(default_factory=dict)        # comment id -> figure, run or company
     entities: dict[int, Optional[str]] = field(default_factory=dict)   # comment id -> Group, Company or None
+    targets: dict[int, tuple[str, Optional[str], Optional[str], Optional[str]]] = field(default_factory=dict)  # comment id -> (uuid, period|None, entity|None, dimension_key|None)
     answered: dict[int, str] = field(default_factory=dict)      # comment id -> outcome
     checks_before: list[dict] = field(default_factory=list)     # the check results when the round was sent
     newly_failing: list[dict] = field(default_factory=list)     # at the last run_checks

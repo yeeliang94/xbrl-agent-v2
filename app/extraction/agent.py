@@ -59,9 +59,14 @@ class StaleSetup(RuntimeError):
 
 
 def limits(count: int) -> tuple[int, int]:
-    """The step and time limits of one run filling `count` statements."""
+    """The step and time limits of one run filling `count` statements, capped by Settings -> System -> Limits."""
+    from app.settings import store as settings_store
+
+    configured = settings_store.technical_limits()
     extra = max(count, 1) - 1
-    return min(MAX_STEPS + EXTRA_STEPS * extra, loop.MAX_STEPS_CEILING), MAX_SECONDS + EXTRA_SECONDS * extra
+    raw_steps = min(MAX_STEPS + EXTRA_STEPS * extra, loop.MAX_STEPS_CEILING)
+    raw_seconds = MAX_SECONDS + EXTRA_SECONDS * extra
+    return min(raw_steps, configured["agent_max_steps"]), min(raw_seconds, configured["agent_max_minutes"] * 60)
 
 
 

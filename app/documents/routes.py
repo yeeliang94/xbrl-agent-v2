@@ -15,26 +15,35 @@ from app.documents import intake, pdf_viewer, sheets, source_file, store
 from app.documents.page_cache import CACHE
 from app.runs import store as runs
 from app.runs.routes import run_dicts
+from app.settings import store as settings_store
 
 router = APIRouter(prefix="/api/runs")
 
 # v1's test documents are 15 to 27 MB; a long group report with high-resolution
 # scans can be several times that.
-MAX_UPLOAD_BYTES = 100 * 1024 * 1024
+_DEFAULT_UPLOAD_BYTES = 100 * 1024 * 1024
+MAX_UPLOAD_BYTES = _DEFAULT_UPLOAD_BYTES
 _CHUNK = 1024 * 1024
 _CLIP_REFUSAL = "Give the region as four page fractions from 0 to 1: left, top, right, bottom."
+
+
+def _upload_limit() -> int:
+    if MAX_UPLOAD_BYTES != _DEFAULT_UPLOAD_BYTES:
+        return MAX_UPLOAD_BYTES
+    return settings_store.technical_limits()["document_upload_mb"] * 1024 * 1024
 
 
 def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
 
 
-def _read_capped(upload: UploadFile) -> bytes | None:
+def _read_capped(upload: UploadFile, limit: int | None = None) -> bytes | None:
     """The upload, or None once it passes the limit. Never holds more than the limit plus a chunk."""
+    cap = _upload_limit() if limit is None else limit
     chunks, total = [], 0
     while chunk := upload.file.read(_CHUNK):
         total += len(chunk)
-        if total > MAX_UPLOAD_BYTES:
+        if total > cap:
             return None
         chunks.append(chunk)
     return b"".join(chunks)
@@ -51,10 +60,11 @@ def upload_file(file: UploadFile = File(...), user: User = Depends(current_user)
     by_name = source_file.refused_by_name(filename)
     if by_name is not None:
         return _error(422, str(by_name))
-    limit = f"The largest file a run can take is {_megabytes(MAX_UPLOAD_BYTES)} MB."
-    if file.size is not None and file.size > MAX_UPLOAD_BYTES:
+    cap = _upload_limit()
+    limit = f"The largest file a run can take is {_megabytes(cap)} MB."
+    if file.size is not None and file.size > cap:
         return _error(413, f"{filename} is {_megabytes(file.size)} MB. {limit}")
-    data = _read_capped(file)
+    data = _read_capped(file, cap)
     if data is None:
         return _error(413, f"{filename} is too large. {limit}")
     if not data:

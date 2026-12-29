@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { forgetSaved, saving, useSaving } from "../../saving";
 import { swap } from "../../swap";
-import { api, errorMessage, type User } from "../../api";
+import { ApiError, api, errorMessage, type User } from "../../api";
 import { Button } from "../../components/Button";
 import { QuestionCard } from "../../components/QuestionCard";
 import { PageDialog } from "../../components/PagePicture";
@@ -37,6 +37,7 @@ import { SidePanel } from "./SidePanel";
 import { SourceTab } from "./SourceTab";
 import { useSidePanel } from "../../components/Splitter";
 import { StatementGrid } from "./StatementGrid";
+import { EDIT_CONFLICT } from "./FigureTable";
 import { TracesDialog } from "./TracesDialog";
 import { FillDialog } from "./FillDialog";
 import { saveFigure, updatedToast } from "./figureEdit";
@@ -55,7 +56,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const split = useSidePanel("run-side", "--run-side-w", "--run-side-min-w");
   const toast = useToast();
   const screen = useRunScreen();
-  const { why, arrival, section, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, firstComment, noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote } = screen;
+  const { why, arrival, section, setOrder, sheet, shownOrder, openSheet, filter, setFilter, selection, tab, setTab, pickTab, firstComment, noteView, noteSel, reportField, setReportField, mapNote, reportText, setReportText, compareNote, setCompareNote } = screen;
   const { openSection, showNote, openMap, pickOnMap, selectNote, select, open, clear, openCheck } = screen;
   const [traces, setTraces] = useState(false);
   // A save by the person: "Saving", then "Saved" with the time, quietly in the page header.
@@ -413,13 +414,18 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
                   }
                   return null;
                 } catch (failure) {
+                  if (failure instanceof ApiError && failure.status === 409) {
+                    await data.refresh();
+                    toast({ text: errorMessage(failure) });
+                    return EDIT_CONFLICT;
+                  }
                   return errorMessage(failure);
                 }
               }}
             />
           )}
         </section>
-        <SidePanel tab={shownTab} counts={{ needs: queue.length, comments: live.length + fromAgents.length }} onTab={setTab}>
+        <SidePanel tab={shownTab} counts={{ needs: queue.length, comments: live.length + fromAgents.length }} onTab={pickTab}>
           {body}
         </SidePanel>
       </div>

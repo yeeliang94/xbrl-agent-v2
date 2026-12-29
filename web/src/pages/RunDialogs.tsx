@@ -13,8 +13,8 @@ const count = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : 
 
 /** What goes with the run, named in the confirm dialog. */
 export function whatGoes(run: Run, found: RunDeletion): string {
-  if (!run.company) return "the uploaded PDF and everything read from it";
-  const files = found.filled_workbook ? "the uploaded PDF and filled workbook" : "the uploaded PDF";
+  if (!run.company) return "the uploaded file and everything read from it";
+  const files = found.filled_workbook ? "the uploaded file and filled workbook" : "the uploaded file";
   return `its ${count(found.figures, "figure", "figures")} and ${count(found.notes, "note", "notes")}, ${files}, and the run log`;
 }
 
@@ -80,7 +80,7 @@ export function DeleteRunDialog({ ask, onClose, onDeleted }: { ask: DeleteAsk | 
           <Button variant="quiet" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={deleting} onClick={() => void remove()}>
+          <Button variant="destructive" disabled={deleting} onClick={() => void remove()}>
             Delete run
           </Button>
         </>
@@ -136,7 +136,7 @@ export function ClearDraftsDialog({ open, onClose, onCleared }: { open: boolean;
   if (error) words = error;
   else if (found === 0) words = "No runs at setup are that old.";
   else if (found !== null) {
-    words = `${count(n, "run is", "runs are")} still at setup and ${n === 1 ? "has" : "have"} not been touched for ${days} days or more. Their uploaded PDFs and everything read from them are removed. This cannot be undone.`;
+    words = `${count(n, "run is", "runs are")} still at setup and ${n === 1 ? "has" : "have"} not been touched for ${days} days or more. Their uploaded files and everything read from them are removed. This cannot be undone.`;
   }
 
   return (
@@ -149,7 +149,12 @@ export function ClearDraftsDialog({ open, onClose, onCleared }: { open: boolean;
           <Button variant="quiet" onClick={onClose}>
             Cancel
           </Button>
-          <Button variant="primary" disabled={n === 0 || clearing || error !== ""} onClick={() => void clear()}>
+          <Button
+            variant="destructive"
+            disabled={n === 0 || clearing || error !== ""}
+            why={found === 0 ? "No runs at setup are that old." : error ? "Fix the error before clearing." : undefined}
+            onClick={() => void clear()}
+          >
             {`Clear ${count(n, "draft", "drafts")}`}
           </Button>
         </>

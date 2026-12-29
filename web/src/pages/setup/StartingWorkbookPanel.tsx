@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type StartingWorkbook } from "../../api";
 import { Button } from "../../components/Button";
+import { Dialog } from "../../components/Dialog";
 import { Panel } from "../../components/Panel";
 import { Status } from "../../components/Status";
 
@@ -19,6 +20,7 @@ export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: nu
   const [book, setBook] = useState<StartingWorkbook | null | undefined>(undefined);
   const [busy, setBusy] = useState("");
   const [refusal, setRefusal] = useState("");
+  const [confirmRemove, setConfirmRemove] = useState(false);
   const input = useRef<HTMLInputElement>(null);
   // The run must not start while the workbook is still being looked up, attached or removed: until the
   // first look answers, the setup cannot know whether to place the accounting policies as last year.
@@ -79,7 +81,7 @@ export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: nu
         {busy ? (
           <Status kind="working">{busy}</Status>
         ) : book ? (
-          <Button variant="quiet" onClick={remove}>
+          <Button onClick={() => setConfirmRemove(true)}>
             Remove
           </Button>
         ) : refusal ? (
@@ -99,6 +101,29 @@ export function StartingWorkbookPanel({ runId, onBusy, onAttached }: { runId: nu
       )}
       {refusal && <p role="alert">{refusal}</p>}
       <input ref={input} type="file" hidden accept=".xlsx,.xlsm" aria-label="Starting workbook" onChange={(e) => void attach(e.target.files?.[0])} />
+      <Dialog
+        open={confirmRemove}
+        title="Remove starting workbook?"
+        onClose={() => setConfirmRemove(false)}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setConfirmRemove(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="destructive"
+              onClick={() => {
+                setConfirmRemove(false);
+                void remove();
+              }}
+            >
+              Remove workbook
+            </Button>
+          </>
+        }
+      >
+        <p>The attached workbook is removed from this run. The run can still start fresh without it.</p>
+      </Dialog>
     </Panel>
   );
 }

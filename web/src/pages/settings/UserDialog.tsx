@@ -20,7 +20,7 @@ export interface UserDialogProps {
 /** One user: change role, reset password, disable or enable. */
 export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: UserDialogProps) {
   const [role, setRole] = useState<Role>(roleOf(user));
-  const [confirming, setConfirming] = useState(false);
+  const [confirming, setConfirming] = useState<null | "reset" | "disable">(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -32,7 +32,7 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
       await work();
     } catch (problem) {
       setError(errorMessage(problem));
-      setConfirming(false);
+      setConfirming(null);
       setBusy(false);
     }
   }
@@ -45,7 +45,7 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
       onReset(result.user, result.temporary_password);
     });
 
-  if (confirming) {
+  if (confirming === "reset") {
     return (
       <Dialog
         open
@@ -53,14 +53,34 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
         onClose={onClose}
         actions={
           <>
-            <Button variant="quiet" onClick={() => setConfirming(false)}>Cancel</Button>
-            <Button variant="primary" disabled={busy} onClick={reset}>
+            <Button variant="quiet" onClick={() => setConfirming(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={reset}>
               Reset password
             </Button>
           </>
         }
       >
         <p className="meta">The current password stops working straight away.</p>
+      </Dialog>
+    );
+  }
+
+  if (confirming === "disable") {
+    return (
+      <Dialog
+        open
+        title={`Disable ${firstName(user)}?`}
+        onClose={onClose}
+        actions={
+          <>
+            <Button variant="quiet" onClick={() => setConfirming(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={busy} onClick={toggle}>
+              Disable user
+            </Button>
+          </>
+        }
+      >
+        <p className="meta">{firstName(user)} will be signed out and unable to log in until enabled again.</p>
       </Dialog>
     );
   }
@@ -73,16 +93,21 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
       actions={
         <>
           {user.email !== ownEmail && (
-            <Button variant="quiet" disabled={busy} onClick={() => setConfirming(true)}>
+            <Button disabled={busy} onClick={() => setConfirming("reset")}>
               Reset password
             </Button>
           )}
-          <Button variant="quiet" disabled={busy} onClick={toggle}>
+          <Button disabled={busy} onClick={() => (user.disabled ? void toggle() : setConfirming("disable"))}>
             {user.disabled ? "Enable" : "Disable"}
           </Button>
           <span className="spacer" />
           <Button variant="quiet" onClick={onClose}>Cancel</Button>
-          <Button variant="primary" disabled={busy || role === roleOf(user)} onClick={saveRole}>
+          <Button
+            variant="primary"
+            disabled={busy || role === roleOf(user)}
+            why={role === roleOf(user) ? "Change the role first." : undefined}
+            onClick={saveRole}
+          >
             Save role
           </Button>
         </>

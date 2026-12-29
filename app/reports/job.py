@@ -176,7 +176,8 @@ async def _attempt(run_id: int, job_id: Optional[int], model: Any, max_steps: Op
     logger.info("Run %s: the reports agent ended %s after %s steps in %.0f s, %s write(s), %s field(s) left.",
                 run_id, outcome.status, outcome.steps, seconds, deps.writes, left)
     if outcome.error:
-        logger.warning("Run %s: the reports agent's error: %s", run_id, outcome.error)
+        logger.warning("Run %s: the reports agent ended with %s; see the run's transcript.",
+                       run_id, outcome.error.split(":", 1)[0])
     if outcome.status == loop.STOPPED and stop_requested(run_id):
         _stage(run_id, job_id, setup, "stopped", STOPPED_SENTENCE)
         _event(run_id, job_id, "stopped", "The reports agent stopped on request. The fields saved so far are kept.")

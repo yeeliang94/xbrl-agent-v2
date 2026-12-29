@@ -2,8 +2,10 @@
 
 Used by `store.py` and nowhere else. These are the eight that
 `docs/agent-lessons.md` section 7 recommends as hard stops in code, for
-writes that would corrupt a filing, plus a ninth the owner added: a figure
-a person typed into the workbook is kept fixed against agents. Two input
+writes that would corrupt a filing, plus two the owner added: a figure
+a person typed into the workbook is kept fixed against agents (9), and a
+figure a person edited in the app is kept fixed against agents unless a
+comment specifically asks about that figure or line (10). Two input
 checks sit beside them (a value that is not a number, an overlong label).
 Each returns one plain sentence the caller can act on, or None. Anything
 merely unusual is accepted and can be flagged; it is not refused here.
@@ -141,5 +143,14 @@ def typed_in_workbook(origin: Optional[str], actor_kind: str, from_workbook: boo
     edits it too (its origin is then `person`), so the app and the filed workbook never disagree."""
     if (origin == "typed_in_workbook" or from_workbook) and actor_kind not in ("person", "import"):
         return ("A person typed this figure into the workbook, so leave a comment for the reviewer "
+                "rather than changing it.")
+    return None
+
+
+def person_edited(edited: bool, actor_kind: str, allowed: bool = False) -> Optional[str]:
+    """10. A figure a person edited in the app is kept fixed against agents unless a comment specifically
+    asks about that figure or line (owner, 28 December 2026)."""
+    if edited and actor_kind == "agent" and not allowed:
+        return ("A person edited this figure, so leave a comment for the reviewer "
                 "rather than changing it.")
     return None

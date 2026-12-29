@@ -81,7 +81,7 @@ export function useFilingGuidance(runId: number, company: string) {
       </div>
       {/* Reload stays: a start refused because someone else changed the guidance asks the person to reload it. */}
       <div className="bar guidance-actions">
-        <Button variant="quiet" disabled={!filing} onClick={() => setFiling("")}>Clear filing instructions</Button>
+        <Button disabled={!filing} onClick={() => setFiling("")}>Clear filing instructions</Button>
         <Button variant="quiet" onClick={() => refresh(n => n + 1)}>Reload conventions</Button>
       </div>
     </>}
