@@ -97,8 +97,12 @@ def status(conn, deps: NotesDeps) -> Status:
     matched: set[int] = set()
     for i, listed in enumerate(deps.notes_list):
         number = source.plain_number(listed["number"])
-        saved = [n for n in notes if (source.plain_number(n["number"]) == number if number
-                                      else n["title"].lower() == listed["title"].lower())]
+        if listed.get("opening"):   # placed under a title of the agent's own: known by its words
+            words = {b.id for b in spans[i]}
+            saved = [n for n in notes if words & {b["id"] for b in n["blocks"]}]
+        else:
+            saved = [n for n in notes if (source.plain_number(n["number"]) == number if number
+                                          else n["title"].lower() == listed["title"].lower())]
         here = [n for n in saved if n["field"]]
         matched.update(n["id"] for n in here)
         pages = f"p{listed['first_page']}" + (f"-{listed['last_page']}" if listed["last_page"] != listed["first_page"]

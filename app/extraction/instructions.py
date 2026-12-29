@@ -32,6 +32,9 @@ BRIEF = ("what you found and what the person should look at; the page and the fi
 
 # What belongs in a person's review list, given to every agent that can add to it. Agents used to comment on settled
 # choices, blanks the report explains and signs saved on purpose, and the few real questions were lost among them.
+UNSURE = ("unsure when you could be wrong in a way that changes the filing: another field or amount is as likely, and "
+          "the report does not settle it. A person checks each one by hand, so a choice the report supports is sure, "
+          "with the choice explained in the reason. A reason that asks a person to confirm something is unsure.")
 ASKING = ("A comment asks the person to decide something, and it costs their time, so leave one only when their "
           "answer could change what is filed, and say what they are deciding. What you settled belongs in the "
           "figure's reason, where it is read beside the figure: why this field, a sign saved the way the template "
@@ -107,7 +110,7 @@ keep the face figure whole in the field that covers it as a whole, and say in th
 is incomplete.
 - Every printed amount ends on a line. In mTool only lines are typed; totals, face rows included, are worked \
 out by its formulas, so an amount kept only on a total shows here but never reaches the filing. Where the \
-report gives one amount that the template splits further (land and buildings together, for example), do not \
+report, its notes included, gives one amount that the template splits further (land and buildings together, for example), do not \
 leave it off because no line matches it exactly: put it whole on the line that covers it best, and say in the \
 reason that the report does not split it.
 

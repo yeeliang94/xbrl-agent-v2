@@ -1291,3 +1291,39 @@ Seven comments, all checked against the code. In the app:
   can be wrong, and the full heading is the better evidence.
 
 The kit's part is in section 15 of `docs/evaluation-plan.md`.
+
+## Review safety (29 December 2026)
+
+A live run on Haiku showed four ways a person could miss something. The app held the right information each time and
+did not pass it on.
+
+- **Accept all approved a wrong figure.** The list now shows each line beside the field it was filed in, with the
+  agent's reason on hover. Accept all settles only the lines on screen, as they were
+  when read (by revision), and the toast has Undo. An agent that wants a
+  person to confirm a figure is told to mark it unsure, because a doubt written only in the reason was missed.
+- **A line whose note splits it was filed whole.** When a statement line is saved whole on one detail line, and a
+  note's table prints parts that add up to it, the save now names the page and the parts. It is advice, not a refusal.
+- **As printed left lines out.** It was built from saved figures alone. It now also shows the statement's other printed
+  lines from the page's transcription, as printed and not editable (`app/figures/printed_only.py`). The statement's own
+  pages come first, then the notes. A closing balance in changes in equity shows under its printed name.
+- **Company information printed above note 1 was reported missing.** The notes list is made from headings, and those
+  words had none. They now lead the list, so they are shown, placed and accounted for like any note.
+- **The fill window** says how many items are still for review and how many required fields are empty,
+  reported or not. It does not stop the fill.
+- **Known limits:** a saved line still shows the template's sign, which can differ from the printed one. A printed row
+  of the changes in equity that no figure was saved for is still not shown.
+
+**Live check on Haiku.** Six runs on the near-final agent code: Doc 2 four times (the last two after the split advice was
+reworded) and Doc 1 twice. Profit or loss, comprehensive income, cash flows and changes in equity matched the answer keys on
+all six, and so did both Doc 1 balance sheets. Doc 2's balance sheet matched on two of four: the other two filed renovation
+under office equipment, fixture and fittings. Both times it had its own item in For review and was not in Accept all.
+Company information was placed on every run. Runs cost $0.12 to $0.15, against $0.18 before.
+
+- **The split advice helps but does not settle it.** One agent followed it, one ignored it, and one split the line by
+  itself and still chose office fittings for renovation. That is a judgement about the field, so it stays with the reviewer.
+- **For review is not shorter:** 17 to 25 items a run, against 15 before on Doc 2. The first wording of when to be unsure
+  made agents flag far too much. It now asks for doubt only when another field or amount is as likely.
+- **Filled workbooks** for one run of each document had no problems in the Mac checker. Not opened in mTool on Windows.
+
+**Review:** big tier, with five specialists, Codex and an independent checker. 19 findings, none false. Fixed, apart from
+the limits above; split advice reading only side-by-side tables; and undo recalculating once per figure (about 0.17 seconds).

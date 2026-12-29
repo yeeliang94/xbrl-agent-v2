@@ -214,6 +214,9 @@
 .lab-btn .status { margin-block: calc((var(--leading) - var(--status-h)) / 2); }
 /* Digits end on the figure edge; a negative's closing bracket hangs in the 8 slot after it (.hang). */
 .cell-btn { padding: 0; justify-content: flex-end; }
+/* A printed line with no figure of its own is read, not chosen. */
+.grid td.v .cell-btn.cell-text { cursor: default; }
+.grid td.v:not(.sel) .cell-btn.cell-text:hover::before { background: none; }
 .hang { display: inline-block; width: var(--space-2); text-align: left; }
 .lab-btn > .lab-in { flex: 1; }
 .cell-btn[hidden] { display: none; }
@@ -311,11 +314,13 @@ button.nyi { cursor: pointer; }
 button.nyi:hover { background: var(--tint); }
 .nyi .dh { width: 100%; }
 .nyi-title { min-width: 0; }
-.alike { display: flex; flex-direction: column; gap: var(--space-2); }
-/* An alike group's Show each and Accept all are a group of their own: 24 under its row, and a 24 gap before the next item's row. */
+.alike { display: flex; flex-direction: column; gap: var(--space-4); }
+.alike-head, .alike-line { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); column-gap: var(--space-4); }
+.alike-head { color: var(--muted); }
+/* An alike group's Accept all is a group of their own: 24 under its row, and a 24 gap before the next item's row. */
 .nyi .bar { display: flex; align-items: center; gap: var(--space-2); margin-top: calc(var(--space-5) - var(--space-2)); }
 .nyi:has(> .bar):not(:last-child) { margin-bottom: var(--space-5); }
-.alike-line { display: flex; flex-direction: column; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; border-radius: var(--radius-sm); }
+.alike-line { width: 100%; border: 0; background: none; padding: 0; text-align: left; cursor: pointer; font: inherit; color: inherit; border-radius: var(--radius-sm); }
 .alike-line:hover span:first-child { text-decoration: underline; text-underline-offset: var(--underline-offset); }
 
 /* Activity: every agent in one list, then the picked agent's steps (prototypes/run-screen-prototype.html). */

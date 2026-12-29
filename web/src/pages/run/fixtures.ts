@@ -50,7 +50,7 @@ export const needs: NeedsYou = {
     { kind: "unsure", title: "Other receivables, this year", message: "Note 11 includes 42,000 due from a director.", statement: "SOFP", concept_uuid: "orecv", period: "CY", entity_scope: "Company", figure_id: 18 },
     {
       kind: "alike", title: "Check the field of 1 line", message: "For example “Cash and bank balances” filed as Cash and cash equivalents.", count: 1,
-      lines: [{ figure_id: 7, figure_ids: [7], printed_label: "Cash and bank balances", field_label: "Cash and cash equivalents", statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company" }],
+      lines: [{ figure_id: 7, figure_ids: [7], printed_label: "Cash and bank balances", field_label: "Cash and cash equivalents", reason: "The note calls it cash.", revisions: { 7: 3 }, statement: "SOFP", concept_uuid: "cash", period: "CY", entity_scope: "Company" }],
     },
   ],
   passed: 214,

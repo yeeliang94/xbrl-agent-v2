@@ -38,6 +38,15 @@ describe("Fill mTool workbook", () => {
     expect(within(dialog).getByRole("button", { name: "Fill workbook" })).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("says what is still for review and how many required fields are empty, before filling", async () => {
+    mockFetch({ ...NO_BOOK, "GET /api/runs/1/fills": { body: { fills: [] } } });
+    render(<FillDialog runId={1} open waiting={15} empty={2} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Fill mTool workbook" });
+    await within(dialog).findByText("No workbook chosen");
+    expect(within(dialog).getByText("For review").nextElementSibling).toHaveTextContent("15");
+    expect(within(dialog).getByText("Required fields left empty").nextElementSibling).toHaveTextContent("2");
+  });
+
   it("warns when a ready workbook is out of date after edits and keeps Check placements reachable", async () => {
     mockFetch({
       ...NO_BOOK,

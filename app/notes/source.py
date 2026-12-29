@@ -97,6 +97,9 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
              if b.data.get("type") in ("heading", "paragraph") and not _continued(b.data)]
     out: list[Optional[tuple[int, int]]] = []
     for note in notes:
+        if note.get("opening"):   # found by where it stands, not by a heading
+            out.append(tuple(note["opening"]))
+            continue
         best = title = None
         for b in lines:
             named = _named(b.data, note)
@@ -110,6 +113,35 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
             best = min(best or rank, rank)
         out.append(title if title and best[2] > note["first_page"] else best[2:] if best else None)
     return out
+
+
+OPENING_TITLE = "Text before the first note"
+
+
+def with_opening(contents: dict[int, dict], notes: list[dict]) -> list[dict]:
+    """The notes list, led by the words the notes print before the first listed note, when there are any.
+
+    A report often opens its notes with a paragraph on the company itself, with no number or heading. The list is
+    made from headings, so those words were in no note: nothing asked where they belong, and the required
+    corporate information field was reported missing in 17 of 30 saved Haiku filings of one report (29 December
+    2026). As an entry of the list they are shown, placed and accounted for like any note."""
+    at = starts(contents, notes)
+    first = min((a for a in at if a), default=None)
+    # A listed note whose heading was not found may hold these words itself.
+    if first is None or any(a is None and n["first_page"] <= first[0] for a, n in zip(at, notes)):
+        return notes
+    headers, before = page_headers(contents), []
+    for page in range(first[0], 0, -1):
+        if (contents.get(page) or {}).get("kind") != "notes":
+            break
+        before[:0] = [b for b in reading_order(contents, page, page) if (page, b.index) < first and b.id not in headers]
+    title = [i for i, b in enumerate(before) if b.page == before[0].page
+             and _words(b.data.get("text", "")) == _words((contents[b.page] or {}).get("title", ""))]
+    before = before[max(title, default=-1) + 1:]   # the letterhead and the page's own title stand above the words
+    if not any(b.data.get("type") != "heading" for b in before):
+        return notes
+    return [{"number": "", "title": OPENING_TITLE, "first_page": before[0].page, "last_page": before[-1].page,
+             "opening": (before[0].page, before[0].index)}, *notes]
 
 
 def note_spans(contents: dict[int, dict], notes: list[dict], page_count: int) -> list[list[Block]]:

@@ -27,7 +27,7 @@ from app.extraction import outline as outline_mod, outline_text, progress
 from app.extraction.agent import _answers
 from app.extraction.state import budgeted
 from app.guidance import framing
-from app.notes import briefing, coverage, figure_tools, instructions, last_year, look_tools, tools
+from app.notes import briefing, coverage, figure_tools, instructions, last_year, look_tools, source, tools
 from app.notes.state import NAME, PROSE_STATEMENT, NotesDeps, notes_outline
 from app.reading import store as reading
 from app.review import leave
@@ -124,10 +124,12 @@ def build_deps(run_id: int, session: str, *, job_id: Optional[int] = None, previ
                            "WHERE r.id = ?", (run_id,)).fetchone()
         notes_list = [dict(r) for r in conn.execute("SELECT number, title, first_page, last_page FROM run_notes "
                                                     "WHERE run_id = ? ORDER BY position", (run_id,))]
+        contents = reading.page_contents(conn, run_id)
+        notes_list = source.with_opening(contents, notes_list)
         outline = notes_outline(outline_mod.build_numeric_notes(conn, family), run_note_fields(conn, run_id))
         deps = NotesDeps(run_id=run_id, pdf_path=str(path), page_count=total,
                          setup_version=fields.setup_version(conn, run_id),
-                         contents=reading.page_contents(conn, run_id), family=family, outline=outline,
+                         contents=contents, family=family, outline=outline,
                          session=session, name=name or session, label=label, max_steps=max_steps or MAX_STEPS[session],
                          job_id=job_id, notes_list=notes_list, group=frozenset(group),
                          previews=previews if previews is not None else {})

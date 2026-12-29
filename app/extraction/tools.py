@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
-from typing import Literal, Optional
+from typing import Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -24,6 +24,7 @@ from app.scope.fields import STALE_SETUP, setup_changed, statement_words
 from app.catalog import definitions
 from app.extraction import feedback, outline_text
 from app.extraction.grid import Column, Row
+from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING, TOTAL
 from app.extraction.state import NAME, FiguresDeps
 from app.figures import store
@@ -52,10 +53,12 @@ def _saved(deps: FiguresDeps, entity: Optional[str] = None) -> dict[tuple[str, s
         return store.current_figures(conn, deps.run_id, entity or deps.entity)
 
 
-def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], entity: str = "") -> list[str]:
-    """The advice after a save, each point once per field and entity until that field's value changes."""
+def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], entity: str = "",
+                more: Sequence[tuple[str, str]] = ()) -> list[str]:
+    """The advice after a save and `more` (field, point), each point once per field and entity until that field's
+    value changes."""
     out = []
-    for fid, point in feedback.advice(deps.outline, saved, written, deps.periods):
+    for fid, point in [*feedback.advice(deps.outline, saved, written, deps.periods), *more]:
         uuid = deps.outline.fields[fid].concept_uuid
         now = tuple(((saved.get((uuid, p)) or {}).get("value"), (saved.get((uuid, p)) or {}).get("stated_value"))
                     for p in deps.periods)
@@ -65,6 +68,18 @@ def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], 
         deps.advised[key] = now
         out.append(point)
     return list(dict.fromkeys(out))
+
+
+def _split_points(deps: FiguresDeps, planned: list[tuple[str, str, store.FigureWrite]],
+                  saved: set[tuple[str, str]]) -> list[tuple[str, str]]:
+    """(field, point) for a line just saved whole that the notes break down. One year is enough to look."""
+    out: dict[str, str] = {}
+    for fid, period, write in planned:
+        if (fid, period) in saved and fid not in out:
+            point = feedback.split_point(deps.outline, fid, write, deps.note_rows())
+            if point:
+                out[fid] = point
+    return list(out.items())
 
 
 def _unknown(deps: FiguresDeps, fid: str) -> str:
@@ -236,7 +251,7 @@ class FigureSave(BaseModel):
                                   "checks compare it with the template's own sum. It is a record only: "
                                   "mTool works every total out with its formula, so a total's amount is "
                                   "filed only through the lines under it.")
-    certainty: Literal["sure", "unsure"] = "sure"
+    certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field, and the arithmetic of any sum.")
 
 
@@ -334,7 +349,8 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
         deps.writes += 1
     refused = len(planned) - len(saved_now)
     head = _head(len(saved_now), len(planned), refused, compared_now)
-    points = _new_points(deps, _saved(deps, entity), saved_now, entity) if saved_now else []
+    points = _new_points(deps, _saved(deps, entity), saved_now, entity,
+                         _split_points(deps, planned, set(saved_now))) if saved_now else []
     said = (f"Saved {counted(len(saved_now), 'figure')}{f', {refused} refused' if refused else ''}." if planned or not kept
             else head)
     deps.event("saved", clean_note(note) or said,

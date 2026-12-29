@@ -18,7 +18,7 @@ from typing import Iterable, Literal, Optional
 
 from pydantic import BaseModel, Field
 
-from app.reading.printed import PrintedRow, find_row, holds, normalise, printed_rows, same_line
+from app.reading.printed import PrintedRow, locate, normalise, printed_rows, same_line
 
 
 class CoverageLine(BaseModel):
@@ -57,33 +57,18 @@ class SavedLine:
     amount: Optional[float]
 
 
-def _row_of(line: SavedLine, printed: dict[int, list[Printed]]) -> Optional[Printed]:
-    """The printed line a saved line stands for: by its wording on its page, else by an amount only one line of
-    the page prints (an equity balance is often named after its column), else on another statement page by both."""
-    here = printed.get(line.page, [])
-    row = find_row([p.row for p in here], line.label, [line.amount])
-    if row is None and line.amount:
-        held = [p.row for p in here if holds(p.row, line.amount)]
-        row = held[0] if len(held) == 1 else None
-    if row is not None:
-        return next(p for p in here if p.row is row)
-    for page, others in printed.items():
-        row = find_row([p.row for p in others], line.label, [line.amount]) if page != line.page else None
-        if row is not None and line.amount and holds(row, line.amount):
-            return next(p for p in others if p.row is row)
-    return None
-
-
 def from_figures(printed: list[Printed], saved: Iterable[SavedLine]) -> tuple[list[CoverageLine], list[Printed]]:
     """(what the saved figures account for, the printed lines no saved figure stands for). A saved line that
     fits no printed line is kept under its own label and page: it still says what was filled."""
     by_page: dict[int, list[Printed]] = {}
     for p in printed:
         by_page.setdefault(p.page, []).append(p)
+    rows_of = {page: [p.row for p in here] for page, here in by_page.items()}
     fields: dict[tuple, list[str]] = {}
     found: set[int] = set()
     for line in saved:
-        at = _row_of(line, by_page)
+        where = locate(rows_of, line.page, line.label, [line.amount])
+        at = next(p for p in by_page[where[0]] if p.row is where[1]) if where else None
         if at is not None:
             found.add(at.order)
         key = (at.order, at.label, at.page) if at is not None else (len(printed), line.label, line.page)

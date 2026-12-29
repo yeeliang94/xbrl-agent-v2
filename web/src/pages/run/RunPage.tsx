@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { forgetSaved, saving, useSaving } from "../../saving";
 import { swap } from "../../swap";
-import { ApiError, api, errorMessage, type User } from "../../api";
+import { ApiError, api, errorMessage, type AlikeLine, type User } from "../../api";
 import { Button } from "../../components/Button";
 import { QuestionCard } from "../../components/QuestionCard";
 import { PageDialog } from "../../components/PagePicture";
@@ -222,6 +222,26 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   const shownTab = tab ?? "needs";
 
   let body = null;
+  // The alike lines on screen are accepted at once, with Undo in the toast (docs/design.md, "Undo for small things").
+  const acceptAlike = (shown: AlikeLine[]) =>
+    act(async () => {
+      const { accepted } = await api.acceptAlike(runId, Object.assign({}, ...shown.map((line) => line.revisions)));
+      const count = shown.filter((line) => line.figure_ids.some((id) => id in accepted)).length;
+      if (!count) return toast({ text: "Nothing accepted, because these lines have changed. Check them again." });
+      const lines = `${count} ${count === 1 ? "line" : "lines"}`;
+      toast({
+        text: `${lines} accepted.`,
+        undo: async () => {
+          try {
+            await api.undoAcceptAlike(runId, Object.values(accepted));
+            await data.refresh();
+            toast({ text: `${lines} back for review.` });
+          } catch (failure) {
+            toast({ text: errorMessage(failure) });
+          }
+        },
+      });
+    });
   // On the Checks page the failed checks are listed already, so Needs you keeps only the rest.
   const sideNeeds = section === "checks" && needs ? { ...needs, items: needs.items.filter((i) => i.kind !== "failed_check") } : needs;
   // The figure or note open from For review, and its place in that list.
@@ -236,7 +256,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
   };
 
   if (shownTab === "needs") {
-    body = <NeedsYouTab needs={sideNeeds} extracting={extracting} busy={busy} onOpen={open} onAcceptAlike={() => act(() => api.acceptAlike(runId))} others={(sideNeeds?.items.length ?? 0) < (needs?.items.length ?? 0)} onClear={clear} />;
+    body = <NeedsYouTab needs={sideNeeds} extracting={extracting} busy={busy} onOpen={open} onAcceptAlike={acceptAlike} others={(sideNeeds?.items.length ?? 0) < (needs?.items.length ?? 0)} onClear={clear} />;
   } else if (shownTab === "comments") {
     body = <CommentsTab runId={runId} comments={comments} rounds={rounds} report={report} working={roundWorking} onOpen={open} onChanged={data.refresh} layouts={layouts} first={firstComment} />;
   } else if (shownTab === "activity") {
@@ -430,7 +450,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
         </SidePanel>
       </div>
       <TracesDialog runId={runId} open={traces} onClose={() => setTraces(false)} />
-      <FillDialog runId={runId} open={filling} onClose={() => setFilling(false)} />
+      <FillDialog runId={runId} open={filling} waiting={needs && queueOf(needs.items).length} empty={mapMissing.length} onClose={() => setFilling(false)} />
       {code && <RedoDialog runId={runId} statement={code} name={statementName(code, layouts[code])} open={redoAsked} onClose={() => setRedoAsked(false)} onStarted={data.refresh} />}
       <PageDialog runId={runId} page={page} onClose={() => setPage(null)} />
     </>

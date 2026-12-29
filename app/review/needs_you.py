@@ -77,7 +77,8 @@ def alike_lines(conn: sqlite3.Connection, run_id: int, fields: _Fields) -> list[
     lines, commented = unlike.Lines(conn, run_id, fields.family), _commented(conn, run_id)
     for r in conn.execute(
             # An Unsure figure or one with a sign question stays its own item: accepting a name never settles it.
-            "SELECT f.id, f.concept_uuid, f.period, f.entity_scope, f.dimension_key, l.printed_label, l.page FROM figures f "
+            "SELECT f.id, f.concept_uuid, f.period, f.entity_scope, f.dimension_key, f.reason, f.revision, "
+            "l.printed_label, l.page FROM figures f "
             "JOIN figure_lines l ON l.figure_id = f.id WHERE f.run_id = ? AND COALESCE(f.value, 0) != 0 "
             "AND f.status != 'not_disclosed' AND f.origin = 'agent' AND f.certainty = 'sure' "
             "AND f.sign_question = 0 ORDER BY f.id, l.id", (run_id,)):
@@ -92,17 +93,23 @@ def alike_lines(conn: sqlite3.Connection, run_id: int, fields: _Fields) -> list[
         if out and out[-1]["figure_id"] == r["id"]:
             continue   # one entry per figure, from its first differing line
         out.append({"figure_id": r["id"], "printed_label": r["printed_label"], "field_label": concept.plain_label,
-                    "dimension_key": r["dimension_key"], **{k: v for k, v in fields.where(r["concept_uuid"], r["period"], r["entity_scope"],
+                    "reason": r["reason"], "revision": r["revision"], "dimension_key": r["dimension_key"],
+                    **{k: v for k, v in fields.where(r["concept_uuid"], r["period"], r["entity_scope"],
                                                      r["id"]).items() if k != "figure_id"}})
     return out
 
 
 def _by_line(alike: list[dict]) -> list[dict]:
-    """One entry per printed line and field, however many years it holds: this year's, with every figure's id."""
+    """One entry per printed line and field, however many years it holds: this year's, with every figure's id and
+    revision, and each different reason."""
     out: dict[tuple, dict] = {}
     for a in sorted(alike, key=lambda a: a["period"] != "CY"):
         key = (a["concept_uuid"], a["entity_scope"], a["dimension_key"], unlike.plain(a["printed_label"]))
-        out.setdefault(key, {**a, "figure_ids": []})["figure_ids"].append(a["figure_id"])
+        line = out.setdefault(key, {**a, "figure_ids": [], "revisions": {}})
+        line["figure_ids"].append(a["figure_id"])
+        line["revisions"][a["figure_id"]] = a["revision"]
+        if a["reason"] not in line["reason"]:
+            line["reason"] = f"{line['reason']} {a['reason']}".strip()
     return sorted(out.values(), key=lambda a: min(a["figure_ids"]))
 
 
@@ -332,9 +339,26 @@ def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email:
     return figure
 
 
-def accept_alike(conn: sqlite3.Connection, run_id: int, email: str) -> dict:
-    """Confirm every alike line at once: a "confirm" history row each, so they leave the list."""
-    actor = store.Actor("person", email)
+def accept_alike(conn: sqlite3.Connection, run_id: int, email: str, seen: dict[int, int]) -> dict:
+    """Confirm the alike figures the person has `seen`, by id and revision: a "confirm" history row each, so they
+    leave the list. One that joined the list or changed since stays in it. `accepted` holds each figure's history
+    row, for Undo."""
+    actor, accepted = store.Actor("person", email), {}
     for line in alike_lines(conn, run_id, _Fields(conn, run_id)):
-        store.confirm_figure(conn, run_id, line["figure_id"], actor, settle=False)
+        if seen.get(line["figure_id"]) == line["revision"]:
+            store.confirm_figure(conn, run_id, line["figure_id"], actor, settle=False)
+            accepted[line["figure_id"]] = store.latest_change(conn, run_id, line["figure_id"])
+    return {**needs_you(conn, run_id), "accepted": accepted}
+
+
+def undo_accept(conn: sqlite3.Connection, run_id: int, email: str, accepted: Sequence[int]) -> dict:
+    """Take an Accept all back: each of its figures waits in the list again. Refused, changing nothing, when one
+    has changed since."""
+    actor = store.Actor("person", email)
+    for history_id in accepted:
+        row = conn.execute("SELECT figure_id, action, actor_kind FROM figure_history WHERE run_id = ? AND id = ?",
+                           (run_id, history_id)).fetchone()
+        if row is None or row["action"] != "confirm" or row["actor_kind"] != "person":
+            raise store.Refused("There is no such acceptance in this run's history.")
+        store.undo_change(conn, run_id, row["figure_id"], history_id, actor)
     return needs_you(conn, run_id)

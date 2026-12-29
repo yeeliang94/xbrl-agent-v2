@@ -161,7 +161,7 @@ export function StatementGrid({ statement, order, filter, onOrder, onFilter, com
             caption={name}
             labels={(row) => row.label}
             ruled={(row) => ruled(row, order)}
-            final={(row) => last !== null && row.kind === "total" && row.concept_uuid === last.concept_uuid}
+            final={(row) => last !== null && row.kind === "total" && row.concept_uuid === last.concept_uuid && row.page === last.page && row.print_order === last.print_order}
             isOn={(row, column) => picked?.row === row && picked.column.key === column.key}
             cellMarked={(row, column) => cellPlaces(statement, row, column).some(marks.cell)}
             cellUnsure={(row, column) => isUnsure(row, column.key)}

@@ -193,7 +193,7 @@ def test_the_alike_group_counts_lines_not_figures(signed_in):
     assert alike["kind"] == "alike" and len(alike["lines"]) == 1
     assert len(alike["lines"][0]["figure_ids"]) == 2 and alike["lines"][0]["period"] == "CY"
     assert alike["count"] == 1 and alike["title"] == "Check the field of 1 line"
-    after = signed_in.post(f"/api/runs/{run_id}/needs-you/alike/accept").json()   # both years at once
+    after = signed_in.post(f"/api/runs/{run_id}/needs-you/alike/accept", json={"seen": alike["lines"][0]["revisions"]}).json()   # both years
     assert "alike" not in [i["kind"] for i in after["items"]]
 
 

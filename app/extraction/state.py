@@ -16,6 +16,7 @@ from app.agents.budget import WARN_AT, budget_note, budgeted  # noqa: F401 - the
 from app.agents.pages import PageSource
 from app.catalog.lookup import RunFamily
 from app.extraction.outline import Outline
+from app.reading.printed import PrintedRow, printed_rows
 from app.runs.events import add_event
 
 logger = logging.getLogger(__name__)
@@ -52,6 +53,7 @@ class FiguresDeps(PageSource):
     kept_by_person: set = field(default_factory=set)
     warned: set = field(default_factory=set)
     advised: dict = field(default_factory=dict)   # advice point -> the field's value when it was given
+    rows_of_notes: Optional[list] = None  # `note_rows`, once read
     resume: Any = None                    # how this run is taken up after an interruption (app/agents/resume.py)
     actor_name: str = NAME                # who the figure store records for this agent's writes
     source: str = NAME                    # the events' source
@@ -64,6 +66,13 @@ class FiguresDeps(PageSource):
     @property
     def periods(self) -> tuple[str, ...]:
         return self.family.periods
+
+    def note_rows(self) -> list[tuple[int, PrintedRow]]:
+        """Every row with amounts that the notes' tables print, with its page. Read once."""
+        if self.rows_of_notes is None:
+            self.rows_of_notes = [(page, row) for page, content in sorted(self.contents.items())
+                                  if (content or {}).get("kind") == "notes" for row in printed_rows(content)]
+        return self.rows_of_notes
 
     def owns(self, f: Any) -> bool:
         """Whether a field belongs to a statement this run fills."""

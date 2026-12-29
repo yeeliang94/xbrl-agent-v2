@@ -127,7 +127,11 @@ export const api = {
   round: (id: number, roundId: number) => request<{ round: Round; report: RoundReport }>("GET", `${runPath(id)}/rounds/${roundId}`),
   stopRound: (id: number, roundId: number) => request<{ round: Round }>("POST", `${runPath(id)}/rounds/${roundId}/stop`).then((r) => r.round),
   needsYou: (id: number) => request<NeedsYou>("GET", `${runPath(id)}/needs-you`),
-  acceptAlike: (id: number) => request<NeedsYou>("POST", `${runPath(id)}/needs-you/alike/accept`),
+  /** Accepts the alike figures the person has seen (id to revision). `accepted` holds each one's history row, which
+   * undoAcceptAlike takes back. */
+  acceptAlike: (id: number, seen: Record<string, number>) =>
+    request<NeedsYou & { accepted: Record<string, number> }>("POST", `${runPath(id)}/needs-you/alike/accept`, { seen }),
+  undoAcceptAlike: (id: number, accepted: number[]) => request<NeedsYou>("POST", `${runPath(id)}/needs-you/alike/undo`, { accepted }),
   question: (id: number) => request<{ question: ScopeQuestion | null }>("GET", `${runPath(id)}/question`).then((r) => r.question),
   questions: (id: number) => request<{ questions: ScopeQuestion[] }>("GET", `${runPath(id)}/questions`).then((r) => r.questions),
   answerQuestion: (id: number, questionId: number, answer: { choice: number } | { text: string }) =>

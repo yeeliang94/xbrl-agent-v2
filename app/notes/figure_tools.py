@@ -20,6 +20,7 @@ from app.utils.words import counted
 from app.agents import pages
 from app.catalog import lookup
 from app.catalog.dimensions import CATEGORY_SHEETS, DimensionError, instance_key, numeric_category_catalog
+from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING
 from app.extraction.tools import PrintedLine
 from app.figures import store
@@ -57,7 +58,7 @@ class NoteFigure(BaseModel):
     category: Optional[str] = Field(default=None, description="The share class or related-party category, by its "
                                                               "member name as listed; leave it out for the total.")
     lines: list[PrintedLine] = Field(description="The printed line or lines this figure comes from.")
-    certainty: Literal["sure", "unsure"] = "sure"
+    certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field and category, and any sum.")
 
 

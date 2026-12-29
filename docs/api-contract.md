@@ -198,6 +198,14 @@ sentence>"}` and saves nothing. The refusals are listed below.
   column the row leaves blank. The row's `status` covers all of them. A
   field holding a different non-nil amount stays a row of its own: merging
   never hides an amount (a nil field is named in `other_fields`).
+- In report order a line of the statement's own pages that no saved figure
+  stands for is a row too, with `printed_only: true`. Its cells hold the
+  amounts as the page prints them, sign included, with `figure_id` null and
+  nothing writable; `concept_uuid`, `sheet` and `row` are null, and `kind`
+  is `"line"` (the browser reads a total from the wording). A line whose
+  years cannot be told from its table is left out, and so is a printed row
+  of the changes in equity that no figure was saved for. The
+  statement's own pages come before the note pages its figures cite.
 - In template order every template line is a row, the face sheet first,
   then its sub-sheet, including lines with no figure.
 - Equity statement rows also carry `entity_scope` and `period`; each block
@@ -1457,7 +1465,8 @@ a line or the statement.
 | Route | Returns |
 |---|---|
 | `GET /api/runs/{run_id}/needs-you` | `{"items": NeedsYouItem[], "passed": 214}` |
-| `POST /api/runs/{run_id}/needs-you/alike/accept` | the same, after the alike lines are confirmed |
+| `POST /api/runs/{run_id}/needs-you/alike/accept` `{"seen": {"7": 3, "8": 3}}` | the same plus `"accepted": {"7": 901, "8": 902}`, each figure's history row, after those alike lines are confirmed. `seen` is each figure's revision as the person was shown it (`revisions` on the line): one that joined or changed since stays in the list |
+| `POST /api/runs/{run_id}/needs-you/alike/undo` `{"accepted": [901, 902]}` | the same, after that acceptance is taken back. 422, changing nothing, when one of its figures has changed since |
 
 Items come in this order: failed checks, Unsure figures, Unsure report
 fields, open agent comments, (notes to check and unplaced notes, from step
@@ -1477,7 +1486,7 @@ fields, open agent comments, (notes to check and unplaced notes, from step
 {"kind": "alike", "title": "Check the field of 12 lines",
  "message": "For example “Cash and bank balances” filed as Cash and cash equivalents.", "count": 12,
  "lines": [{"figure_id": 7, "figure_ids": [7, 8], "printed_label": "Cash and bank balances", "field_label": "Cash and cash equivalents",
-            "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company"}]}
+            "reason": "<the agent's reason, each year's when they differ>", "revisions": {"7": 3, "8": 3}, "statement": "SOFP", "concept_uuid": "…", "period": "CY", "entity_scope": "Company"}]}
 ```
 
 - A failed check is one whose status is `"failed"`. Its figure is the one

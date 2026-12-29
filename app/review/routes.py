@@ -7,6 +7,7 @@ from typing import Any, Callable, Optional
 
 from fastapi import APIRouter, Body, Depends, Query
 from fastapi.responses import JSONResponse, Response
+from pydantic import BaseModel
 
 from app import db
 from app.auth.deps import current_user
@@ -132,11 +133,25 @@ def stop_round(run_id: int, round_id: int, user: User = Depends(current_user)):
 
 # Needs you --------------------------------------------------------------------
 
+class AcceptBody(BaseModel):
+    seen: dict[int, int]   # the alike figures on the person's screen: id to revision
+
+
+class UndoAcceptBody(BaseModel):
+    accepted: list[int]    # the history rows Accept all answered
+
+
+
 @router.get("/needs-you")
 def get_needs_you(run_id: int, user: User = Depends(current_user)):
     return _do(run_id, user, lambda conn, run: needs_you.needs_you(conn, run_id), write=False)
 
 
 @router.post("/needs-you/alike/accept")
-def accept_alike(run_id: int, user: User = Depends(current_user)):
-    return _do(run_id, user, lambda conn, run: needs_you.accept_alike(conn, run_id, user.email))
+def accept_alike(run_id: int, body: AcceptBody, user: User = Depends(current_user)):
+    return _do(run_id, user, lambda conn, run: needs_you.accept_alike(conn, run_id, user.email, body.seen))
+
+
+@router.post("/needs-you/alike/undo")
+def undo_accept(run_id: int, body: UndoAcceptBody, user: User = Depends(current_user)):
+    return _do(run_id, user, lambda conn, run: needs_you.undo_accept(conn, run_id, user.email, body.accepted))
