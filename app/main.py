@@ -97,7 +97,8 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
 
     @app.middleware("http")
     async def confirm_azure_write(request, call_next):
-        if not app.state.azure_copies or request.method not in ("POST", "PATCH", "PUT", "DELETE"):
+        if (not app.state.azure_copies or request.method not in ("POST", "PATCH", "PUT", "DELETE")
+                or not request.url.path.startswith("/api/")):
             return await call_next(request)
         if not await asyncio.to_thread(copies.can_write):
             return JSONResponse({"detail": "The server is changing. Reload before saving."}, status_code=503)

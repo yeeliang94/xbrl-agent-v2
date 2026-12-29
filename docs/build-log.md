@@ -1500,3 +1500,20 @@ Not taken: joining a fill's steps into one worker call (jobs now wait, which was
 worker prints (it can quote the document); a refused request filling the log (tried: it writes nothing); saved settings
 of the wrong kind (only a hand-edited database has them, and the limits check their own).
 
+
+**Second review round** (Codex and Gemini Neon, after the fixes above). Fixed:
+
+- Issuing the start-up admin's temporary password again left whoever was signed in with the old one signed in, free to
+  choose the new password. Setting a password now always ends the account's sessions, in `store.set_password`.
+- The investigating agent, the notes agent and the reviewer read a workbook on the thread that serves everyone. They no
+  longer do, and `file_worker.run` refuses to work there, so a new one is found by its first test.
+- All file workers together now share 70% of the machine's memory. Before, each could take half. There are two workers
+  under 4 GB.
+- A starting workbook replaced while its setup is being confirmed gets "confirm again" (409), instead of being read while
+  nobody else can save.
+- A filled workbook that fails its last check is deleted.
+
+Not taken: letting emails longer than 254 characters sign in (no real address is); a cap on open connections in the
+start command (it would turn everyone away, not only the attacker); caching the owner check before a save (a sign-in
+writes to the database, so it needs the check; paths outside `/api/` now skip it); accepting only known mTool templates
+(the owner's templates vary, so the app warns instead).

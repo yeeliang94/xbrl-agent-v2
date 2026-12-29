@@ -188,32 +188,33 @@ def read_ahead(conn: sqlite3.Connection, run_id: int, family: RunFamily, setup: 
     row = _row(conn, run_id)
     if row is None or row["imported_at"]:
         return None
-    return Ahead(row["sha256"], family, setup, *workbook.plan_import(conn, family, str(path_of(conn, run_id)), setup))
+    try:
+        return Ahead(row["sha256"], family, setup, *workbook.plan_import(conn, family, str(path_of(conn, run_id)), setup))
+    except workbook.Refused as exc:
+        logger.info("Run %s: starting workbook refused: %s", run_id, exc)
+        raise
 
 
-def import_at_confirm(conn: sqlite3.Connection, run_id: int, ahead: Optional[Ahead] = None) -> Optional[dict]:
+class ChangedMeanwhile(workbook.Refused):
+    """The workbook or the setup is no longer what `read_ahead` read."""
+
+
+def import_at_confirm(conn: sqlite3.Connection, run_id: int, ahead: Optional[Ahead]) -> Optional[dict]:
     """Import the starting workbook's figures against the confirmed setup, in the caller's transaction.
     Returns the import's summary, or None when the run has no starting workbook. Raises `workbook.Refused`.
-    A workbook already imported is not imported again. `ahead` saves reading it here, when it is still about
-    this workbook and this setup."""
+    A workbook already imported is not imported again. The file is never read here, where nobody else can save:
+    when `ahead` is not about this workbook and this setup, the person confirms again."""
     row = _row(conn, run_id)
     if row is None:
         return None
     if row["imported_at"]:
         return json.loads(row["import_json"])
     logger.info("Run %s: starting workbook import start.", run_id)
-    try:
-        path = path_of(conn, run_id)
-        family = run_family(conn, run_id)
-        setup = conn.execute("SELECT unit, year_end FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
-        setup = dict(setup) if setup else {}
-        if ahead is not None and ahead[:3] == (row["sha256"], family, setup):
-            plan, said = ahead.plan, ahead.said
-        else:
-            plan, said = workbook.plan_import(conn, family, str(path), setup)
-    except workbook.Refused as exc:
-        logger.info("Run %s: starting workbook refused: %s", run_id, exc)
-        raise
+    setup = conn.execute("SELECT unit, year_end FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
+    if ahead is None or ahead[:3] != (row["sha256"], run_family(conn, run_id), dict(setup) if setup else {}):
+        logger.info("Run %s: the starting workbook changed while the setup was confirmed.", run_id)
+        raise ChangedMeanwhile("The starting workbook changed while you were confirming. Check it, then confirm again.")
+    plan, said = ahead.plan, ahead.said
     # Totals first: a typed total then keeps its amount whatever its lines add up to.
     ordered = sorted(plan.figures, key=lambda p: not p.total)
     results = figures.import_figures(conn, run_id, [

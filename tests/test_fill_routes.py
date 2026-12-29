@@ -10,6 +10,7 @@ import pytest
 from app import db
 from app.jobs import queue, worker
 from app.runs.events import list_events
+from app.utils.paths import output_dir
 from tests.conftest import OWNER, login
 from tests.mtool_fill_helpers import GENUINE, matching_run, seed_input_figures
 
@@ -140,7 +141,8 @@ async def test_any_failure_after_the_fill_begins_marks_it_failed(client, run_id,
             raise RuntimeError("database is locked (internal detail)")
         return add_event(source, kind, *args, **kwargs)
 
-    def failing_fill(*args, **kwargs):
+    def failing_fill(run, template, output):
+        output.write_bytes(b"filled, then it could not be read back")
         if where == "plain_sentence":
             raise FillError("There is no such run, or its setup is not confirmed.")
         raise KeyError("internal detail")
@@ -155,6 +157,7 @@ async def test_any_failure_after_the_fill_begins_marks_it_failed(client, run_id,
 
     got = client.get(f"/api/runs/{run_id}/fills/{fill['id']}").json()["fill"]
     assert got["job_status"] == "failed"
+    assert not list(output_dir().rglob("filled-*"))
     if where == "plain_sentence":
         assert got["error"] == "There is no such run, or its setup is not confirmed."
     else:

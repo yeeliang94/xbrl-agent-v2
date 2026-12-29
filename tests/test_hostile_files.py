@@ -299,6 +299,7 @@ def test_a_wild_span_is_capped_in_the_page_and_in_a_note():
     grid = _in(3, lambda: table_grid(html))                 # as stored before the cap
     assert [cell for cell in grid.rows[0] if cell] == ["A", "B"] and len(grid.rows[0]) == 101
     assert (cell_span("²"), cell_span("0"), cell_span(None), cell_span("9" * 5000)) == (1, 1, 1, 100)
+    assert cell_span("0" * 5000 + "2") == 2
     assert cell_span("\u0660\u0660\u0660") == 1             # zeros of another script
     problems = read_table('<table><tr><td colspan="\u0660">A</td></tr></table>')[2]
     assert "must be a whole number of 1 or more" in problems[0]

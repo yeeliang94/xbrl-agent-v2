@@ -46,15 +46,13 @@ from typing import Any, Callable, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
-WORKERS = 2 if os.cpu_count() == 1 else 3
-SLOW_WORKERS = WORKERS - 1       # uploads and workbooks never take every place, so pages are still drawn
 WAIT_SECONDS = 60                # how long a request waits for a place
 JOB_WAIT_SECONDS = 3600          # how long a background job does
 MAX_WAITING = 6                  # whole files waiting for a place; each holds a thread every other request needs too
 JOBS_EACH = 500                  # then a fresh worker takes over, giving back what the libraries leaked
 MEMORY_BYTES = 2 * 1024 ** 3     # at most, on a machine with plenty
-MEMORY_SHARE = 0.5               # of the machine's memory, on a smaller one
-LEAST_MEMORY = 768 * 1024 ** 2   # the largest genuine workbook tried took 345 MB
+MEMORY_SHARE = 0.7               # of the machine's memory, for all workers together
+LEAST_MEMORY = 512 * 1024 ** 2   # the largest genuine workbook tried took 345 MB
 GROWN = 300 * 1024 ** 2          # a worker holding more than this after a job is replaced; most hold 150 to 180
 MAX_ANSWER = 512 * 1024 ** 2
 _GRACE = 5                       # a worker ends itself this long after its deadline, if nobody killed it
@@ -62,6 +60,21 @@ _SIZE = struct.Struct(">Q")
 _KEPT_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "WINDIR",
              "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8")
 
+
+def _machine_memory() -> int:
+    """The machine's memory, or the container's when it is held to less."""
+    found = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")] if hasattr(os, "sysconf") else []
+    for place in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            found.append(int(Path(place).read_text()))
+        except (OSError, ValueError):    # not there, or "max"
+            pass
+    return min(found, default=MEMORY_BYTES * 4)
+
+
+# Two on a small machine, so each still has room for a large workbook.
+WORKERS = 2 if os.cpu_count() == 1 or _machine_memory() < 2 * MEMORY_BYTES else 3
+SLOW_WORKERS = WORKERS - 1       # uploads and workbooks never take every place, so pages are still drawn
 IN_WORKER = False                # true inside a worker, where every call runs in place
 
 
@@ -229,6 +242,14 @@ def patient() -> Iterator[None]:
         _wait.reset(token)
 
 
+def _on_event_loop() -> bool:
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return False
+    return True
+
+
 async def in_thread(function: Callable, *args: Any, **kwargs: Any) -> Any:
     """`asyncio.to_thread` for a function that waits for a file worker, in threads kept for that."""
     call = functools.partial(contextvars.copy_context().run, function, *args, **kwargs)
@@ -245,6 +266,8 @@ def run(function: Callable, *args: Any, seconds: float, refusals: tuple[type[Exc
     free. `slow` is for whole files: such calls never take the last place."""
     if IN_WORKER:
         return function(*args, **kwargs)
+    if _on_event_loop():
+        raise RuntimeError(f"{_name(function)} would hold up the whole server here. Call it through `in_thread`.")
     patience = _wait.get()
     ends = time.monotonic() + (patience or WAIT_SECONDS)
     gates = [_slow_places, _places] if slow else [_places]
@@ -303,19 +326,8 @@ def in_worker(*, seconds: float, refusals: tuple[type[Exception], ...] = (), slo
 
 # Inside a worker ---------------------------------------------------------------
 
-def _machine_memory() -> int:
-    """The machine's memory, or the container's when it is held to less."""
-    found = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
-    for place in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
-        try:
-            found.append(int(Path(place).read_text()))
-        except (OSError, ValueError):    # not there, or "max"
-            pass
-    return min(found)
-
-
 def memory_limit(machine: int) -> int:
-    return int(min(MEMORY_BYTES, max(LEAST_MEMORY, machine * MEMORY_SHARE)))
+    return int(min(MEMORY_BYTES, max(LEAST_MEMORY, machine * MEMORY_SHARE / WORKERS)))
 
 
 def _limit_memory() -> None:
@@ -323,7 +335,9 @@ def _limit_memory() -> None:
         import resource
 
         # What it writes to. RLIMIT_AS would also count libraries and address space that is only set aside.
+        hard = resource.getrlimit(resource.RLIMIT_DATA)[1]
         limit = memory_limit(_machine_memory())
+        limit = limit if hard == resource.RLIM_INFINITY else min(limit, hard)
         resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
 
 

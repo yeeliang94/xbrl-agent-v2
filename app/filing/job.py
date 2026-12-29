@@ -46,6 +46,7 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         logger.info("Fill id %s is not waiting (it ended already); nothing to do.", fill_id)
         return
     run_id = int(row["run_id"])
+    output = None
     # From here on every failure marks the fill failed: nothing leaves it "filling".
     try:
         logger.info("Run %s: mTool fill %s starts.", run_id, fill_id)
@@ -74,6 +75,8 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
             logger.exception("Run %s: mTool fill %s is ready but its done event was not written.", run_id, fill_id)
         _investigate_if_needed(fill_id, run_id, report)
         return
+    if output is not None:      # a workbook that could not be checked is not kept
+        (output_dir() / output).unlink(missing_ok=True)
     receipts.failed(fill_id, sentence)
     add_event(receipts.SOURCE, "failed", f"The mTool workbook was not filled. {sentence}", run_id=run_id, job_id=job_id,
               data={"fill_id": fill_id})

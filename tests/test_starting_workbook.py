@@ -16,6 +16,7 @@ from types import SimpleNamespace
 import pytest
 
 from app import db
+from app.catalog.lookup import run_family
 from app.checks.runner import read_checks
 from app.extraction import agent, tools
 from app.extraction.tools import FigureSave, PrintedLine
@@ -74,8 +75,11 @@ def _type_over_formula(path, sheet: str, cell: str, value: float):
 
 def _import(run_id, path):
     starting.attach(run_id, path.read_bytes(), filename=path.name, uploaded_by="ana@firm.com")
+    with db.connect() as conn:
+        setup = conn.execute("SELECT unit, year_end FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
+        ahead = starting.read_ahead(conn, run_id, run_family(conn, run_id), dict(setup) if setup else {})
     with db.connect(immediate=True) as conn:
-        return starting.import_at_confirm(conn, run_id)
+        return starting.import_at_confirm(conn, run_id, ahead)
 
 
 def _figure(run_id, where, period, entity="Company", level="Company"):
@@ -389,3 +393,28 @@ def test_others_can_save_while_the_confirm_reads_the_workbook(signed_in, tmp_pat
     monkeypatch.setattr(workbook, "plan_import", meanwhile)
     assert signed_in.post(f"/api/runs/{run}/setup", json=SETUP).status_code == 200
     assert saved == [1]       # read once, and not during the save
+
+
+def test_a_workbook_replaced_while_the_setup_is_confirmed_is_not_read_during_the_save(signed_in, tmp_path,  # noqa: F811
+                                                                                     monkeypatch):
+    path = _workbook(tmp_path, [(OTHER_PPE, "PY", "Company", 900)])
+    run = read_run(signed_in)
+    signed_in.post(f"/api/runs/{run}/starting-workbook", files={"file": ("last.xlsx", path.read_bytes())})
+    (tmp_path / "other").mkdir()
+    other = _workbook(tmp_path / "other", [(OTHER_PPE, "PY", "Company", 950)])
+    real, reads = workbook.plan_import, []
+
+    def replaced(*args):
+        reads.append(1)
+        planned = real(*args)
+        starting.attach(run, other.read_bytes(), filename="other.xlsx", uploaded_by="ana@firm.com")
+        return planned
+
+    monkeypatch.setattr(workbook, "plan_import", replaced)
+    answer = signed_in.post(f"/api/runs/{run}/setup", json=SETUP)
+    assert answer.status_code == 409 and "changed while you were confirming" in answer.json()["detail"]
+    assert reads == [1]
+    assert signed_in.get(f"/api/runs/{run}").json()["run"]["status"] == "setup"
+    monkeypatch.setattr(workbook, "plan_import", real)
+    again = signed_in.post(f"/api/runs/{run}/setup", json=SETUP)
+    assert again.status_code == 200, again.json()

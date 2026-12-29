@@ -110,6 +110,8 @@ def create_user(
 def set_password(
     conn: sqlite3.Connection, email: str, password_hash: str, *, must_change_password: bool
 ) -> bool:
+    """A new password ends every session of the account: whoever was signed in with the old one is out."""
+    delete_sessions_for(conn, email)
     cur = conn.execute(
         "UPDATE users SET password_hash = ?, password_set_at = ?, must_change_password = ? "
         "WHERE email = ?",

@@ -272,6 +272,13 @@ def test_a_sole_admin_who_forgot_the_password_gets_back_in_with_a_new_email(clie
     assert login(client, "boss2@firm.com", "cedar-lantern-77").status_code == 200
 
 
+def test_a_new_start_up_password_puts_out_whoever_used_the_old_one(client, monkeypatch):
+    assert _start_with(monkeypatch, BOSS, NEW) == "created"
+    assert login(client, BOSS, NEW).status_code == 200
+    assert _start_with(monkeypatch, BOSS, "cedar-lantern-77") == "password-issued-again"
+    assert _change(client, "harbour-violet-31").status_code == 401
+
+
 @pytest.mark.parametrize("change", ["", "disabled = 1", "is_admin = 0", "must_change_password = 1"])
 def test_settings_left_in_place_change_no_account_that_exists(monkeypatch, change):
     make_user(BOSS, is_admin=True)

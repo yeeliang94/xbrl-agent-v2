@@ -197,7 +197,6 @@ def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
             return _error(409, "Your password was changed somewhere else. Sign in again.")
         store.set_password(conn, account.email, new_hash, must_change_password=False)
         store.add_audit(conn, account.email, "password_changed", account.email)
-        store.delete_sessions_for(conn, account.email)
         cookie_value = sessions.create_session(conn, account.email)
     response = Response(status_code=204)
     sessions.set_session_cookie(response, cookie_value)

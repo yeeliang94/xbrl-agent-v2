@@ -100,7 +100,6 @@ def reset_password(email: str, admin: store.User = Depends(require_admin)):
         if user.email == admin.email:
             return _error(409, "Change your own password from your account instead.")
         store.set_password(conn, user.email, password_hash, must_change_password=True)
-        store.delete_sessions_for(conn, user.email)
         store.add_audit(conn, admin.email, "password_reset", user.email)
         user = store.fetch_user(conn, user.email)
     return {"user": user.admin_view(), "temporary_password": temporary}

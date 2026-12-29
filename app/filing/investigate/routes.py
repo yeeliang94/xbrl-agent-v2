@@ -53,8 +53,9 @@ def decide(run_id: int, fill_id: int, body: Decision, user: User = Depends(curre
         with db.connect() as conn:
             runs.open_run(conn, run_id, user)
             fill = receipts.get_row(conn, run_id, fill_id)
+            open_ids = {r["id"] for r in store.for_fill(conn, fill_id) if r["status"] == "open"}
         template = Book(receipts.file_path(fill["template_path"]))
-        if body.use and fill["investigation"] == "done":
+        if body.use and fill["investigation"] == "done" and set(body.use) <= open_ids:
             _ = template.cells   # read here, because nobody else can save during what follows
         with db.connect(immediate=True) as conn:
             run = runs.open_run(conn, run_id, user)

@@ -200,16 +200,23 @@ async def test_waiting_for_a_worker_leaves_the_threads_that_sign_people_in(monke
     assert all(await asyncio.gather(*waiting))
 
 
+async def test_a_file_is_never_read_on_the_thread_that_serves_everyone():
+    with pytest.raises(RuntimeError, match="in_thread"):
+        fw.run(double, 2, seconds=20)
+    assert await fw.in_thread(fw.run, double, 2, seconds=20) == 4
+
+
 def test_a_worker_that_has_grown_large_is_replaced():
     first = fw.run(process_id, seconds=20)
     fw.run(grow, seconds=20)
     assert fw.run(process_id, seconds=20) != first
 
 
-def test_a_worker_may_use_a_share_of_the_machine():
+def test_the_workers_together_leave_the_server_its_memory(monkeypatch):
     gigabyte = 1024 ** 3
-    assert fw.memory_limit(int(1.75 * gigabyte)) == int(0.875 * gigabyte)
-    assert fw.memory_limit(gigabyte) == fw.LEAST_MEMORY
+    for workers, machine in ((2, int(1.75 * gigabyte)), (3, 4 * gigabyte)):
+        monkeypatch.setattr(fw, "WORKERS", workers)
+        assert 345 * 1024 ** 2 < fw.memory_limit(machine) <= 0.7 * machine / workers
     assert fw.memory_limit(64 * gigabyte) == fw.MEMORY_BYTES
 
 

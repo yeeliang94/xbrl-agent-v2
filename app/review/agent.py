@@ -29,6 +29,7 @@ from app.notes.state import PROSE_STATEMENT, notes_outline
 from app.notes import store_reports
 from app.review import changes, instructions, leave, note_figure_tools, note_tools, tools
 from app.review.state import ACTOR, NAME, ReviewDeps, round_statements
+from app.utils import file_worker
 
 MAX_STEPS = 40
 MAX_SECONDS = 20 * 60
@@ -202,7 +203,8 @@ def spec(model_id: str, bench: workbench.Workbench, deps: ReviewDeps, max_steps:
 async def run_reviewer(round_row: sqlite3.Row, model_id: str, *, job_id: Optional[int] = None, model: Any = None,
                        max_steps: int = MAX_STEPS, should_stop=lambda: False
                        ) -> tuple[loop.AgentOutcome, ReviewDeps]:
-    deps, message = build_deps(round_row, job_id=job_id, max_steps=max_steps)
+    # It may read last year's workbook, so it runs beside the server's loop, not on it.
+    deps, message = await file_worker.in_thread(build_deps, round_row, job_id=job_id, max_steps=max_steps)
     bench = workbench.decide(model_id)
     guidance = framing.prepare(deps.run_id, "round", deps.round_id)
     outcome = await loop.run_agent(spec(model_id, bench, deps, max_steps, guidance), message, deps=deps,

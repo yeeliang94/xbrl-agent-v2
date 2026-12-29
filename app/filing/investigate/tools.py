@@ -223,7 +223,7 @@ def propose_places(ctx: RunContext[InvestigateDeps], places: list[Place], note: 
                 continue
             sheet, row, col = parse_ref(p.cell)
             sheet = deps.book.sheet_name(sheet)
-        except NotFound as exc:
+        except (NotFound, NotRead, Busy, WorkbookUnreadable) as exc:
             out.append(f"{fid}: not proposed. {exc}")
             continue
         with db.connect(immediate=True) as conn:

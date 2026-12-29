@@ -58,7 +58,8 @@ def cell_span(value: Optional[str]) -> int:
     """How many rows or columns a cell covers. No statement or note is 100 wide, so a wild number stops there."""
     if not _whole_number(value):
         return 1
-    return MAX_SPAN if len(value.lstrip("0")) > 3 else min(int(value), MAX_SPAN)
+    digits = value.lstrip("0")
+    return MAX_SPAN if len(digits) > 3 else min(int(digits), MAX_SPAN)
 
 
 def too_many_cells(spans: list[list[tuple[int, int]]]) -> bool:

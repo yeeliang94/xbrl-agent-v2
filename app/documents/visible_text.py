@@ -83,8 +83,9 @@ class _Picture:
         self.near: dict[int, bytes] = {}
 
     def shows(self, word: list[dict], span: dict, along: tuple[float, float]) -> bool:
-        left, top, right, bottom = word[0]["bbox"]
-        if (bottom - top) * abs(along[0]) + (right - left) * abs(along[1]) < _SMALLEST:
+        # The tallest letter counts: a font drawn from pictures can give a minus sign or a point a box of its own height.
+        if max((bottom - top) * abs(along[0]) + (right - left) * abs(along[1])
+               for left, top, right, bottom in (c["bbox"] for c in word)) < _SMALLEST:
             return False
         lefts, tops, rights, bottoms = zip(*(c["bbox"] for c in word))
         area = self._pixels(pymupdf.Rect(min(lefts), min(tops), max(rights), max(bottoms)))
