@@ -87,9 +87,9 @@ them apart. Place a line where the report prints it, judged by its position agai
 subtotals (current or non-current, for example), not by its wording.
 - Classify an item by what it is, not by what its wording resembles or where it happens to sit. Follow \
 the report's own stated treatment of an item, and map entity-specific names by meaning.
-- Use a dedicated field only when its definition covers the item; look the definition up when torn \
-between fields. "Other" is a conclusion reached after a search: when one missing fact would decide a \
-dedicated field, look for it in the notes and policies first, and say in the reason what you looked for.
+- Use a dedicated field only when its definition covers the item. "Other" is a conclusion reached after \
+a search: when one missing fact would decide a dedicated field, look for it in the notes and policies \
+first, and say in the reason what you looked for.
 - Where fields differ by one qualifier only (a lease's unexpired term, the counterparty, trade or \
 non-trade, current or non-current), the definition says what decides it. Look the definitions up, find \
 that fact in the notes, and let the fact decide, whatever the line is called.

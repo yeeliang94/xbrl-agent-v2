@@ -43,11 +43,6 @@ def _reason(deps: ReviewDeps, note: Optional[str]) -> str:
     return deps.outline.readable(clean_note(note) or "")
 
 
-def _short(text: str) -> str:
-    text = " ".join((text or "").split())
-    return text if len(text) <= _TEXT else text[:_TEXT - 1] + "…"
-
-
 def _marks(look: dict, keys=("bold", "italic", "underline")) -> list[str]:
     out = [k for k in keys if look.get(k)]
     if look.get("align"):
@@ -80,15 +75,15 @@ def describe_block(b: dict) -> list[str]:
     marks = lambda look: f" [{', '.join(_marks(look))}]" if _marks(look) else ""  # noqa: E731
     if b["kind"] in ("heading", "paragraph"):
         level = f" level {b['level']}" if b["kind"] == "heading" else ""
-        return [f"{b['id']} {b['kind']}{level}{marks(b['look'])}: {_short(b['text'])}"]
+        return [f"{b['id']} {b['kind']}{level}{marks(b['look'])}: {source.short(b['text'], _TEXT)}"]
     if b["kind"] == "list":
-        return [f"{b['id']} list{marks(b['look'])}:"] + [f"    - {_short(i['text'])}" for i in b["items"]]
+        return [f"{b['id']} list{marks(b['look'])}:"] + [f"    - {source.short(i['text'], _TEXT)}" for i in b["items"]]
     columns = "; ".join(f"{n} {c['role']}" + (f" {c['width']}%" if c.get("width") else "")
                         + (f" align {c['align']}" if c.get("align") else "") for n, c in enumerate(b["columns"], 1))
     out = [f"{b['id']} table, frame {b['frame']}" + (f", font {b['font_pt']} pt" if b.get("font_pt") else "")
            + f", columns: {columns}:"]
     for n, row in enumerate(b["rows"], 1):
-        cells = " | ".join((_short(c["text"]) or "·") + (f" [{', '.join(_marks(c['look']))}]" if _marks(c["look"])
+        cells = " | ".join((source.short(c["text"], _TEXT) or "·") + (f" [{', '.join(_marks(c['look']))}]" if _marks(c["look"])
                                                          else "") for c in row["cells"])
         out.append(f"    row {n} ({', '.join(_row_look(row))}): {cells}")
     return out

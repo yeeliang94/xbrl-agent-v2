@@ -218,6 +218,7 @@ def lookup_definitions(ctx: RunContext[FiguresDeps], queries: list[str]) -> str:
         f = deps.outline.get(query) or deps.outline.get(query.split(" ", 1)[0])   # "FP-s139 Trade ..." too
         if f is not None:
             text = definitions.definition_of(standard, f.primary_concept)
+            deps.defined.add(f.id)
             out.append(f"{f.id} {f.name}: {text or 'no official definition is recorded for this field.'}")
             continue
         found = definitions.search(standard, query)
@@ -344,7 +345,8 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
                 by_field.setdefault(fid, []).append(f"{period} not saved. {result['refused']}")
         for fid, parts in by_field.items():
             text = "; ".join(parts)
-            report.append(f"- {fid} {deps.outline.fields[fid].name}: {text}{'' if text.endswith('.') else '.'}")
+            report.append(f"- {fid} {deps.outline.fields[fid].name}: {text}{'' if text.endswith('.') else '.'}"
+                          + (_meaning(deps, fid) if any(fid == saved for saved, _ in saved_now) else ""))
     compared_now = len(kept)
     if saved_now or compared_now:   # a recorded comparison is work too: the checks and coverage follow it
         deps.writes += 1
@@ -361,6 +363,18 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
     if points:
         out += ["Points to check (advice, not refusals):"] + [f"- {p}" for p in points]
     return "\n".join(out)
+
+
+def _meaning(deps: FiguresDeps, fid: str) -> str:
+    """The official definition of a field just filled, once, whole. A choice made by the label alone is seen beside
+    what the field means: a model put a building on a 30-year lease in the field for 50 years or more in 2 of 3
+    filings, and moved it itself once it read the definition (GPT-6 Luna, December 2026)."""
+    f = deps.outline.fields[fid]
+    if fid in deps.defined or f.kind == TOTAL:
+        return ""
+    deps.defined.add(fid)
+    meaning = definitions.definition_of(deps.family.standard, f.primary_concept)
+    return f" Official definition: {meaning}" if meaning else ""
 
 
 def _head(saved: int, planned: int, refused: int, compared: int) -> str:

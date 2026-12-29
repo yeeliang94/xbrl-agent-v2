@@ -53,6 +53,7 @@ class FiguresDeps(PageSource):
     kept_by_person: set = field(default_factory=set)
     warned: set = field(default_factory=set)
     advised: dict = field(default_factory=dict)   # advice point -> the field's value when it was given
+    defined: set = field(default_factory=set)   # the fields whose official definition the agent has been given
     rows_of_notes: Optional[list] = None  # `note_rows`, once read
     resume: Any = None                    # how this run is taken up after an interruption (app/agents/resume.py)
     actor_name: str = NAME                # who the figure store records for this agent's writes

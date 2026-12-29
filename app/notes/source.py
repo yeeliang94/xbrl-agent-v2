@@ -168,9 +168,11 @@ def shown(span: list[Block], note: dict) -> list[Block]:
     return [b for i, b in enumerate(span) if i < MAX_BLOCKS or b.page <= note["last_page"]]
 
 
-def _short(text: str) -> str:
+def short(text: str, limit: int = MAX_TEXT) -> str:
+    """The words, or their start with a plain statement that the rest is there. A bare "…" was reported to people
+    as text cut off in the filing, on 9 paragraphs of two complete reports (GPT-6 Luna, 29 December 2026)."""
     text = " ".join((text or "").split())
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT - 1] + "…"
+    return text if len(text) <= limit else f"{text[:limit]} [the first {limit} of {len(text)} characters]"
 
 
 def describe(block: Block) -> list[str]:
@@ -178,16 +180,16 @@ def describe(block: Block) -> list[str]:
     data = block.data
     kind = data.get("type")
     if kind in ("heading", "paragraph"):
-        return [f"{block.id} {kind}: {_short(data.get('text', ''))}"]
+        return [f"{block.id} {kind}: {short(data.get('text', ''))}"]
     if kind == "list":
         items = data.get("items", [])
-        return [f"{block.id} list of {len(items)} item(s):"] + [f"    - {_short(i)}" for i in items]
+        return [f"{block.id} list of {len(items)} item(s):"] + [f"    - {short(i)}" for i in items]
     if kind == "table":
         grid = table_grid(data.get("html", ""))
         width = len(grid.rows[0]) if grid.rows else 0
         lines = [f"{block.id} table, {len(grid.rows)} rows x {width} columns:"]
         for n, row in enumerate(grid.rows, 1):
-            lines.append(f"    row {n}: " + " | ".join(_short(c) or "·" for c in row))
+            lines.append(f"    row {n}: " + " | ".join(short(c) or "·" for c in row))
         return lines
     return [f"{block.id} {kind}"]
 

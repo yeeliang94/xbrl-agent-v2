@@ -5,12 +5,23 @@ writes.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
 from dataclasses import dataclass, field
 from typing import Optional
 
 from app.catalog.parser import derive_template_id
 from app.catalog.statements import StatementType, numeric_note_path, template_path
+
+
+# "Other" inside these names a real thing, or ends a list of them ("Wages, salaries and others"): not a catch-all.
+_NAMES = re.compile(r"(?:,|\band\b|\bor\b)\s*others?\b|\bother (?:comprehensive|than)\b")
+
+
+def is_catch_all(label: str) -> bool:
+    """Whether a field's or a printed line's name says "other", wherever in the name it stands ("Revenue from sale
+    of other goods"). The one rule for the agent's advice and for a person's review list."""
+    return re.search(r"\b(?:others?|miscellaneous|sundry)\b", _NAMES.sub(" ", (label or "").lower())) is not None
 
 
 @dataclass(frozen=True)

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from typing import Mapping, Optional
 
+from app.catalog import lookup
 from app.extraction.outline import LINE, TOTAL, Outline
 from app.figures.store import FigureWrite
 from app.figures.sums import fmt_amount
@@ -114,7 +115,7 @@ def _siblings(outline: Outline, fid: str) -> list[str]:
 
 def catch_all_point(outline: Outline, saved: Saved, fid: str, periods: tuple[str, ...]) -> Optional[str]:
     f = outline.fields[fid]
-    if not f.catch_all:
+    if f.kind != LINE or not lookup.is_catch_all(f.label):
         return None
     empty = [s for s in _siblings(outline, fid) if s != fid and outline.fields[s].kind == LINE
              and not outline.fields[s].catch_all

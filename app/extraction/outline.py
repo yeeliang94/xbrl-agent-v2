@@ -70,6 +70,8 @@ class Field:
 
     @property
     def catch_all(self) -> bool:
+        """Named as nothing but "other". "Loss on disposal of other investments" is a field of its own among its
+        neighbours, though a line put there may still belong beside it (`lookup.is_catch_all`)."""
         return self.kind == LINE and bool(re.match(r"(other|miscellaneous|sundry)\b", self.label, re.I))
 
 

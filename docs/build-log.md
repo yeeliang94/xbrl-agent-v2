@@ -1379,3 +1379,51 @@ matches names that begin with "Other", so "Revenue from sale of other goods" nev
 advice. Not fixed yet, with the rest of the Luna list.
 
 All 469 saved statement views are the same before and after.
+
+## The five causes behind the Luna misses (30 December 2026)
+
+Owner: "Fix the five causes. Fix them, rerun all three reports on both models; add no new hints."
+
+| Cause | Fix |
+|---|---|
+| Lease field chosen by its label | The softer line in the figures instructions ("when torn") is gone. A field just filled is answered once with its official definition, as `place_note` already does. |
+| Related-party total with no cell | The member for all categories together is no longer listed. If an agent names it, the figure is saved, and cleared, as the total. |
+| False "cut off" reports | Shortened text says "[the first 400 of N characters]", for the notes agent, the reports agent and the Reviewer. |
+| A typed `<br>` in a note | Turned into a line break where a block is copied into a note, so pages already read need no new reading. |
+| "Other goods" advice skipped | The advice and the review list share one rule, `lookup.is_catch_all`: "other" anywhere in the name, except where it ends a list ("Wages, salaries and others"). |
+
+**The definition is new text, so it was tried both ways.** With only the instruction changed, Luna still filed the
+30-year lease as long term (1 run). Its second reading looked the definition up and corrected itself. With the definition
+in the save result, both Doc 1 filings are right, and three of the four readings behind them ended in the right field. It
+is the official wording with no advice, about 3,000 to 4,000 tokens a reading.
+
+Twelve final runs, each report twice on each model, no failed calls, $1.59 in all:
+
+| | Haiku | Luna |
+|---|---|---|
+| Doc 1 balance sheet matches the key | 2 of 2 | 1 of 2 |
+| Doc 2 balance sheet | 0 of 2 | 0 of 2 |
+| Doc 3 balance sheet | 0 of 2 | 0 of 2 |
+| Doc 1 profit or loss | 2 of 2 | 1 of 2 |
+| Every other statement | all match | all match |
+| Items for review | 10 to 24 | 18 to 30 |
+| Extraction time | 1:55 to 2:30 | 3:35 to 5:14 |
+| Cost, pages read in the run | $0.17 to $0.19 | $0.10 to $0.12 |
+
+- **All five causes are gone from the twelve runs:** no building in the wrong lease field, no current-year related-party
+  amount left out of a workbook, no "cut off" report, no `<br>`, and the "other goods" advice fires.
+- **What still differs is the field, never the amount.** Doc 3: the amount due from a related company is filed as other, not
+  trade, in all four runs. Doc 2: Haiku keeps renovation with office equipment; Luna files an RM1 computer line under
+  software and hardware. Doc 1 on Luna: plant and machinery in one run, and in the other the revenue under other goods
+  after one of its two readings ignored the advice.
+- **Shown for review:** all of these except Luna's RM1 line on Doc 2 in one run.
+- **Doc 2 scored lower than before** (Haiku 2 of 4, Luna 2 of 2 on 29 December). Haiku chose the field on its first save,
+  before any definition was shown, and kept it after. In one Luna run the RM1 line was split out after definitions had
+  been shown, so an effect there cannot be ruled out. Two runs a model are too few to tell this from chance.
+- All twelve filled workbooks had no problems in the Mac checker. Not opened in mTool on Windows.
+
+**Review:** big tier: three reviewers covering six briefs, Codex and an independent checker. Fixed: clearing the related-party
+total, the "other" rule catching named fields and dropping dedicated ones from the advice, a `<br>`-only paragraph failing its page, and wording that
+claimed the source was complete. **Left:** a definition repeats across the cells of one equity row; a figure saved under the
+old member in an earlier run cannot be cleared by an agent (none in the owner's data); names ending "and other X" are no
+longer listed for review by the catch-all rule (1 line in the saved filings).

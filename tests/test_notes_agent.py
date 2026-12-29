@@ -262,6 +262,35 @@ async def test_the_numeric_session_saves_share_capital_figures_by_class_through_
     assert all("OrdinarySharesMember" in r[2] and r[3] == "agent" for r in rows) and history == 2
 
 
+async def test_a_category_for_all_related_parties_is_not_offered_and_is_saved_as_the_total():
+    """mTool has a Total column and none for the taxonomy's own "all related parties", so an amount saved there was
+    left out of the workbook."""
+    from app.catalog import lookup
+    from app.notes import agent
+
+    run_id = confirmed_notes_run()
+    deps, message = agent.build_deps(run_id, "numeric")
+    assert "OtherRelatedPartiesMember" in message and "EntitysTotalForRelatedPartiesMember" not in message
+    with db.connect() as conn:
+        line = next(f for f in deps.outline.fields.values() if f.statement == "RELATED_PARTY" and f.kind == "line"
+                    and not lookup.concept(conn, f.concept_uuid).text)
+    amounts = [{"label": "Sales", "page": 24, "cy": 700, "py": 600}]
+    gaps = [{"note": n, "pages": [23], "reason": "Test."} for n in ("4", "5", "6")]
+    seen: dict = {}
+    everyone = {"field": line.id, "category": "EntitysTotalForRelatedPartiesMember"}
+    steps = {"placing": [("report_gap", {"gaps": gaps})], "numeric": [
+        ("save_figures", {"figures": [{**everyone, "lines": amounts}]}),
+        ("clear_figures", {"figures": [{**everyone, "period": "PY"}]}),
+        (FINAL, {"summary": "Saved the related-party total."}),
+    ]}
+    await notes_job.run_notes(run_id, model=script(steps, seen))
+    assert "(the total, which has no category): CY 700 saved" in returns(seen["numeric"][-1], "save_figures")[0]
+    with db.connect() as conn:
+        rows = [tuple(r) for r in conn.execute("SELECT value, dimension_key FROM figures WHERE run_id = ? AND "
+                                               "concept_uuid = ? ORDER BY period", (run_id, line.concept_uuid))]
+    assert rows == [(700.0, ""), (None, "")]   # and the same name clears what it saved
+
+
 async def test_the_runs_export_holds_its_notes_history_reports_and_preview_pictures():
     import zipfile
 

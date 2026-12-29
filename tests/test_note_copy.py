@@ -110,3 +110,10 @@ def test_a_block_not_on_a_page_of_this_run_is_named_in_one_sentence():
 def words_of(conn, run_id, sources):
     from app.notes.blocks import NoteBody
     return words(NoteBody(blocks=copy.copy_blocks(conn, run_id, sources)))
+
+
+def test_a_line_break_the_reader_typed_as_a_tag_is_filed_as_a_line_break():
+    block = copy.copy_block({"type": "paragraph", "text": "Level 5<br>Kuala Lumpur <BR/> Malaysia"}, 1, 0)
+    assert block.text == "Level 5\nKuala Lumpur\nMalaysia"
+    listed = copy.copy_block({"type": "list", "items": ["(a) first<br />part"]}, 1, 1)
+    assert [i.text for i in listed.items] == ["(a) first\npart"]
