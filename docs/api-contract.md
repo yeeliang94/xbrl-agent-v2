@@ -1465,7 +1465,7 @@ a line or the statement.
 | Route | Returns |
 |---|---|
 | `GET /api/runs/{run_id}/needs-you` | `{"items": NeedsYouItem[], "passed": 214}` |
-| `POST /api/runs/{run_id}/needs-you/alike/accept` `{"seen": {"7": 3, "8": 3}}` | the same plus `"accepted": {"7": 901, "8": 902}`, each figure's history row, after those alike lines are confirmed. `seen` is each figure's revision as the person was shown it (`revisions` on the line): one that joined or changed since stays in the list |
+| `POST /api/runs/{run_id}/needs-you/alike/accept` `{"seen": {"7": 3, "8": 3}}` | the same plus `"accepted": {"7": 901, "8": 902}`, each figure's history row, after those alike lines are confirmed. `seen` is each figure's revision as the person was shown it (`revisions` on the line): a line with a figure that joined the list, left it or changed since is not accepted, not even in part |
 | `POST /api/runs/{run_id}/needs-you/alike/undo` `{"accepted": [901, 902]}` | the same, after that acceptance is taken back. 422, changing nothing, when one of its figures has changed since |
 
 Items come in this order: failed checks, Unsure figures, Unsure report

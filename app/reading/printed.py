@@ -23,6 +23,7 @@ _DASH = {"-", "–", "—", "nil"}
 _YEAR = re.compile(r"^(19\d\d|20\d\d|2100)$")   # a column heading such as 2021, not an amount
 
 _YEARS = re.compile(r"\b(?:19|20)\d\d\b")      # the year in a column heading such as "2025 RM"
+_ENTITY = re.compile(r"\b(?:group|company)\b", re.I)   # whose column a heading such as "The Group" says it is
 
 
 @dataclass(frozen=True)
@@ -34,6 +35,8 @@ class PrintedRow:
     cells: tuple[tuple[int, float], ...] = ()   # the same amounts by table column, with the sign printed
     table: int = 0                  # which table of the page it is in; two tables can have different columns
     years: tuple[str, ...] = ()     # the years its table's columns are headed with, left to right
+    entities: tuple[str, ...] = ()  # "group" and "company" as its table's columns are headed, left to right
+    note: str = ""                  # what its note column prints, such as "3" or "3(a)"
 
 
 def normalise(label: str) -> str:
@@ -90,6 +93,7 @@ def printed_rows(content: dict) -> list[PrintedRow]:
         rows = table_cells(block)
         table += 1
         years: tuple[str, ...] = ()
+        entities: tuple[str, ...] = ()
         notes = {i for row in rows for i, cell in row if cell.strip().lower().startswith("note")}
         heading = block_heading
         for row in rows:
@@ -101,11 +105,16 @@ def printed_rows(content: dict) -> list[PrintedRow]:
             if not amounts:
                 named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
                 years = named if len(named) > len(years) else years
+                whose = tuple(m[0].lower() for _i, c in row[1:] if len(m := _ENTITY.findall(c)) == 1)
+                # "Group 2025 | Group 2024 | Company 2025 | ..." is the order "Group | Company" of a merged heading.
+                whose = tuple(w for i, w in enumerate(whose) if not i or w != whose[i - 1])
+                entities = whose if len(whose) > len(entities) else entities
                 if label:
                     heading = label
                 continue
             out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts),
-                                  tuple((i, _signed(c) or 0.0) for i, c in found), table, years))
+                                  tuple((i, _signed(c) or 0.0) for i, c in found), table, years, entities,
+                                  " ".join(c.strip() for i, c in row[1:] if i in notes)))
     return out
 
 

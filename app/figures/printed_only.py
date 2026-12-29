@@ -42,8 +42,10 @@ def table_columns(rows_of: dict[int, list[PrintedRow]], matches: list[Match], ke
 
     Read from the saved amounts found in the table itself, since two tables of a page can be laid out differently.
     A table with one amount column for each figure column takes what those amounts leave open from the only column
-    left, or from the order the statement's other tables print them in, unless its own headings give the years in
-    another order. What stays unknown is left out: an amount is never shown under a guessed year."""
+    left, or from the order the statement's other tables print them in, unless its own headings give the years, or
+    the Group and the Company, in another order. What stays unknown is left out: an amount is never shown under a
+    guessed year or entity."""
+    both = len({key.rpartition(":")[0] for key in keys}) > 1   # the Group and the Company side by side
     votes: dict[tuple[int, int], dict[str, Counter]] = {}
     for page, row, key, amount in matches:
         at = [i for i, printed in row.cells if amount and abs(abs(printed) - abs(amount)) < 0.005]
@@ -51,11 +53,12 @@ def table_columns(rows_of: dict[int, list[PrintedRow]], matches: list[Match], ke
             votes.setdefault((page, row.table), {}).setdefault(key, Counter())[at[0]] += 1
     printed_in: dict[tuple[int, int], set[int]] = {}
     years: dict[tuple[int, int], tuple[str, ...]] = {}
+    entities: dict[tuple[int, int], tuple[str, ...]] = {}
     for page, rows in rows_of.items():
         for row in rows:
             printed_in.setdefault((page, row.table), set()).update(i for i, _amount in row.cells)
-            years[page, row.table] = row.years
-    out, order, order_years = {}, {}, ()
+            years[page, row.table], entities[page, row.table] = row.years, row.entities
+    out, order, order_years, order_entities = {}, {}, (), ()
     for table, found in printed_in.items():
         out[table] = {key: count.most_common(1)[0][0] for key, count in votes.get(table, {}).items()}
         shared = Counter(out[table].values())   # two years in one column: the amounts do not tell them apart
@@ -64,8 +67,11 @@ def table_columns(rows_of: dict[int, list[PrintedRow]], matches: list[Match], ke
             continue
         _only_one_left(out[table], keys, found)
         if not order and len(out[table]) == len(keys):
-            order, order_years = {key: sorted(found).index(at) for key, at in out[table].items()}, years[table]
+            order = {key: sorted(found).index(at) for key, at in out[table].items()}
+            order_years, order_entities = years[table], entities[table]
     for table, found in printed_in.items():
+        if both and not (entities[table] and entities[table] == order_entities):
+            continue   # years alone never say whose they are, nor does a table with no headings
         if len(found) == len(keys) and (years[table] == order_years or not years[table] or not order_years):
             for key, place in order.items():
                 if key not in out[table] and sorted(found)[place] not in out[table].values():

@@ -106,7 +106,7 @@ def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = CO
                            pages_of=pages_of, entity=entity,
                            filled=tuple(s for s in filled if s not in wanted),
                            max_steps=max_steps or limits(len(wanted))[0], job_id=job_id,
-                           setup_version=version)
+                           setup_version=version, notes=notes)
         existing = store.current_figures(conn, run_id, deps.entity)
         basis = progress.basis(conn, run_id)
         answers = [{"question": r["question"], "answer": r["answer_text"] or r["label"],

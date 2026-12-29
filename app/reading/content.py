@@ -281,15 +281,22 @@ def table_cells(block: dict) -> list[list[tuple[int, str]]]:
     reader = _TableReader()
     reader.feed(block.get("html", ""))
     reader.close()
-    out, covered = [], set()
+    # Merged cells still running are kept as whole stretches of columns, (first, end, last row), never position by
+    # position: a page of cells each claiming 100 rows by 100 columns held the server for a minute.
+    out: list[list[tuple[int, str]]] = []
+    running: list[tuple[int, int, int]] = []
     for r, (row, spans) in enumerate(zip(reader.rows, reader.spans)):
-        at, cells = 0, []
+        running = sorted(m for m in running if m[2] >= r)
+        at, passed, cells, started = 0, 0, [], []
         for text, (down, across) in zip(row, spans):
-            while (r, at) in covered:
-                at += 1
+            while passed < len(running) and running[passed][0] <= at:
+                at = max(at, running[passed][1])
+                passed += 1
             cells.append((at, text))
-            covered.update((r + d, at + a) for d in range(down) for a in range(across))
+            if down > 1:
+                started.append((at, at + across, r + down - 1))
             at += across
+        running += started
         out.append(cells)
     return out
 

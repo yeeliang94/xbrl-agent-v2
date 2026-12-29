@@ -133,7 +133,7 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
                           contents=reading.page_contents(conn, run_id), family=family, outline=outline,
                           statements=statements,
                           statement_pages=sorted({p for s in statements for p in pages_of.get(s, [])}),
-                          pages_of=pages_of,
+                          pages_of=pages_of, notes=notes,
                           max_steps=max_steps, job_id=job_id, actor_name=ACTOR, source=NAME, round_id=round_id,
                           round_number=int(round_row["number"]),
                           checks_before=json.loads(round_row["checks_before_json"] or "[]"), has_notes=has_notes, numeric=numeric)

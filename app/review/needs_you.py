@@ -341,10 +341,17 @@ def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email:
 
 def accept_alike(conn: sqlite3.Connection, run_id: int, email: str, seen: dict[int, int]) -> dict:
     """Confirm the alike lines the person has `seen`, each figure by id and revision: a "confirm" history row each, so
-    they leave the list. A line with a figure that joined the list or changed since stays in it whole. `accepted` holds each figure's history
-    row, for Undo."""
+    they leave the list. A line with a figure that joined the list, left it or changed since is not accepted, not even
+    in part. `accepted` holds each figure's history row, for Undo."""
     actor, accepted = store.Actor("person", email), {}
-    for line in _by_line(alike_lines(conn, run_id, _Fields(conn, run_id))):
+    lines = _by_line(alike_lines(conn, run_id, _Fields(conn, run_id)))
+    now = {figure_id: revision for line in lines for figure_id, revision in line["revisions"].items()}
+    # The field of a figure no longer listed as it was shown, such as last year's, cleared or marked unsure since.
+    changed = {tuple(r) for i, revision in seen.items() if now.get(i) != revision for r in conn.execute(
+        "SELECT concept_uuid, entity_scope, dimension_key FROM figures WHERE run_id = ? AND id = ?", (run_id, i))}
+    for line in lines:
+        if (line["concept_uuid"], line["entity_scope"], line["dimension_key"]) in changed:
+            continue
         if all(seen.get(figure_id) == revision for figure_id, revision in line["revisions"].items()):
             for figure_id in line["figure_ids"]:
                 store.confirm_figure(conn, run_id, figure_id, actor, settle=False)

@@ -2,14 +2,17 @@
 before the first note, printed lines with no figure, and Accept all with no way back. No network."""
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 from app import db
 from app.extraction import feedback
+from app.extraction.state import FiguresDeps
+from app.extraction.tools import _split_points
 from app.figures import printed_only, store, views
 from app.figures.store import FigureWrite, Line
 from app.notes import source
-from app.reading import printed
+from app.reading import content, printed
 from tests.test_as_printed_order import _concept, _figure
 from tests.test_extraction_job import signed_in  # noqa: F401 - the fixture
 from tests.test_review_comments import reviewed_run, save
@@ -108,6 +111,39 @@ def _columns_of(*tables, saved=(10.0, 20.0)):
     return {row.label: printed_only.amounts(row, layout.get((6, row.table), {})) for row in rows}
 
 
+def test_group_amounts_are_never_shown_under_the_company_when_a_table_swaps_them():
+    keys, saved = ["Group:CY", "Group:PY", "Company:CY", "Company:PY"], (10.0, 20.0, 30.0, 40.0)
+
+    def table(head, label, *amounts):
+        return {"type": "table", "html": f"<table>{head}<tr><td>{label}</td>"
+                + "".join(f"<td>{a}</td>" for a in amounts) + "</tr></table>"}
+
+    def heads(*whose):
+        merged = "".join(f'<th colspan="2">{w}</th>' for w in whose)
+        return f"<tr><th></th>{merged}</tr><tr><th></th>" + "<th>2025</th><th>2024</th>" * 2 + "</tr>"
+
+    def loans(head):
+        rows = printed.printed_rows(_page("statement", "Assets", table(heads("The Group", "The Company"), "Cash", *saved),
+                                          table(head, "Loans", 1, 2, 3, 4)))
+        layout = printed_only.table_columns({6: rows}, [(6, rows[0], k, a) for k, a in zip(keys, saved)], keys)
+        return printed_only.amounts(rows[1], layout[6, 1])
+
+    same = dict(zip(keys, (1.0, 2.0, 3.0, 4.0)))
+    assert loans(heads("The Group", "The Company")) == same
+    assert loans("<tr><th></th><th>Group 2025</th><th>Group 2024</th><th>Company 2025</th><th>Company 2024</th></tr>") == same
+    assert loans(heads("The Company", "The Group")) == {}
+    assert loans(heads()) == {} == loans("")   # nothing says whose the amounts are
+
+
+def test_a_table_of_huge_merged_cells_is_placed_without_counting_every_position():
+    """Position by position, this small table took the server a minute on every opening of the statement."""
+    row = "<tr>" + '<td rowspan="100" colspan="100">1</td>' * 100 + "</tr>"
+    started = time.monotonic()
+    placed = content.table_cells({"type": "table", "html": "<table>" + row * 20 + "</table>"})
+    assert time.monotonic() - started < 5
+    assert [cells[0][0] for cells in placed[:3]] == [0, 10_000, 20_000] and placed[0][1] == (100, "1")
+
+
 def test_merged_cells_and_reversed_headings_never_move_an_amount_to_the_other_year():
     merged = {"type": "table", "html": "<table><tr><th></th><th>Note</th><th>2025</th><th>2024</th></tr>"
               "<tr><td>Cash</td><td>3</td><td>10</td><td>20</td></tr>"
@@ -153,6 +189,28 @@ def test_a_split_adds_up_with_the_signs_the_note_prints():
     assert _split(100.0, [Line("Other income", 6, 100.0)], rows=rows) is not None
     odd = printed.printed_rows(_page("notes", "x", _table(["", "A", "B", "Net"], ["2025", "150", "(50)", "200"])))
     assert _split(200.0, [Line("Other income", 6, 200.0)], rows=[(14, row) for row in odd]) is None
+
+
+def test_only_the_tables_of_the_note_a_line_cites_can_split_it():
+    face = _page("statement", "Assets", _table(["", "Note", "2025"], ["Equipment", "3", "480,121"],
+                                               ["Deposits", "4(a)", "100"], ["Loans", "", "100"]))
+    # Note 5 prints an amount equal to the deposits of note 4, on the same page.
+    shared = _page("notes", "Notes", _heading("4. Deposits"), _table(["", "2025"], ["Deposits", "100"]),
+                   _heading("5. Commitments"), _table(["", "A", "B", "Total"], ["2025", "40", "60", "100"]))
+    notes = [{"number": n, "title": t, "first_page": p, "last_page": p} for n, t, p in (
+        ("3", "Equipment", 14), ("4", "Deposits", 15), ("5", "Commitments", 15))]
+    line = SimpleNamespace(kind=feedback.LINE, name="A line", parent="s1", face_label="")
+    total = SimpleNamespace(kind=feedback.TOTAL, name="Assets", parent="", face_label="Assets")
+    deps = FiguresDeps(run_id=1, pdf_path="", page_count=15, contents={6: face, 14: NOTE, 15: shared}, family=None,
+                       outline=SimpleNamespace(fields={"s29": line, "s1": total}), statement_pages=[6], notes=notes)
+
+    def said(label, value):
+        write = FigureWrite("u", "CY", "Company", value, [Line(label, 6, value)])
+        return _split_points(deps, [("s29", "CY", write)], {("s29", "CY")})
+
+    assert "1 + 480,120" in said("Equipment", 480121.0)[0][1]
+    assert said("Deposits", 100.0) == [] == said("Loans", 100.0)
+    assert {row.label for _page_no, row in deps.note_rows("4(a), 5")} == {"Deposits", "2025"}
 
 
 # The words before the first note ---------------------------------------------------
@@ -244,3 +302,19 @@ def test_accept_all_takes_a_line_whole_and_undo_never_reverses_a_later_confirmat
         store.confirm_figure(conn, run_id, int(list(accepted)[-1]), store.Actor("person", "second@example.com"))
     assert signed_in.post(f"{url}/alike/undo", json={"accepted": list(accepted.values())}).status_code in (409, 422)
     assert not [i for i in signed_in.get(url).json()["items"] if i["kind"] == "alike"]   # nothing came back
+
+
+def test_accept_all_leaves_a_line_whose_other_year_left_the_list_since(signed_in):
+    run_id = reviewed_run(signed_in)
+    url = f"/api/runs/{run_id}/needs-you"
+    for change in ("cleared", "unsure"):
+        save(run_id, "FP-s28", "CY", 1200, "Machinery")
+        last_year = save(run_id, "FP-s28", "PY", 1000, "Machinery")["id"]
+        seen = signed_in.get(url).json()["items"][-1]["lines"][0]["revisions"]
+        assert len(seen) == 2
+        if change == "cleared":
+            with db.connect() as conn:
+                store.clear_figure(conn, run_id, last_year, store.Actor("agent", "figures"))
+        else:
+            save(run_id, "FP-s28", "PY", 1000, "Machinery", certainty="unsure")
+        assert signed_in.post(f"{url}/alike/accept", json={"seen": seen}).json()["accepted"] == {}

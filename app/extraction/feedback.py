@@ -178,10 +178,10 @@ def short_face_row_point(outline: Outline, saved: Saved, fid: str, period: str) 
 
 def split_point(outline: Outline, fid: str, write: FigureWrite, note_rows: list[tuple[int, PrintedRow]]
                 ) -> Optional[str]:
-    """A line of the statement saved whole on one detail line, when a note's table prints the parts that make it
-    up side by side. Why: in a live run (29 December 2026) nearly all of an amount was filed under the class that
-    made up RM1 of it, because "no split on the face", with the note's two columns already read. No check sees it:
-    the total agrees."""
+    """A line of the statement saved whole on one detail line, when a table of its note (`note_rows`) prints the
+    parts that make it up side by side. Why: in a live run (29 December 2026) nearly all of an amount was filed
+    under the class that made up RM1 of it, because "no split on the face", with the note's two columns already
+    read. No check sees it: the total agrees."""
     f, value = outline.fields[fid], abs(write.value or 0)
     if f.kind != LINE or not value or len(write.lines or []) != 1 or _face_row_of(outline, fid) is None:
         return None

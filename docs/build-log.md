@@ -1427,3 +1427,22 @@ total, the "other" rule catching named fields and dropping dedicated ones from t
 claimed the source was complete. **Left:** a definition repeats across the cells of one equity row; a figure saved under the
 old member in an earlier run cannot be cleared by an agent (none in the owner's data); names ending "and other X" are no
 longer listed for review by the catch-all rule (1 line in the saved filings).
+
+## Greptile and Codex on the review safety pull request (30 December 2026)
+
+Four findings, all valid and fixed.
+
+| Finding | Fix |
+|---|---|
+| A page of cells each claiming 100 rows by 100 columns held the server for a minute on every opening | Merged cells are followed as stretches of columns, not position by position: 0.05 seconds. Same result on 1,776 saved tables and 20,000 random ones. |
+| Accept all could confirm this year's figure alone when last year's was cleared or marked unsure since the person looked | A line with any figure that changed or left the list since is not accepted, not even in part. |
+| "As printed" could show Company amounts under Group when a second table swaps the two | In a filing with both, a table takes another's column order only when both name the Group and the Company in the same order. Otherwise its unsaved lines are left out. |
+| The "a note splits this" advice could come from another account's note with the same amount | Only the tables of the note whose number is printed beside the line are looked at. A line that cites no note gets no such advice. |
+
+All 573 saved statement screens are unchanged. On saved filings the advice still comes for every line whose cited note
+splits it, and no longer for uncited lines and totals, or for one line whose match was in another account's note. No
+Group filing has been read live.
+
+**Review:** one independent reviewer on the fixes, before the push. Three required findings, all fixed: the note was
+first found by its pages, which two notes often share; the Reviewer had lost the advice; and a table with no headings
+still took the first table's order.

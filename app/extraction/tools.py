@@ -29,6 +29,7 @@ from app.extraction.outline import HEADING, TOTAL
 from app.extraction.state import NAME, FiguresDeps
 from app.figures import store
 from app.figures.sums import fmt_amount, money
+from app.reading.printed import find_row, printed_rows
 from app.starting import comparatives
 
 AGENT = store.Actor("agent", NAME)
@@ -72,12 +73,16 @@ def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], 
 
 def _split_points(deps: FiguresDeps, planned: list[tuple[str, str, store.FigureWrite]],
                   saved: set[tuple[str, str]]) -> list[tuple[str, str]]:
-    """(field, point) for a line of the statement just saved whole that the notes break down. One year is enough
-    to look. A line saved from a note is already a part of its face line."""
+    """(field, point) for a line of the statement just saved whole that the note printed beside it breaks down. One
+    year is enough to look. A line saved from a note is already a part of its face line."""
     out: dict[str, str] = {}
     for fid, period, write in planned:
         if (fid, period) in saved and fid not in out and {n.page for n in write.lines or []} <= set(deps.statement_pages):
-            point = feedback.split_point(deps.outline, fid, write, deps.note_rows())
+            lines = write.lines or []
+            face = find_row(printed_rows(deps.contents.get(lines[0].page) or {}), lines[0].printed_label,
+                            [write.value]) if lines else None
+            # Another account's note can print the same amount, so only the note this line cites is looked at.
+            point = feedback.split_point(deps.outline, fid, write, deps.note_rows(face.note)) if face else None
             if point:
                 out[fid] = point
     return list(out.items())
