@@ -1317,7 +1317,8 @@ did not pass it on.
 reworded) and Doc 1 twice. Profit or loss, comprehensive income, cash flows and changes in equity matched the answer keys on
 all six, and so did both Doc 1 balance sheets. Doc 2's balance sheet matched on two of four: the other two filed renovation
 under office equipment, fixture and fittings. Both times it had its own item in For review and was not in Accept all.
-Company information was placed on every run. Runs cost $0.12 to $0.15, against $0.18 before.
+Company information was placed on every run. After the pages are read, a run
+cost $0.12 to $0.15, against $0.15 before, so the fixes made no real difference to cost.
 
 - **The split advice helps but does not settle it.** One agent followed it, one ignored it, and one split the line by
   itself and still chose office fittings for renovation. That is a judgement about the field, so it stays with the reviewer.
@@ -1327,3 +1328,28 @@ Company information was placed on every run. Runs cost $0.12 to $0.15, against $
 
 **Review:** big tier, with five specialists, Codex and an independent checker. 19 findings, none false. Fixed, apart from
 the limits above; split advice reading only side-by-side tables; and undo recalculating once per figure (about 0.17 seconds).
+
+## GPT-6 Luna against Haiku (29 December 2026)
+
+The same code and two documents, with every agent on GPT-6 Luna: Doc 1 twice and Doc 2 twice, no failed calls.
+
+| | Haiku (6 runs) | Luna (4 runs) |
+|---|---|---|
+| Doc 2 balance sheet matches the key | 2 of 4 | 2 of 2 |
+| Doc 1 balance sheet matches the key | 2 of 2 | 0 of 2 |
+| Doc 1 profit or loss matches the key | 2 of 2 | 1 of 2 |
+| Other statements | all match | all match |
+| Items for review | 17 to 25 | 22 to 31 |
+| Extraction time | 2:06 to 3:24 | 3:54 to 4:30 |
+| Cost after the pages are read | $0.12 to $0.15 | $0.09 to $0.11 |
+
+- **Amounts were right; the misses are the field chosen.** Two of the three on Doc 1 had an item in For review. The third, a
+  building filed as long term leasehold though the land note prints a 30-year lease, was marked sure and flagged nowhere.
+- **Related parties on Doc 1:** both runs saved the amounts under the total for all related parties. The template has no cell
+  for that member, so in the run that was filled four current-year amounts did not reach the workbook. The fill receipt says so; For review does not.
+- **False "cut off" items:** two on each Doc 2 run and seven on each Doc 1 run. `source._short` shows long blocks as 400
+  characters and "…", without saying the whole block is copied. Luna took that for missing text. The notes are complete.
+- **A line break inside a paragraph** came through from the page reading as a literal `<br>` in one Doc 1 note.
+- **Better than Haiku:** Luna placed the three notes to the cash flow statement on Doc 1, which Haiku left out.
+
+One filled workbook for each document had no problems in the Mac checker. None of these are fixed yet.
