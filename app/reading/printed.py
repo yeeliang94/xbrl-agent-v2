@@ -17,10 +17,12 @@ from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
 from app.reading.amounts import amount_key
-from app.reading.content import table_rows
+from app.reading.content import table_cells
 
 _DASH = {"-", "–", "—", "nil"}
 _YEAR = re.compile(r"^(19\d\d|20\d\d|2100)$")   # a column heading such as 2021, not an amount
+
+_YEARS = re.compile(r"\b(?:19|20)\d\d\b")      # the year in a column heading such as "2025 RM"
 
 
 @dataclass(frozen=True)
@@ -31,6 +33,7 @@ class PrintedRow:
     amounts: tuple[float, ...]      # the amounts printed on the row; a dash is 0
     cells: tuple[tuple[int, float], ...] = ()   # the same amounts by table column, with the sign printed
     table: int = 0                  # which table of the page it is in; two tables can have different columns
+    years: tuple[str, ...] = ()     # the years its table's columns are headed with, left to right
 
 
 def normalise(label: str) -> str:
@@ -84,22 +87,25 @@ def printed_rows(content: dict) -> list[PrintedRow]:
         if block.get("type") == "heading":
             block_heading = "" if statement else block.get("text", "")
             continue
-        rows = table_rows(block)
+        rows = table_cells(block)
         table += 1
-        notes = {i for row in rows for i, cell in enumerate(row) if cell.strip().lower().startswith("note")}
+        years: tuple[str, ...] = ()
+        notes = {i for row in rows for i, cell in row if cell.strip().lower().startswith("note")}
         heading = block_heading
         for row in rows:
             if not row:
                 continue
-            label = " ".join(row[0].split())
-            found = [(i, c) for i, c in enumerate(row[1:], start=1) if i not in notes and is_amount(c)]
+            label = " ".join(row[0][1].split())
+            found = [(i, c) for i, c in row[1:] if i not in notes and is_amount(c)]
             amounts = [c for _i, c in found]
             if not amounts:
+                named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
+                years = named if len(named) > len(years) else years
                 if label:
                     heading = label
                 continue
             out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts),
-                                  tuple((i, _signed(c) or 0.0) for i, c in found), table))
+                                  tuple((i, _signed(c) or 0.0) for i, c in found), table, years))
     return out
 
 

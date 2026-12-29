@@ -5,6 +5,8 @@ export interface NoteData {
   notes: NoteSummary[];
   fields: NoteField[];
   reports: NoteReport[];
+  /** Whether the notes and their fields have been read: until then, an empty field is not known to be one. */
+  loaded: boolean;
   /** The open note: its blocks, for selection and the toolbar. */
   note: Note | null;
   /** The open note's field text as review draws it: the prepared text, with marks. Null while it loads. */
@@ -40,6 +42,7 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
   const [notes, setNotes] = useState<NoteSummary[]>([]);
   const [fields, setFields] = useState<NoteField[]>([]);
   const [reports, setReports] = useState<NoteReport[]>([]);
+  const [listed, setListed] = useState(false);
   const [note, setNote] = useState<Note | null>(null);
   const [error, setError] = useState("");
   // This person's own look changes, by note, newest last: what Undo takes back.
@@ -65,6 +68,7 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
     const [n, r] = await Promise.all([api.notes(runId), api.noteReports(runId)]);
     setNotes(n);
     setReports(r);
+    setListed(true);
   }, [runId]);
 
   /** A note as the server now has it: the person's undo list is dropped if anything else changed it. */
@@ -231,5 +235,5 @@ export function useNoteData(runId: number, openId: number | null, events: RunEve
   const leaveEmpty = (reportId: number) => act(async () => void (await api.leaveFieldEmpty(runId, reportId)));
   const reopen = (reportId: number) => act(async () => void (await api.reopenField(runId, reportId)));
 
-  return { notes, fields, reports, note, review, error, looking, refreshReview, canUndo: note !== null && stack(note.id).length > 0, changeLook, undo, moveTo, confirm, leaveEmpty, reopen, reload };
+  return { notes, fields, reports, loaded: listed && fields.length > 0, note, review, error, looking, refreshReview, canUndo: note !== null && stack(note.id).length > 0, changeLook, undo, moveTo, confirm, leaveEmpty, reopen, reload };
 }

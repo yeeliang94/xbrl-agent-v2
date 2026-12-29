@@ -185,9 +185,9 @@ def split_point(outline: Outline, fid: str, write: FigureWrite, note_rows: list[
     if f.kind != LINE or not value or len(write.lines or []) != 1 or _face_row_of(outline, fid) is None:
         return None
     for page, row in note_rows:
-        *parts, last = [abs(a) for a in row.amounts] or [0]
+        *parts, last = [a for _column, a in row.cells] or [0]
         parts = [p for p in parts if p]
-        if len(parts) > 1 and abs(last - value) < 0.005 and abs(sum(parts) - value) < 0.005:
+        if len(parts) > 1 and abs(abs(last) - value) < 0.005 and abs(sum(parts) - last) < 0.005:
             return (f"{fid} {f.name} holds the whole {fmt_amount(value)} of {write.lines[0].printed_label!r}, but "
                     f"page {page} prints what makes it up: {row.label or 'a total'}, "
                     f"{' + '.join(fmt_amount(p) for p in parts)}. Read that table's column headings and save each "

@@ -34,7 +34,7 @@ const LOOKING_POLL_MS = 3000;
  * from which another template can be chosen. A run with a starting workbook fills that workbook, so
  * nothing is chosen (step 10g).
  */
-export function FillDialog({ runId, open, waiting: forReview = 0, empty = 0, onClose }: { runId: number; open: boolean; waiting?: number | null; empty?: number; onClose: () => void }) {
+export function FillDialog({ runId, open, waiting: forReview = 0, empty = 0, onClose }: { runId: number; open: boolean; waiting?: number | null; empty?: number | null; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [fill, setFill] = useState<Fill | null>(null);
   const [sending, setSending] = useState(false);
@@ -151,7 +151,7 @@ export function FillDialog({ runId, open, waiting: forReview = 0, empty = 0, onC
     </p>
   );
   // What a person has not settled yet: a workbook can be filled as a draft, but never without saying so.
-  const left = (forReview !== 0 || empty > 0) && (
+  const left = (forReview !== 0 || empty !== 0) && (
     <dl className="fill-counts">
       {forReview !== 0 && (
         <>
@@ -159,11 +159,11 @@ export function FillDialog({ runId, open, waiting: forReview = 0, empty = 0, onC
           <dd>{forReview === null ? "Loading" : <Count value={forReview} attention />}</dd>
         </>
       )}
-      {empty > 0 && (
+      {empty !== 0 && (
         <>
           <dt>Required fields left empty</dt>
           <dd>
-            <Count value={empty} attention />
+            {empty === null ? "Loading" : <Count value={empty} attention />}
           </dd>
         </>
       )}

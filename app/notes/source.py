@@ -135,8 +135,9 @@ def with_opening(contents: dict[int, dict], notes: list[dict]) -> list[dict]:
         if (contents.get(page) or {}).get("kind") != "notes":
             break
         before[:0] = [b for b in reading_order(contents, page, page) if (page, b.index) < first and b.id not in headers]
-    title = [i for i, b in enumerate(before) if b.page == before[0].page
-             and _words(b.data.get("text", "")) == _words((contents[b.page] or {}).get("title", ""))]
+    named = _words((contents[before[0].page] or {}).get("title", "")) if before else ""
+    title = [i for i, b in enumerate(before) if named and b.page == before[0].page
+             and _words(b.data.get("text", "")) == named]
     before = before[max(title, default=-1) + 1:]   # the letterhead and the page's own title stand above the words
     if not any(b.data.get("type") != "heading" for b in before):
         return notes

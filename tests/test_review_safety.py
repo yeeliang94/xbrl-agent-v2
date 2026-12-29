@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 from app import db
 from app.extraction import feedback
-from app.figures import printed_only, views
+from app.figures import printed_only, store, views
 from app.figures.store import FigureWrite, Line
 from app.notes import source
 from app.reading import printed
@@ -100,6 +100,31 @@ def test_a_closing_balance_the_year_did_not_move_is_not_named_after_the_opening_
     assert printed_only.grid_row(rows, [8], [100.0, 100.0], None, after=(8, 0))[1].label == "At 31 December 2025"
 
 
+def _columns_of(*tables, saved=(10.0, 20.0)):
+    """What each table's last row shows, when only the first table's first row has saved figures."""
+    rows = printed.printed_rows(_page("statement", "Assets", *tables))
+    matches = [(6, rows[0], key, amount) for key, amount in zip(("CY", "PY"), saved)]
+    layout = printed_only.table_columns({6: rows}, matches, ["CY", "PY"])
+    return {row.label: printed_only.amounts(row, layout.get((6, row.table), {})) for row in rows}
+
+
+def test_merged_cells_and_reversed_headings_never_move_an_amount_to_the_other_year():
+    merged = {"type": "table", "html": "<table><tr><th></th><th>Note</th><th>2025</th><th>2024</th></tr>"
+              "<tr><td>Cash</td><td>3</td><td>10</td><td>20</td></tr>"
+              '<tr><td colspan="2">Total</td><td>30</td><td>40</td></tr></table>'}
+    assert _columns_of(merged)["Total"] == {"CY": 30.0, "PY": 40.0}
+    first = _table(["", "2025", "2024"], ["Cash", "10", "20"])
+    assert _columns_of(first, _table(["", "2025", "2024"], ["Loans", "7", "8"]))["Loans"] == {"CY": 7.0, "PY": 8.0}
+    assert _columns_of(first, _table(["", "2024", "2025"], ["Loans", "8", "7"]))["Loans"] == {}
+    # Both years saved with one amount that the row prints once: it does not say which column is which.
+    assert _columns_of(_table(["", "2025", "2024"], ["Cash", "10", "20"]), saved=(10.0, 10.0))["Cash"] == {}
+
+
+def test_a_printed_line_with_only_dashes_is_shown():
+    face = {**FACE, "blocks": [*FACE["blocks"], _table(["", "2025", "2024"], ["Tax expense", "-", "-"])]}
+    assert _amounts(_face_rows(face=face), "Tax expense") == [0.0, 0.0]
+
+
 # A line its note splits -----------------------------------------------------------
 
 NOTE = _page("notes", "Notes to the financial statements", _heading("3. Equipment"), _table(
@@ -107,11 +132,11 @@ NOTE = _page("notes", "Notes to the financial statements", _heading("3. Equipmen
     ["At 30 June 2025", "1", "480,120", "480,121"]))
 
 
-def _split(value, lines, fid="s29"):
+def _split(value, lines, fid="s29", rows=None):
     field = SimpleNamespace(kind=feedback.LINE, name="Office equipment", parent="s1", face_label="")
     face = SimpleNamespace(kind=feedback.TOTAL, name="Equipment", parent="", face_label="Equipment")
     outline = SimpleNamespace(fields={"s29": field, "s1": face})
-    rows = [(14, row) for row in printed.printed_rows(NOTE)]
+    rows = rows or [(14, row) for row in printed.printed_rows(NOTE)]
     return feedback.split_point(outline, fid, FigureWrite("u", "CY", "Company", value, lines), rows)
 
 
@@ -120,6 +145,14 @@ def test_saving_a_line_whole_names_the_note_that_splits_it():
     assert "page 14" in said and "1 + 480,120" in said and "'Equipment'" in said
     assert _split(480120.0, [Line("Renovation", 14, 480120.0)]) is None                    # already a part
     assert _split(480121.0, [Line("A", 14, 1.0), Line("B", 14, 480120.0)]) is None         # already its parts
+
+
+def test_a_split_adds_up_with_the_signs_the_note_prints():
+    note = _page("notes", "Other income", _table(["", "Gain", "Loss", "Net"], ["2025", "150", "(50)", "100"]))
+    rows = [(14, row) for row in printed.printed_rows(note)]
+    assert _split(100.0, [Line("Other income", 6, 100.0)], rows=rows) is not None
+    odd = printed.printed_rows(_page("notes", "x", _table(["", "A", "B", "Net"], ["2025", "150", "(50)", "200"])))
+    assert _split(200.0, [Line("Other income", 6, 200.0)], rows=[(14, row) for row in odd]) is None
 
 
 # The words before the first note ---------------------------------------------------
@@ -150,6 +183,13 @@ def test_the_opening_words_leave_out_letterhead_and_never_take_a_listed_notes_te
     assert [b.id for b in source.note_spans({11: page}, listed, 11)[0]] == ["p11b2"]
     lost = {**page, "blocks": [b for b in page["blocks"] if b.get("text") != "1. Basis of preparation"]}
     assert source.with_opening({11: lost}, notes) == notes   # the words may be note 1's own
+
+
+def test_a_table_before_the_first_note_is_kept_on_a_page_with_no_title():
+    page = _page("notes", "", {"type": "paragraph", "text": "The Company is a private limited company."},
+                 _table(["Registered office", "Penang"]), _heading("1. Basis of preparation"))
+    notes = [{"number": "1", "title": "Basis of preparation", "first_page": 11, "last_page": 11}]
+    assert source.with_opening({11: page}, notes)[0]["opening"] == (11, 0)
 
 
 # Accept all -------------------------------------------------------------------------
@@ -188,3 +228,19 @@ def test_a_line_whose_years_were_filed_for_different_reasons_shows_both(signed_i
     save(run_id, "FP-s28", "PY", 1000, "Machinery", reason="Restated last year.")
     line = signed_in.get(f"/api/runs/{run_id}/needs-you").json()["items"][-1]["lines"][0]
     assert line["reason"] == "No split on the face. Restated last year." and len(line["revisions"]) == 2
+
+
+def test_accept_all_takes_a_line_whole_and_undo_never_reverses_a_later_confirmation(signed_in):
+    run_id = reviewed_run(signed_in)
+    save(run_id, "FP-s28", "CY", 1200, "Machinery")
+    save(run_id, "FP-s28", "PY", 1000, "Machinery")
+    url = f"/api/runs/{run_id}/needs-you"
+    seen = signed_in.get(url).json()["items"][-1]["lines"][0]["revisions"]
+    one_year = dict(list(seen.items())[:1])
+    assert signed_in.post(f"{url}/alike/accept", json={"seen": one_year}).json()["accepted"] == {}
+    accepted = signed_in.post(f"{url}/alike/accept", json={"seen": seen}).json()["accepted"]
+    assert len(accepted) == 2
+    with db.connect() as conn:
+        store.confirm_figure(conn, run_id, int(list(accepted)[-1]), store.Actor("person", "second@example.com"))
+    assert signed_in.post(f"{url}/alike/undo", json={"accepted": list(accepted.values())}).status_code in (409, 422)
+    assert not [i for i in signed_in.get(url).json()["items"] if i["kind"] == "alike"]   # nothing came back

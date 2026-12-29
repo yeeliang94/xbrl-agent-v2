@@ -72,10 +72,11 @@ def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], 
 
 def _split_points(deps: FiguresDeps, planned: list[tuple[str, str, store.FigureWrite]],
                   saved: set[tuple[str, str]]) -> list[tuple[str, str]]:
-    """(field, point) for a line just saved whole that the notes break down. One year is enough to look."""
+    """(field, point) for a line of the statement just saved whole that the notes break down. One year is enough
+    to look. A line saved from a note is already a part of its face line."""
     out: dict[str, str] = {}
     for fid, period, write in planned:
-        if (fid, period) in saved and fid not in out:
+        if (fid, period) in saved and fid not in out and {n.page for n in write.lines or []} <= set(deps.statement_pages):
             point = feedback.split_point(deps.outline, fid, write, deps.note_rows())
             if point:
                 out[fid] = point

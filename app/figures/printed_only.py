@@ -42,27 +42,31 @@ def table_columns(rows_of: dict[int, list[PrintedRow]], matches: list[Match], ke
 
     Read from the saved amounts found in the table itself, since two tables of a page can be laid out differently.
     A table with one amount column for each figure column takes what those amounts leave open from the only column
-    left, or from the order the statement's other tables print them in. What stays unknown is left out: an amount
-    is never shown under a guessed year."""
+    left, or from the order the statement's other tables print them in, unless its own headings give the years in
+    another order. What stays unknown is left out: an amount is never shown under a guessed year."""
     votes: dict[tuple[int, int], dict[str, Counter]] = {}
     for page, row, key, amount in matches:
         at = [i for i, printed in row.cells if amount and abs(abs(printed) - abs(amount)) < 0.005]
         if len(at) == 1:   # the same amount in both years does not say which column is which
             votes.setdefault((page, row.table), {}).setdefault(key, Counter())[at[0]] += 1
     printed_in: dict[tuple[int, int], set[int]] = {}
+    years: dict[tuple[int, int], tuple[str, ...]] = {}
     for page, rows in rows_of.items():
         for row in rows:
             printed_in.setdefault((page, row.table), set()).update(i for i, _amount in row.cells)
-    out, order = {}, {}
+            years[page, row.table] = row.years
+    out, order, order_years = {}, {}, ()
     for table, found in printed_in.items():
         out[table] = {key: count.most_common(1)[0][0] for key, count in votes.get(table, {}).items()}
+        shared = Counter(out[table].values())   # two years in one column: the amounts do not tell them apart
+        out[table] = {key: at for key, at in out[table].items() if shared[at] == 1}
         if len(found) != len(keys):
             continue
         _only_one_left(out[table], keys, found)
-        if len(set(out[table].values())) == len(keys):
-            order = order or {key: sorted(found).index(at) for key, at in out[table].items()}
+        if not order and len(out[table]) == len(keys):
+            order, order_years = {key: sorted(found).index(at) for key, at in out[table].items()}, years[table]
     for table, found in printed_in.items():
-        if len(found) == len(keys):
+        if len(found) == len(keys) and (years[table] == order_years or not years[table] or not order_years):
             for key, place in order.items():
                 if key not in out[table] and sorted(found)[place] not in out[table].values():
                     out[table][key] = sorted(found)[place]

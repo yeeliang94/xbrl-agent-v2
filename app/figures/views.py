@@ -304,7 +304,7 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
     layout = printed_only.table_columns(statement_rows, matches, [c["key"] for c in columns])
     for page, row in printed_only.left_over(rows_of, own, shared or {}, matches):
         shown = printed_only.amounts(row, layout.get((page, row.table), {}))
-        if any(shown.values()):   # the years of a table's columns can stay unknown
+        if any(v is not None for v in shown.values()):   # the years of a table's columns can stay unknown
             lines[(page, 0, row.order)] = {"label": row.label, "source": row.label, "heading": row.heading,
                                            "page": page, "entries": [], "row": row, "shown": shown}
     rows, section = [], None

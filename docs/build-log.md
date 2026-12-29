@@ -1353,3 +1353,29 @@ The same code and two documents, with every agent on GPT-6 Luna: Doc 1 twice and
 - **Better than Haiku:** Luna placed the three notes to the cash flow statement on Doc 1, which Haiku left out.
 
 One filled workbook for each document had no problems in the Mac checker. None of these are fixed yet.
+
+## Adversarial review by Codex and Gemini (29 December 2026)
+
+Both reviewed the branch and, separately, diagnosed the Luna misses from the facts alone. Both said "Fix first". Each
+finding was checked against the code, and against the saved filings where the data could show it.
+
+**Fixed, with tests:**
+- **As printed:** a merged cell, or a table whose headings give the years in another order, could put an amount under the
+  wrong year. Columns now count merged cells, two years never share a column, and differing year headings stop the guess.
+  Neither layout occurs on a saved statement page. A printed line holding only dashes is now shown.
+- **Words before note 1** were dropped when the page had no title and a table or list stood among them. 370 of 1,484
+  saved notes pages have no title.
+- **Split advice** now looks only at lines saved from a statement page, and adds the note's amounts with their signs.
+- **Accept all** takes a printed line whole or not at all. Undo is refused once someone has confirmed a line since.
+- **Fill window** says "Loading" until the count of empty required fields is known.
+
+**Not changed:** fields a person chose to leave empty are not counted as empty, on purpose. With notes switched off, the
+required note fields are still counted, because the workbook does lack them. A printed line such as "Loss allowance" is
+drawn in a total's weight; no figure changes. On a page two statements share, a line between them can be left out of both:
+2 lines on 91 saved shared pages. As printed still works out its rows from saved figures, not from the report's own tables.
+
+**On Luna:** both agree that it is mainly the app, not the prompt. New from Gemini and confirmed: `Outline.catch_all` only
+matches names that begin with "Other", so "Revenue from sale of other goods" never gets the "check for a dedicated field"
+advice. Not fixed yet, with the rest of the Luna list.
+
+All 469 saved statement views are the same before and after.

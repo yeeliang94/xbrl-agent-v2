@@ -340,14 +340,15 @@ def settle_figures(conn: sqlite3.Connection, run_id: int, figure_id: int, email:
 
 
 def accept_alike(conn: sqlite3.Connection, run_id: int, email: str, seen: dict[int, int]) -> dict:
-    """Confirm the alike figures the person has `seen`, by id and revision: a "confirm" history row each, so they
-    leave the list. One that joined the list or changed since stays in it. `accepted` holds each figure's history
+    """Confirm the alike lines the person has `seen`, each figure by id and revision: a "confirm" history row each, so
+    they leave the list. A line with a figure that joined the list or changed since stays in it whole. `accepted` holds each figure's history
     row, for Undo."""
     actor, accepted = store.Actor("person", email), {}
-    for line in alike_lines(conn, run_id, _Fields(conn, run_id)):
-        if seen.get(line["figure_id"]) == line["revision"]:
-            store.confirm_figure(conn, run_id, line["figure_id"], actor, settle=False)
-            accepted[line["figure_id"]] = store.latest_change(conn, run_id, line["figure_id"])
+    for line in _by_line(alike_lines(conn, run_id, _Fields(conn, run_id))):
+        if all(seen.get(figure_id) == revision for figure_id, revision in line["revisions"].items()):
+            for figure_id in line["figure_ids"]:
+                store.confirm_figure(conn, run_id, figure_id, actor, settle=False)
+                accepted[figure_id] = store.latest_change(conn, run_id, figure_id)
     return {**needs_you(conn, run_id), "accepted": accepted}
 
 
@@ -360,5 +361,7 @@ def undo_accept(conn: sqlite3.Connection, run_id: int, email: str, accepted: Seq
                            (run_id, history_id)).fetchone()
         if row is None or row["action"] != "confirm" or row["actor_kind"] != "person":
             raise store.Refused("There is no such acceptance in this run's history.")
+        if store.latest_change(conn, run_id, row["figure_id"]) != history_id:   # a later confirmation is its own answer
+            raise store.Refused("One of these lines has been changed or confirmed since, so nothing was undone.")
         store.undo_change(conn, run_id, row["figure_id"], history_id, actor)
     return needs_you(conn, run_id)

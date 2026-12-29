@@ -47,6 +47,14 @@ describe("Fill mTool workbook", () => {
     expect(within(dialog).getByText("Required fields left empty").nextElementSibling).toHaveTextContent("2");
   });
 
+  it("never says no required field is empty before that is known", async () => {
+    mockFetch({ ...NO_BOOK, "GET /api/runs/1/fills": { body: { fills: [] } } });
+    render(<FillDialog runId={1} open waiting={0} empty={null} onClose={vi.fn()} />);
+    const dialog = screen.getByRole("dialog", { name: "Fill mTool workbook" });
+    await within(dialog).findByText("No workbook chosen");
+    expect(within(dialog).getByText("Required fields left empty").nextElementSibling).toHaveTextContent("Loading");
+  });
+
   it("warns when a ready workbook is out of date after edits and keeps Check placements reachable", async () => {
     mockFetch({
       ...NO_BOOK,

@@ -215,6 +215,7 @@
 /* Digits end on the figure edge; a negative's closing bracket hangs in the 8 slot after it (.hang). */
 .cell-btn { padding: 0; justify-content: flex-end; }
 /* A printed line with no figure of its own is read, not chosen. */
+.lab-btn.lab-text { cursor: default; }
 .grid td.v .cell-btn.cell-text { cursor: default; }
 .grid td.v:not(.sel) .cell-btn.cell-text:hover::before { background: none; }
 .hang { display: inline-block; width: var(--space-2); text-align: left; }

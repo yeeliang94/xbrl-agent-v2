@@ -450,7 +450,7 @@ export function RunPage({ runId, view = null }: { runId: number; user: User; vie
         </SidePanel>
       </div>
       <TracesDialog runId={runId} open={traces} onClose={() => setTraces(false)} />
-      <FillDialog runId={runId} open={filling} waiting={needs && queueOf(needs.items).length} empty={mapMissing.length} onClose={() => setFilling(false)} />
+      <FillDialog runId={runId} open={filling} waiting={needs && queueOf(needs.items).length} empty={notes.loaded ? mapMissing.length : null} onClose={() => setFilling(false)} />
       {code && <RedoDialog runId={runId} statement={code} name={statementName(code, layouts[code])} open={redoAsked} onClose={() => setRedoAsked(false)} onStarted={data.refresh} />}
       <PageDialog runId={runId} page={page} onClose={() => setPage(null)} />
     </>
