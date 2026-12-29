@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { api, errorMessage, type Comment, type Guidance, type GuidanceLineKept } from "../../api";
+import { api, ApiError, errorMessage, type Comment, type Guidance, type GuidanceLineKept } from "../../api";
 import { Button } from "../../components/Button";
 
 /**
@@ -40,6 +40,8 @@ export function ProposalCard({ runId, comment, kept, onChanged }: { runId: numbe
       await onChanged();
     } catch (failure) {
       setError(errorMessage(failure));
+      // The line or the guidance changed after it was read: show both as they are now.
+      if (failure instanceof ApiError && failure.status === 409) await Promise.allSettled([load(), onChanged()]);
     } finally {
       setBusy(false);
     }
@@ -89,7 +91,7 @@ export function ProposalCard({ runId, comment, kept, onChanged }: { runId: numbe
         <Button variant="quiet" size="small" disabled={busy} onClick={() => act(() => api.dismissProposedGuidance(runId, comment.id))}>
           This run only
         </Button>
-        <Button size="small" disabled={busy} onClick={() => act(() => api.addProposedGuidance(runId, comment.id, company?.guidance.version))}>
+        <Button size="small" disabled={busy} onClick={() => act(() => api.addProposedGuidance(runId, comment.id, line, company?.guidance.version))}>
           Add to guidance
         </Button>
       </div>

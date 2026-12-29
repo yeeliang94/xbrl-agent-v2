@@ -1,62 +1,145 @@
 """Brute-force lockout for the password login. Ported from v1 `auth/lockout.py`.
 
-Failures are counted per (email, client address). The store is in memory,
-which holds because the app runs as one process. On Azure the address is the
-one Azure's front end saw (`routes._client_ip`), not one the sender can write.
+An attempt is counted before the password is checked, in one step with the
+question "is this locked?", so many guesses sent at once cannot all slip in
+under the limit. A right password takes its attempt back.
+
+Three counts, each for one lockout time:
+
+- an email from one address: the Settings limit. A colleague signing in as
+  the same person from elsewhere is not touched.
+- one address, across all emails: several times that, so an office behind one
+  address can mistype now and then, and one sender cannot try a password on
+  everyone.
+- the current-password check of a signed-in person: the Settings limit.
+
+There is deliberately no count for an email across all addresses: anyone
+could run it up from outside and lock or slow a colleague's sign-in.
+
+The store is in memory, which holds because the app runs as one process. On
+Azure the address is the one Azure's front end saw (`routes.client_address`),
+not one the sender can write.
 """
 from __future__ import annotations
 
+import ipaddress
 import threading
 import time
+from dataclasses import dataclass
+from typing import Optional
 
 from app.auth import config
 
+ADDRESS_TIMES = 10   # an address may fail this many times the limit for one email
+MAX_ENTRIES = 20_000
+_MAX_KEY_PART = 254
+_SWEEP_SECONDS = 60.0
+
+Key = tuple[str, str, str]   # what is counted, email, network
+
+
+@dataclass
+class _Count:
+    failures: int
+    started: float
+    locked_until: float = 0.0
+
+
+@dataclass(frozen=True)
+class Attempt:
+    """One counted attempt: the counts it added to, and which of them it filled."""
+    limits: tuple[tuple[Key, int], ...]
+    filled: tuple[str, ...]
+
+
 _lock = threading.Lock()
-# key -> (failure_count, window_started, locked_until), monotonic seconds
-_state: dict[tuple[str, str], tuple[int, float, float]] = {}
+_state: dict[Key, _Count] = {}
+_swept = 0.0
 
 
-def _key(email: str, ip: str) -> tuple[str, str]:
-    return ((email or "").strip().lower(), ip or "")
+def network(address: str) -> str:
+    """Who an address belongs to. An IPv6 customer holds a whole /64, so a new address in it is not a new person."""
+    try:
+        parsed = ipaddress.ip_address(address.split("%", 1)[0])
+    except ValueError:
+        return address
+    parsed = getattr(parsed, "ipv4_mapped", None) or parsed
+    return str(parsed) if parsed.version == 4 else str(ipaddress.ip_network((int(parsed) >> 64 << 64, 64)))
 
 
-def seconds_remaining(email: str, ip: str) -> float:
-    with _lock:
-        entry = _state.get(_key(email, ip))
-    if entry is None:
-        return 0.0
-    return max(0.0, entry[2] - time.monotonic())
+def _key(kind: str, email: str, address: str) -> Key:
+    return (kind, (email or "").strip().lower()[:_MAX_KEY_PART], network(address or "")[:_MAX_KEY_PART])
 
 
-def record_failure(email: str, ip: str) -> None:
-    """Count a failed attempt and lock the pair once it reaches the limit. The
-    count starts again after one lockout window."""
-    now = time.monotonic()
+def sign_in(email: str, address: str) -> Optional[Attempt]:
+    """Count one sign-in attempt. None when it is locked out, and then nothing is counted."""
+    limit = config.login_max_attempts()
+    return _reserve((_key("email", email, address), limit), (_key("address", "", address), limit * ADDRESS_TIMES))
+
+
+def password_check(email: str) -> Optional[Attempt]:
+    """Count one current-password check by a signed-in person."""
+    return _reserve((_key("password", email, ""), config.login_max_attempts()))
+
+
+def _reserve(*limits: tuple[Key, int]) -> Optional[Attempt]:
     window = float(config.login_lockout_seconds())
-    k = _key(email, ip)
+    now = time.monotonic()
     with _lock:
         _forget_expired(now, window)
-        count, started, _ = _state.get(k, (0, now, 0.0))
-        if now - started > window:
-            count, started = 0, now
-        count += 1
-        locked_until = now + window if count >= config.login_max_attempts() else 0.0
-        _state[k] = (count, started, locked_until)
+        if any(key in _state and now < _state[key].locked_until for key, _ in limits):
+            return None
+        filled = []
+        for key, limit in limits:
+            count = _state.pop(key, None)
+            if count is None or now - count.started > window:
+                count = _Count(0, now)
+            count.failures += 1
+            if count.failures >= limit:
+                count.locked_until = now + window
+                filled.append(key[0])
+            _state[key] = count   # popped and added again, so the first entry is the longest untouched
+        while len(_state) > MAX_ENTRIES:
+            del _state[next(iter(_state))]
+    return Attempt(limits, tuple(filled))
+
+
+def release(attempt: Attempt) -> None:
+    """The attempt was no guess (the server was too busy to check it): take it back."""
+    with _lock:
+        for key, limit in attempt.limits:
+            count = _state.get(key)
+            if count is None:
+                continue
+            count.failures -= 1
+            if count.failures <= 0:
+                del _state[key]
+            elif count.failures < limit:
+                count.locked_until = 0.0
+
+
+def succeeded(attempt: Attempt) -> None:
+    """The password was right: forget the person's failures. The address's other failures stay, or one known
+    account would let a sender start again at will."""
+    release(attempt)
+    with _lock:
+        _state.pop(attempt.limits[0][0], None)
 
 
 def _forget_expired(now: float, window: float) -> None:
     """Drop entries whose count window and lock have both run out, so the list
-    cannot grow without end. Called with `_lock` held."""
-    for k in [k for k, (_, started, until) in _state.items() if now - started > window and now >= until]:
-        del _state[k]
-
-
-def clear(email: str, ip: str) -> None:
-    with _lock:
-        _state.pop(_key(email, ip), None)
+    cannot grow without end. Called with `_lock` held, at most once a minute."""
+    global _swept
+    if 0 <= now - _swept < _SWEEP_SECONDS:
+        return
+    _swept = now
+    for key in [k for k, c in _state.items() if now - c.started > window and now >= c.locked_until]:
+        del _state[key]
 
 
 def reset_all() -> None:
     """For tests."""
+    global _swept
     with _lock:
         _state.clear()
+        _swept = 0.0

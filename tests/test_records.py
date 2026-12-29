@@ -61,8 +61,9 @@ def test_the_server_log_goes_to_a_daily_file_with_the_run_and_without_secrets(cl
     finally:
         server_log.RUN_ID.reset(token)
     log.warning("No run here, password=hunter2")
+    words = "Revenue of " + "Quill" + "feather"   # apart, since a traceback shows the line of code itself
     try:
-        raise RuntimeError("boom")
+        raise RuntimeError(words)
     except RuntimeError:
         token = server_log.RUN_ID.set(7)
         log.exception("Run 7 failed")
@@ -74,7 +75,8 @@ def test_the_server_log_goes_to_a_daily_file_with_the_run_and_without_secrets(cl
     assert "abcdefghijklmnopqrstuvwxyz" not in text and "hunter2" not in text
     lines = list(server_log.lines_for_run(7))
     assert any("the read stage starts" in line for line in lines)
-    assert any("RuntimeError: boom" in line for line in lines)   # the traceback follows its line
+    assert any(line.startswith("RuntimeError") for line in lines)   # the traceback follows its line
+    assert "Quillfeather" not in text   # an error's own words can quote the document
     assert not any("No run here" in line for line in lines)
     assert not list(server_log.lines_for_run(70))
 

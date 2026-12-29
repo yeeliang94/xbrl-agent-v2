@@ -60,6 +60,7 @@ def _open(live: bool = False) -> sqlite3.Connection:
     conn.execute("PRAGMA foreign_keys = ON")
     conn.execute("PRAGMA journal_mode = WAL")
     conn.execute("PRAGMA busy_timeout = 5000")
+    conn.execute("PRAGMA secure_delete = ON")   # a deleted run's text is overwritten, not left in the file
     return conn
 
 

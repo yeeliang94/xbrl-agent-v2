@@ -35,6 +35,8 @@ one place. `build-log.md` holds the history behind it.
   `prototypes/step-10-prototype.html`. See `build-log.md`, step 10.
 - **Evaluation kit** (28 December 2026) is built and reviewed on branch `evaluation-kit`. Next is the pilot with 10
   filings on the work machine: `docs/evaluation-guide.md`.
+- **Security audit and hardening** (30 December 2026) on branch `security-hardening`, cut from `review-safety-fixes`.
+  See the end of `build-log.md`, and read "Before the next Azure deploy" there first.
 - **Next:** step 11 (switch-over). Live
   model spend is capped at $5 for now; about $2.46 is used.
 

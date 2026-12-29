@@ -25,7 +25,8 @@ from openpyxl.utils import get_column_letter, range_boundaries
 
 from app.documents import reading_copy as rc
 from app.documents.sheet_pictures import Picture, sheet_parts, sheet_pictures
-from app.documents.source_file import EXCEL, Refused, unreadable
+from app.documents.source_file import EXCEL, Refused, check_unpacked, unreadable
+from app.workbook.xlsx_cells import MAX_SHEETS
 
 # A workbook with more filled cells than this is no set of statements, and laying it out would take minutes.
 MAX_CELLS = 200_000
@@ -35,9 +36,8 @@ MAX_GRID = 1_000_000
 # The rows and cells a workbook's XML may store, empty ones included, before it is loaded (`too_many_stored`).
 MAX_STORED = 500_000
 NO_RESULT = "[no saved result]"
-# A Word or Excel file is a zip; its parts unpacked may be far larger than the upload.
-MAX_UNZIPPED = 300 * 1024 * 1024
-
+MAX_FORMAT = 255        # the longest number format Excel takes
+MAX_DECIMALS = 30       # and the most decimal places it shows
 
 _CONDITION = re.compile(r"\[(<=|>=|<>|<|>|=)\s*(-?\d+(?:\.\d+)?)\]")
 _TESTS = {"<": float.__lt__, ">": float.__gt__, "=": float.__eq__, "<=": float.__le__, ">=": float.__ge__,
@@ -84,7 +84,7 @@ def _decimals(section: str) -> int | None:
         return None
     if "." not in section:
         return 0
-    return len(re.match(r"[0#]*", section.split(".", 1)[1]).group(0))
+    return min(MAX_DECIMALS, len(re.match(r"[0#]*", section.split(".", 1)[1]).group(0)))
 
 
 def _scale(section: str) -> int:
@@ -119,6 +119,8 @@ def shown(value: Any, number_format: str = "General") -> str:
     if isinstance(value, time):
         return value.strftime("%H:%M")
     if isinstance(value, (int, float)):
+        if len(number_format or "") > MAX_FORMAT:       # no format Excel wrote, and slow to take apart
+            number_format = "General"
         section, signed = _pick(number_format or "General", value)
         percent = "%" in _section(section)
         scale_by = Decimal(100) if percent else Decimal(1000) ** -_scale(section)
@@ -216,36 +218,30 @@ def _part(name: str, rows: list[tuple[int, list]], columns: list[str], pictures:
                    pictures={picture.name: picture.data for picture in pictures if picture.data})
 
 
-def unzipped_too_large(filename: str, data: bytes) -> None:
-    """Refuse a Word or Excel file that unpacks to more than `MAX_UNZIPPED` bytes, before it is parsed:
-    a small file can hold a huge one."""
-    try:
-        with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            size = sum(info.file_size for info in archive.infolist())
-    except zipfile.BadZipFile:
-        return                       # the reader refuses it in its own words
-    if size > MAX_UNZIPPED:
-        raise Refused(f"{filename} unpacks to more than {MAX_UNZIPPED // (1024 * 1024)} MB, so upload the "
-                      "financial statements on their own.")
-
-
 def too_many_stored(filename: str, data: bytes) -> None:
     """Refuse a workbook that would fill the memory, before it is loaded. openpyxl makes an object for every
-    row and cell a sheet's XML stores, empty ones too, and one for every merged position, so a small file
-    could hold millions; and the workbook is loaded twice (values, then formulas). Every sheet the workbook
+    row and cell a sheet's XML stores, empty ones too, and one for every position of a merged or linked range, so
+    a small file could hold millions; and the workbook is loaded twice (values, then formulas). Every sheet the workbook
     links is counted, wherever its part sits and hidden ones included, as openpyxl loads them all; the XML is
-    read as it goes and let go. A sheet that cannot be read this way is refused here, as openpyxl would."""
+    read as it goes and let go. A sheet that cannot be read this way is refused here, as openpyxl would. So is a
+    workbook in which two sheets share one part: Excel never writes that, and each name would cost another load."""
     stored = covered = 0
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
             parts = [path for _, path in sheet_parts(archive) if path]
+            if len(parts) > MAX_SHEETS:
+                raise Refused(f"{filename} has more than {MAX_SHEETS} sheets, so upload the financial statements on "
+                              "their own.")
+            if len(set(parts)) < len(parts):
+                raise unreadable(filename, EXCEL)
             for part in parts:
                 with archive.open(part) as stream:
                     # Read as XML, as openpyxl will, so no spelling of a row, cell or range slips past.
-                    for _, element in etree.iterparse(stream, tag=("{*}row", "{*}c", "{*}mergeCell"),
+                    for _, element in etree.iterparse(stream, tag=("{*}row", "{*}c", "{*}mergeCell",
+                                                                           "{*}hyperlink"),
                                                       resolve_entities=False, no_network=True, huge_tree=False):
                         kind = etree.QName(element).localname
-                        if kind == "mergeCell":
+                        if kind in ("mergeCell", "hyperlink"):
                             first_col, first_row, last_col, last_row = range_boundaries(element.get("ref") or "")
                             covered += (last_col - first_col + 1) * (last_row - first_row + 1)
                         else:
@@ -258,12 +254,12 @@ def too_many_stored(filename: str, data: bytes) -> None:
                             break
                 if stored > MAX_STORED or covered > MAX_CELLS:
                     break
-    except zipfile.BadZipFile:
-        return                       # the reader refuses it in its own words
-    except (KeyError, ValueError, TypeError, etree.XMLSyntaxError) as exc:
+    except Refused:
+        raise
+    except (zipfile.BadZipFile, KeyError, ValueError, TypeError, etree.XMLSyntaxError) as exc:
         raise unreadable(filename, EXCEL) from exc
     if covered > MAX_CELLS:
-        raise Refused(f"{filename} has merged cells covering more than {MAX_CELLS:,} cells, so upload the "
+        raise Refused(f"{filename} has merged cells or links covering more than {MAX_CELLS:,} cells, so upload the "
                       "financial statements on their own.")
     if stored > MAX_STORED:
         raise Refused(f"{filename} keeps more than {MAX_STORED:,} rows and cells, counting the empty ones Excel "
@@ -274,7 +270,7 @@ def workbook_copy(filename: str, data: bytes, brought_in: Sequence[str] = ()) ->
     """The reading copy of an .xlsx file and its sheets, or Refused. `brought_in` names the hidden
     sheets a person brought in, in the order they did. Each sheet: name, hidden, used (laid out),
     first_page, last_page, rows, empty_formulas, pictures and pictures_not_drawn."""
-    unzipped_too_large(filename, data)
+    check_unpacked(filename, data, EXCEL)
     too_many_stored(filename, data)
     try:
         values = openpyxl.load_workbook(io.BytesIO(data), data_only=True)

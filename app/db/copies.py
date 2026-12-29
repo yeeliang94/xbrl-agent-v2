@@ -22,6 +22,7 @@ live on `/home`.
 """
 from __future__ import annotations
 
+import asyncio
 import gzip
 import json
 import logging
@@ -33,6 +34,7 @@ import sqlite3
 import threading
 import time
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Optional
@@ -372,6 +374,16 @@ def can_write() -> bool:
 
 def confirm_write() -> bool:
     return _saver is not None and _saver.confirm()
+
+
+# Saves waiting for a copy queue here, on one thread. On the server's shared threads a few of them would
+# hold up every sign-in check while a large database is copied.
+_CONFIRMING = ThreadPoolExecutor(max_workers=1, thread_name_prefix="db-copy-confirm")
+
+
+async def write_confirmed() -> bool:
+    """`confirm_write` for the server's event loop. One copy covers every save that finished before it began."""
+    return await asyncio.get_running_loop().run_in_executor(_CONFIRMING, lambda: confirm_write())
 
 
 def request_save() -> None:

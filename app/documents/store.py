@@ -124,7 +124,7 @@ def _word_notice(count: int) -> Optional[str]:
 
 
 def _not_drawn(count: int) -> str:
-    return (f"{_counted(count, 'picture')} saved in a format the reading copy cannot draw, so "
+    return (f"{_counted(count, 'picture')} in a format or size the reading copy cannot draw, so "
             f"{'they are' if count != 1 else 'it is'} not shown. {REDRAW}")
 
 

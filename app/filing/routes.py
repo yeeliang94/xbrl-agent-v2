@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from app import db
 from app.auth.deps import current_user
 from app.auth.store import User
+from app.documents.source_file import no_room
 from app.filing import receipts
 from app.filing.investigate import store as placements
 from app.runs import store as runs
@@ -64,6 +65,8 @@ def start_fill(run_id: int, file: Optional[UploadFile] = File(None), user: User 
             return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
         if not data:
             return _error(422, "This file is empty.")
+        if full := no_room(len(data)):
+            return _error(507, full)
     try:
         with db.connect(immediate=True) as conn:
             run = runs.open_run(conn, run_id, user)

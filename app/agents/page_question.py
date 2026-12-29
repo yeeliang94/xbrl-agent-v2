@@ -44,6 +44,9 @@ async def ask_about_page(ctx: RunContext[PageSource], page: int, question: str,
         return problem
     if len(question.strip()) < 5:
         return "Ask a whole question about the page."
+    spent = deps.take_question()
+    if spent:
+        return spent
     model_id = settings.read()["models"]["reading"]
     asking = loop.current_call_log()
     asking_agent = (asking.agent or run_cost.agent_name(asking.source)) if asking else None

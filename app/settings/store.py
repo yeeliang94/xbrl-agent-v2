@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import json
 import logging
+import re
 from typing import Any
 
 from app import db
@@ -18,6 +19,9 @@ logger = logging.getLogger(__name__)
 
 ROLES = ("reading", "extraction", "review")
 DEFAULT_MODEL = "gpt-6-luna"
+# Providers' ids and the gateway's routing names use these characters only. Anything else saved here would
+# reach every screen that shows a model, and some of it cannot be sent to a browser at all.
+_MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:/@+\[\]-]{0,199}")
 
 DEFAULTS: dict[str, Any] = {
     "models": {role: DEFAULT_MODEL for role in ROLES},
@@ -71,15 +75,32 @@ class SettingsError(ValueError):
     """A change that cannot be saved. The message is one plain sentence."""
 
 
+def _usable(key: str, stored: Any) -> bool:
+    """A stored value of the setting's own kind. One bad row must not take Settings away from everyone."""
+    if isinstance(DEFAULTS[key], dict):
+        return isinstance(stored, dict)
+    return isinstance(stored, bool)
+
+
 def _read(conn) -> dict[str, Any]:
     values = copy.deepcopy(DEFAULTS)
     for row in conn.execute("SELECT key, value_json FROM settings"):
-        if row["key"] in values:
+        key = row["key"]
+        if key not in values:
+            continue
+        try:
             stored = json.loads(row["value_json"])
-            if isinstance(values[row["key"]], dict):
-                values[row["key"]].update(stored)
-            else:
-                values[row["key"]] = stored
+        except ValueError:
+            stored = None
+        if not _usable(key, stored):
+            logger.warning("The saved setting %s cannot be read, so its default is used.", key)
+            continue
+        if key == "models":
+            stored = {role: m for role, m in stored.items() if isinstance(m, str) and _MODEL_ID.fullmatch(m)}
+        if isinstance(values[key], dict):
+            values[key].update(stored)
+        else:
+            values[key] = stored
     return {"route": factory.current_setup(), **values}
 
 
@@ -92,7 +113,7 @@ def _check_models(value: Any) -> dict:
     if not isinstance(value, dict) or set(value) - set(ROLES):
         raise SettingsError(f"Models can be set for {', '.join(ROLES)} only.")
     for role, model_id in value.items():
-        if not isinstance(model_id, str) or not model_id.strip() or len(model_id) > 200:
+        if not isinstance(model_id, str) or not _MODEL_ID.fullmatch(model_id.strip()):
             raise SettingsError(f"Choose a model for {role}.")
         if factory.provider_of(model_id) == "unknown":
             raise SettingsError(f"{model_id} is not a GPT or Claude model.")

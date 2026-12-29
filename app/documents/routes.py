@@ -2,9 +2,12 @@
 (`docs/api-contract.md`, Step 3)."""
 from __future__ import annotations
 
+import hashlib
+import math
+import threading
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, Depends, File, Header, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
 
@@ -16,6 +19,7 @@ from app.documents.page_cache import CACHE
 from app.runs import store as runs
 from app.runs.routes import run_dicts
 from app.settings import store as settings_store
+from app.utils import file_worker
 
 router = APIRouter(prefix="/api/runs")
 
@@ -24,6 +28,10 @@ router = APIRouter(prefix="/api/runs")
 _DEFAULT_UPLOAD_BYTES = 100 * 1024 * 1024
 MAX_UPLOAD_BYTES = _DEFAULT_UPLOAD_BYTES
 _CHUNK = 1024 * 1024
+_CLIP_STEPS = 500        # a region's edges fall on 1/500 of the page, so there is a limit to how many can be asked for
+# Pictures being drawn or waited for at once. Each holds one of the server's 40 request threads, so a hostile
+# document asked for many times over must leave some for everyone else.
+_DRAWING = threading.BoundedSemaphore(16)
 _CLIP_REFUSAL = "Give the region as four page fractions from 0 to 1: left, top, right, bottom."
 
 
@@ -69,6 +77,8 @@ def upload_file(file: UploadFile = File(...), user: User = Depends(current_user)
         return _error(413, f"{filename} is too large. {limit}")
     if not data:
         return _error(422, "This file is empty.")
+    if full := source_file.no_room(len(data)):
+        return _error(507, full)
     try:
         upload = intake.prepare(filename, data)
     except source_file.Refused as exc:
@@ -127,11 +137,15 @@ def _parse_clip(text: str | None) -> pdf_viewer.Clip | None:
     parts = text.split(",")
     if len(parts) != 4:
         raise pdf_viewer.BadClip(text)
-    return pdf_viewer.validate_clip(tuple(parts))
+    x0, y0, x1, y1 = pdf_viewer.validate_clip(tuple(parts))
+    # Outward, so nothing asked for is cut off.
+    return (math.floor(x0 * _CLIP_STEPS) / _CLIP_STEPS, math.floor(y0 * _CLIP_STEPS) / _CLIP_STEPS,
+            math.ceil(x1 * _CLIP_STEPS) / _CLIP_STEPS, math.ceil(y1 * _CLIP_STEPS) / _CLIP_STEPS)
 
 
 @router.get("/{run_id}/pages/{page}/image")
-def page_image(run_id: int, page: int, clip: str | None = None, user: User = Depends(current_user)):
+def page_image(run_id: int, page: int, clip: str | None = None, if_none_match: str | None = Header(None),
+               user: User = Depends(current_user)):
     try:
         region = _parse_clip(clip)
     except pdf_viewer.BadClip:
@@ -146,7 +160,22 @@ def page_image(run_id: int, page: int, clip: str | None = None, user: User = Dep
     if not 1 <= page <= count:
         return _error(404, f"This document has no page {page}.")
     cap = pdf_viewer.DEFAULT_DPI
-    png = CACHE.get_or_render(str(path), page, cap, region,
-                              lambda: pdf_viewer.render_page_png(str(path), page, cap=cap, clip=region, rotate=turn),
-                              rotate=turn)
-    return Response(content=png, media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
+    # The browser keeps the picture and asks each time whether it may still show it, so a person who signed out or
+    # lost the run sees nothing, and one turning back to a page waits for one small answer.
+    drawing = repr(CACHE.key(str(path), page, cap, region, turn))
+    headers = {"Cache-Control": "private, no-cache", "ETag": f'"{hashlib.sha256(drawing.encode()).hexdigest()[:32]}"'}
+    if headers["ETag"] in (if_none_match or ""):
+        return Response(status_code=304, headers=headers)
+    if not _DRAWING.acquire(blocking=False):
+        return _error(503, file_worker.Busy.sentence)
+    try:
+        png = CACHE.get_or_render(str(path), page, cap, region,
+                                  lambda: pdf_viewer.render_page_png(str(path), page, cap=cap, clip=region, rotate=turn),
+                                  rotate=turn)
+    except file_worker.Busy as exc:
+        return _error(503, str(exc))
+    except file_worker.NotRead:
+        return _error(422, f"Page {page} could not be drawn, so open the document itself to see it.")
+    finally:
+        _DRAWING.release()
+    return Response(content=png, media_type="image/png", headers=headers)

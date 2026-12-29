@@ -196,7 +196,7 @@ def calculated_value(cells: dict[str, Cells], sheet: str, addr: str, visiting: s
             raise FormulaNotWorkedOut("The formula is too long.")
         try:
             value = _arithmetic(ast.parse(expression, mode="eval"), values)
-        except (SyntaxError, ArithmeticError, RecursionError) as exc:
+        except (SyntaxError, ArithmeticError, RecursionError, MemoryError) as exc:
             raise FormulaNotWorkedOut("The formula could not be worked out.") from exc
         if not value.is_finite():
             raise FormulaNotWorkedOut("The formula does not give an ordinary number.")

@@ -6,12 +6,13 @@ import { Hint, hintFor } from "../../components/Hint";
 import { Panel } from "../../components/Panel";
 import { Select, type SelectOption } from "../../components/Select";
 import { Table, type Column } from "../../components/Table";
-import { auditAction, auditDetail, auditPerson, stamp } from "./words";
+import { auditAction, auditDetail, auditPerson, personLabel, stamp } from "./words";
 
 const PAGE = 20;
 
 const GROUPS: SelectOption[] = [
   { value: "", label: "All actions" },
+  { value: "sign_ins", label: "Sign-ins" },
   { value: "users", label: "Users" },
   { value: "settings", label: "Settings" },
   { value: "runs", label: "Runs" },
@@ -99,7 +100,7 @@ export function AuditTab() {
   const filtered = actor !== "" || group !== "";
   const people: SelectOption[] = [
     { value: "", label: "Everyone" },
-    ...log.people.map((p) => ({ value: p.email, label: p.name || p.email })),
+    ...log.people.map((p) => ({ value: p.email, label: personLabel(p.name, p.email) })),
   ];
   const from = page * PAGE;
 

@@ -50,7 +50,7 @@ from pydantic_ai.usage import UsageLimits
 from app import db
 from app.models import factory
 from app.agents import budget, file_tools, history, resilience, resume as resuming, stopping, tooling
-from app.agents.pages import LOOKING, looked_row
+from app.agents.pages import LOOKING, PageSource, looked_row
 from app.agents.recording import CALL_LOG, CUT_OFF, CallLog, Recorder, current_call_log, recording  # noqa: F401 - used as loop.*
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
@@ -358,6 +358,8 @@ async def run_agent(
         earlier = await asyncio.to_thread(turns.load)
         if earlier:
             prompt = resuming.opening(spec.resume)
+            if isinstance(deps, PageSource):
+                deps.carry_on(earlier)
     await rec.event("started", f"Started {spec.name} with {spec.model_id}." if not earlier else
                     f"Carrying on {spec.name} with {spec.model_id} from where it was interrupted.")
     try:

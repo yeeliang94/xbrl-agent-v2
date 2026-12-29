@@ -160,7 +160,8 @@ def test_a_proposed_line_is_added_by_a_person_undone_by_a_restore_or_dismissed(s
     _proposal(run_id, plain["id"], "A figure-only comment proposes nothing.")
     base = f"/api/runs/{run_id}/comments"
 
-    added = signed_in.post(f"{base}/{first['id']}/guidance")
+    added = signed_in.post(f"{base}/{first['id']}/guidance",
+                           json={"line": "Amounts due from a director go under related parties."})
     assert added.status_code == 200, added.json()
     body = added.json()
     assert body["guidance"]["lines"] == ["Amounts due from a director go under related parties."]
@@ -171,7 +172,8 @@ def test_a_proposed_line_is_added_by_a_person_undone_by_a_restore_or_dismissed(s
                                                                 "guidance.")
     assert signed_in.post(f"{base}/{plain['id']}/guidance").json()["detail"] == \
         "This comment has no proposed guidance line."
-    assert signed_in.post(f"{base}/{second['id']}/guidance", json={"based_on": 0}).status_code == 409
+    assert signed_in.post(f"{base}/{second['id']}/guidance", json={"line": "Plant is never split by note.",
+                                                                    "based_on": 0}).status_code == 409
 
     url = f"/api/companies/{_company_id(run_id)}/guidance"
     undone = signed_in.post(f"{url}/restore", json={"version": 0, "based_on": 1}).json()   # Undo
@@ -183,6 +185,19 @@ def test_a_proposed_line_is_added_by_a_person_undone_by_a_restore_or_dismissed(s
     assert dismissed["comment"]["guidance_status"] == "dismissed"
     assert signed_in.post(f"{base}/{second['id']}/guidance").json()["detail"] == "This proposed line was dismissed."
     assert signed_in.get(f"/api/runs/{run_id}/guidance").json()["company"]["version"] == 2
+
+
+def test_a_proposed_line_that_changed_after_the_person_read_it_is_not_saved(signed_in):
+    run_id = reviewed_run(signed_in)
+    comment = comment_on(signed_in, run_id, "FP-s404", scope="company")
+    _proposal(run_id, comment["id"], "The new line.")
+    url = f"/api/runs/{run_id}/comments/{comment['id']}/guidance"
+    refused = signed_in.post(url, json={"line": "The line the person read."})
+    assert (refused.status_code, refused.json()["detail"]) == (
+        409, "This proposed line has changed since you opened it, so read it again before you add it.")
+    assert signed_in.post(url).status_code == 422
+    assert signed_in.get(f"/api/runs/{run_id}/guidance").json()["company"]["version"] == 0
+    assert signed_in.post(url, json={"line": "The new line."}).status_code == 200
 
 
 def test_the_alike_group_counts_lines_not_figures(signed_in):

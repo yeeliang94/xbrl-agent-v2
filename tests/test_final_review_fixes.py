@@ -67,7 +67,8 @@ def test_undo_says_when_a_guidance_line_from_the_comment_stays(signed_in):
     with db.connect() as conn:
         conn.execute("UPDATE comments SET proposed_guidance = 'Payables follow the face.' WHERE id = ?", (cid,))
         company_id = conn.execute("SELECT company_id FROM runs WHERE id = ?", (run_id,)).fetchone()[0]
-    assert signed_in.post(f"/api/runs/{run_id}/comments/{cid}/guidance").status_code == 200
+    assert signed_in.post(f"/api/runs/{run_id}/comments/{cid}/guidance",
+                          json={"line": "Payables follow the face."}).status_code == 200
     body = signed_in.post(f"/api/runs/{run_id}/comments/{cid}/undo").json()
     assert body["guidance_line_kept"] == [{"comment_id": cid, "company_id": company_id, "version": 1}]
     assert signed_in.get(f"/api/companies/{company_id}/guidance").json()["guidance"]["lines"] == [

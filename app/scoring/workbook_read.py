@@ -25,13 +25,15 @@ from __future__ import annotations
 import math
 import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import astuple, dataclass, field
 from typing import Optional
 
 from app.catalog.fields import FieldInfo, run_fields
 from app.catalog.lookup import RunFamily, template_aliases, template_targets
+from app.utils import file_worker
 from app.workbook import mtool_layout, mtool_map
-from app.workbook.xlsx_cells import Cells, read_workbook, resolve_sheet_name, split_ref, taxonomy_ids
+from app.workbook.xlsx_cells import READ_SECONDS, Cells, WorkbookUnreadable, read_workbook, resolve_sheet_name, \
+    split_ref, taxonomy_ids
 from app.workbook.xlsx_formulas import FormulaNotWorkedOut, WorkBudget, WorkBudgetSpent, calculated_value, \
     formula_cells
 
@@ -139,9 +141,8 @@ class _Reader:
 
     # The app's own template layout ---------------------------------------
 
-    def template_layout(self, conn: sqlite3.Connection) -> None:
-        targets = template_targets(conn, set(self.fields))
-        for concept_uuid, sheet, row, col in template_aliases(conn, set(self.fields)):
+    def template_layout(self, targets: dict, aliases: list) -> None:
+        for concept_uuid, sheet, row, col in aliases:
             self._alias(sheet, row, {t[2] for k, t in targets.items() if k[0] == concept_uuid} | {col})
         for info in self.fields.values():
             for key, entity, period in self.keys(info):
@@ -250,11 +251,10 @@ class _Reader:
                 if any("::" in t or (t.strip().startswith("#") and t.strip().endswith("#"))
                        for t in texts):
                     continue   # an mTool header or marker row, not a figure
-                for col, cell in row_cells.items():
-                    if (sheet, row, col) in self.claimed or cell[0] == "F" or cell_number(cell) is None:
-                        continue
-                    label = next((str(r).strip() for k, r in row_cells.values()
-                                  if k == "S" and str(r).strip() and not taxonomy_ids(r)), "")
+                loose = [col for col, cell in row_cells.items() if (sheet, row, col) not in self.claimed
+                         and cell[0] != "F" and cell_number(cell) is not None]
+                label = next((t.strip() for t in texts if t.strip() and not taxonomy_ids(t)), "") if loose else ""
+                for col in loose:
                     self.read.loose.append({
                         "reason": "no_field", "workbook_cell": f"{sheet}!{col}{row}", "sheet": template_sheet,
                         "sentence": f"{sheet}!{col}{row}{f' ({label})' if label else ''} holds a number, but no "
@@ -265,15 +265,26 @@ def read_filled_workbook(conn: sqlite3.Connection, family: RunFamily, path: str)
     """Read the workbook against the run's templates. Stores nothing.
 
     Raises `xlsx_cells.WorkbookUnreadable` or `NothingMatches`."""
-    data, cells = read_workbook(path)
     fields = run_fields(conn, family)
+    layout, cells, unread, loose = _read(family, fields, template_targets(conn, set(fields)),
+                                         template_aliases(conn, set(fields)), path)
+    if not cells and not unread:
+        raise NothingMatches("Nothing in this workbook matches the run's templates, so check that it was "
+                             "filled for this run's statements.")
+    return WorkbookRead(layout, {key: PersonCell(*cell) for key, cell in cells.items()},
+                        {key: Unread(*problem) for key, problem in unread.items()}, loose)
+
+
+@file_worker.in_worker(seconds=READ_SECONDS, refusals=(WorkbookUnreadable,), refuse_as=WorkbookUnreadable, slow=True)
+def _read(family: RunFamily, fields: dict[str, FieldInfo], targets: dict, aliases: list, path: str) -> tuple:
+    """`WorkbookRead` as plain values. In a worker process, formulas included, since the file is a person's."""
+    data, cells = read_workbook(path)
     reader = _Reader(family, fields, data, cells)
     if mtool_layout.has_taxonomy_names(cells):
         reader.mtool_layout()
     else:
-        reader.template_layout(conn)
+        reader.template_layout(targets, aliases)
     reader.loose_numbers()
-    if not reader.read.cells and not reader.read.unread:
-        raise NothingMatches("Nothing in this workbook matches the run's templates, so check that it was "
-                             "filled for this run's statements.")
-    return reader.read
+    read = reader.read
+    return (read.layout, {key: astuple(cell) for key, cell in read.cells.items()},
+            {key: astuple(problem) for key, problem in read.unread.items()}, read.loose)

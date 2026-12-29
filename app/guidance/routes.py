@@ -162,10 +162,10 @@ def _proposal(run_id: int, comment_id: int, user: User, act: Callable):
 
 @router.post("/runs/{run_id}/comments/{comment_id}/guidance")
 def add_proposed(run_id: int, comment_id: int, body: Any = Body(None), user: User = Depends(current_user)):
-    based_on = body.get("based_on") if isinstance(body, dict) else None
+    sent = body if isinstance(body, dict) else {}
 
     def act(conn, run, comment):
-        saved = store.add_proposed(conn, run["company_id"], comment, based_on, user.email)
+        saved = store.add_proposed(conn, run["company_id"], comment, sent.get("line"), sent.get("based_on"), user.email)
         logger.info("Run %s: %s added the proposed line of comment %s to company guidance (version %s).", run_id,
                     user.email, comment_id, saved["version"])
         return _full(conn, run["company_id"])

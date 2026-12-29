@@ -10,7 +10,7 @@ export interface AdminUser extends User {
   last_sign_in_at: string | null;
 }
 
-export type AuditGroup = "users" | "settings" | "runs" | "issues";
+export type AuditGroup = "sign_ins" | "users" | "settings" | "runs" | "issues";
 
 export interface AuditEntry {
   id: number;

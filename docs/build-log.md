@@ -1446,3 +1446,36 @@ Group filing has been read live.
 **Review:** one independent reviewer on the fixes, before the push. Three required findings, all fixed: the note was
 first found by its pages, which two notes often share; the Reviewer had lost the advice; and a table with no headings
 still took the first table's order.
+
+## Security audit and hardening (30 December 2026; branch `security-hardening`)
+
+The owner asked for a security audit against the usual attacks (OWASP), with the findings fixed. Six auditors
+each took one area: sign-in and permissions, uploaded files, injection and the browser, the AI agents,
+overload and races, and data and deployment. They found no way past the sign-in, no way for a person to become an
+admin, no script, SQL or path injection, and no key in the repository or its history. What they did find was
+mostly ways to freeze the server, and gaps in the sign-in.
+
+**Built**
+
+- **Sign-in.** A password is checked outside the database's write lock, a few at a time. Attempts are counted before
+  the check, per email and address, and per address across all emails. New passwords need 12 characters and are not
+  common ones. Changing a password ends every other session, a sign-in lasts 7 days at most, and an unused temporary
+  password 72 hours. The start-up admin settings do nothing once an admin has chosen a password.
+- **Requests.** `app/body_limit.py` limits what a request may send, and for how long. Changes asked for by another website
+  are refused. Bad input gets one plain sentence, never a crash or an echo. More browser protection headers.
+- **Uploaded files.** Parsing and drawing run in worker processes with a deadline and no secrets
+  (`app/utils/file_worker.py`), because a C library that hangs holds up everything in its process. Zip files are
+  measured by what they unpack to. Slow text patterns are gone.
+- **AI agents.** Text on a PDF page that nobody can see is not given to the page reader
+  (`app/documents/visible_text.py`), and hidden Word text is left out. One agent run may ask 20 page questions, and one
+  reply may bring in 30 pictures. An agent that changes a note's words clears the person's check on it.
+- **Records.** Sign-ins, lockouts and downloads are in the audit log. Tracebacks in the server log leave out the
+  error's own words, which can quote the document. Files the app writes are private to its account.
+
+**Decided on the way.** There is no lock on an email across all addresses: anyone could use it to lock a colleague
+out. White text in Word files stays, because it may sit on a dark cell. The reading version was not raised: the new
+text rule is part of the reading key only for pages that have text, so plain scans keep their stored readings.
+
+**Before the next Azure deploy:** `SESSION_SECRET` must have at least 32 characters, or the app does not start. Turn on
+"HTTPS Only" (`azure-deploy.md`). The commit and the state of the database copies moved from `/api/health` to
+`/api/admin/status`, for admins.

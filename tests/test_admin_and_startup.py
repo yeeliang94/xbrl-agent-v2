@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from app import db
-from app.auth import startup, store
+from app.auth import passwords, startup, store
 from conftest import login, make_user
 
 
@@ -55,17 +55,42 @@ def test_disabling_a_user_ends_their_session(client):
     assert client.get("/api/runs").status_code == 401
 
 
-def test_bootstrap_admin_is_created_once_and_not_reset(monkeypatch):
+def test_the_bootstrap_password_works_until_an_admin_has_chosen_their_own(monkeypatch):
     monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "admin@firm.com")
     monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "first-password")
     assert startup.bootstrap_admin_from_env() == "created"
     with db.connect() as conn:
-        first_hash = store.fetch_user(conn, "admin@firm.com").password_hash
+        assert store.fetch_user(conn, "admin@firm.com").must_change_password is True
     monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "second-password")
-    assert startup.bootstrap_admin_from_env() == "already-present"
-    with db.connect() as conn:
+    assert startup.bootstrap_admin_from_env() == "password-issued-again"   # nobody has signed in and finished yet
+    with db.connect(immediate=True) as conn:
         user = store.fetch_user(conn, "admin@firm.com")
-    assert user.is_admin and user.password_hash == first_hash
+        assert user.is_admin and passwords.verify_password(user.password_hash, "second-password")
+        assert [e["action"] for e in store.list_audit(conn)] == ["password_reset", "user_added"]
+        store.set_password(conn, "admin@firm.com", "their-own-hash", must_change_password=False)
+    assert startup.bootstrap_admin_from_env() == "not-needed"
+    with db.connect() as conn:
+        assert store.fetch_user(conn, "admin@firm.com").password_hash == "their-own-hash"
+
+
+def test_a_demoted_bootstrap_admin_stays_demoted(monkeypatch):
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "former@firm.com")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "first-password")
+    make_user("former@firm.com")
+    make_user("boss@firm.com", is_admin=True, must_change_password=True)   # reset by a colleague a moment ago
+    assert startup.bootstrap_admin_from_env() == "not-an-admin"
+    with db.connect(immediate=True) as conn:
+        assert store.fetch_user(conn, "former@firm.com").is_admin is False
+        store.set_password(conn, "boss@firm.com", "own-hash", must_change_password=False)
+    assert startup.bootstrap_admin_from_env() == "not-needed"
+
+
+def test_a_weak_bootstrap_password_makes_no_admin(monkeypatch):
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", "admin@firm.com")
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", "short-one")
+    assert startup.bootstrap_admin_from_env() == "skipped-password"
+    with db.connect() as conn:
+        assert store.fetch_user(conn, "admin@firm.com") is None
 
 
 def test_bootstrap_admin_can_sign_in(monkeypatch):
@@ -80,10 +105,10 @@ def test_bootstrap_admin_can_sign_in(monkeypatch):
 
 
 def test_local_start_never_refuses():
-    startup.check_production_config()
+    startup.check_config()
 
 
-@pytest.mark.parametrize("problem", ["dev_mode", "no_secret", "no_users"])
+@pytest.mark.parametrize("problem", ["dev_mode", "no_secret", "short_secret", "no_users"])
 def test_production_refuses_a_bad_config(monkeypatch, problem):
     monkeypatch.setenv("WEBSITE_SITE_NAME", "xbrl-agent")
     monkeypatch.setenv("SESSION_SECRET", "s" * 64)
@@ -93,8 +118,10 @@ def test_production_refuses_a_bad_config(monkeypatch, problem):
         monkeypatch.setenv("AUTH_MODE", "dev")
     if problem == "no_secret":
         monkeypatch.delenv("SESSION_SECRET")
+    if problem == "short_secret":
+        monkeypatch.setenv("SESSION_SECRET", "s" * 31)
     with pytest.raises(RuntimeError):
-        startup.check_production_config()
+        startup.check_config()
 
 
 def test_production_refusal_stops_the_app(monkeypatch):
@@ -112,4 +139,4 @@ def test_production_with_a_secret_and_a_user_starts(monkeypatch):
     monkeypatch.setenv("WEBSITE_SITE_NAME", "xbrl-agent")
     monkeypatch.setenv("SESSION_SECRET", "s" * 64)
     make_user("ana@firm.com")
-    startup.check_production_config()
+    startup.check_config()

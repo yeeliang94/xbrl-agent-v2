@@ -18,6 +18,7 @@ from app import db
 from app.auth import store as accounts
 from app.auth.deps import current_user, require_admin
 from app.auth.store import User
+from app.documents.source_file import no_room
 from app.issues import store
 from app.records import routes as records_routes, traces
 from app.runs import store as runs
@@ -73,6 +74,8 @@ def report_issue(text: str = Form(""), run_id: Optional[int] = Form(None), file:
             return _error(413, "This screenshot is over 10 MB.")
         if store.picture_kind(data) is None:
             return _error(422, "Attach a picture: a PNG, JPEG, GIF or WebP file.")
+        if full := no_room(len(data)):
+            return _error(507, full)
         file_name = Path(file.filename or "").name[:200] or None
     with db.connect(immediate=True) as conn:
         label = ""

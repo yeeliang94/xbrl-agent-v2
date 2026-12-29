@@ -14,15 +14,21 @@ from dataclasses import dataclass, field
 from typing import Any, Optional
 
 from pydantic_ai import BinaryContent, RunContext
+from pydantic_ai.messages import ToolCallPart
 
 from app.documents import pdf_viewer
 from app.runs.events import clean_note
 from app.reading.amounts import amount_key, amounts
 from app.reading.content import as_reading, plain_text
+from app.utils.file_worker import NotRead
 
 MAX_VIEW = 8
 MAX_READ = 6
 MAX_HITS = 20
+# Allowances, because every tool call in one reply counts as one step and so escapes the step limit. The most any
+# of 1,083 recorded agent runs used: 2 questions in a run, 10 pictures in a reply.
+MAX_QUESTIONS = 20
+MAX_PICTURES = 30
 
 
 @dataclass
@@ -33,6 +39,34 @@ class PageSource:
     contents: dict[int, dict]                 # {PDF page: stored content}
     # (event loop, model id, model) that ask_about_page reuses for this agent's questions
     question_model: Any = field(default=None, init=False, repr=False, compare=False)
+    questions_asked: int = field(default=0, init=False, repr=False, compare=False)
+    # The reply being answered (agent run, step) and the pictures given to it so far.
+    pictures_given: tuple[Any, int] = field(default=(None, 0), init=False, repr=False, compare=False)
+
+    # Both allowances are checked and taken with no await between, so calls running side by side cannot both take
+    # the last one.
+    def take_question(self) -> Optional[str]:
+        """Count one page question, or say why there is none left."""
+        if self.questions_asked >= MAX_QUESTIONS:
+            return (f"You have asked all {MAX_QUESTIONS} page questions this work allows, so look at the page yourself "
+                    "with view_pages or zoom_page.")
+        self.questions_asked += 1
+        return None
+
+    def take_pictures(self, ctx: RunContext["PageSource"], wanted: int) -> Optional[str]:
+        """Count `wanted` pictures for the reply being answered, or say why it cannot have them."""
+        reply = (ctx.run_id, ctx.run_step)
+        given = self.pictures_given[1] if self.pictures_given[0] == reply else 0
+        if given + wanted > MAX_PICTURES:
+            return (f"One reply can bring in at most {MAX_PICTURES} page pictures and this one has {given}, so look at "
+                    "those first and ask for more in your next reply.")
+        self.pictures_given = (reply, given + wanted)
+        return None
+
+    def carry_on(self, messages: list) -> None:
+        """An interrupted conversation is taken up again: the questions it asked still count."""
+        self.questions_asked = sum(isinstance(part, ToolCallPart) and part.tool_name == "ask_about_page"
+                                   for message in messages for part in message.parts)
 
     def rotation(self, page: int) -> int:
         return int((self.contents.get(page) or {}).get("rotation") or 0)
@@ -53,19 +87,27 @@ def bad_pages(deps: PageSource, pages: list[int], limit: int) -> Optional[str]:
     return None
 
 
+def _not_drawn(page: int) -> str:
+    return f"PDF page {page} could not be drawn, so read its transcription with read_pages instead."
+
+
 async def view_pages(ctx: RunContext[PageSource], pages: list[int], note: Optional[str] = None) -> Any:
     """See whole pages as pictures, turned upright. At most 8 PDF pages per call.
     `note`: one plain sentence for the person following the run: what you are doing and why."""
     deps = ctx.deps
-    problem = bad_pages(deps, pages, MAX_VIEW)
+    problem = bad_pages(deps, pages, MAX_VIEW) or deps.take_pictures(ctx, len(set(pages)))
     if problem:
         return problem
     out: list[Any] = []
     for page in dict.fromkeys(pages):
         # Keep full uncut margins here so fractional coordinates passed to zoom_page match this picture.
-        jpg = await asyncio.to_thread(
-            pdf_viewer.render_page_jpeg, deps.pdf_path, page, rotate=deps.rotation(page), trim=False
-        )
+        try:
+            jpg = await asyncio.to_thread(
+                pdf_viewer.render_page_jpeg, deps.pdf_path, page, rotate=deps.rotation(page), trim=False
+            )
+        except NotRead:
+            out.append(_not_drawn(page))
+            continue
         out += [f"PDF page {page} ({deps.folio(page)}):", BinaryContent(jpg, media_type="image/jpeg",
                                                                        vendor_metadata={"detail": "high"})]
     return out
@@ -84,8 +126,14 @@ async def zoom_page(ctx: RunContext[PageSource], page: int, left: float, top: fl
         clip = pdf_viewer.validate_clip((left, top, right, bottom))
     except pdf_viewer.BadClip:
         return "Give the region as four page fractions from 0 to 1, with left below right and top below bottom."
-    jpg = await asyncio.to_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page, clip=clip,
-                                  rotate=deps.rotation(page))
+    spent = deps.take_pictures(ctx, 1)
+    if spent:
+        return spent
+    try:
+        jpg = await asyncio.to_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page, clip=clip,
+                                      rotate=deps.rotation(page))
+    except NotRead:
+        return _not_drawn(page)
     return [f"PDF page {page}, region {left:g}-{right:g} across, {top:g}-{bottom:g} down:",
             BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
 

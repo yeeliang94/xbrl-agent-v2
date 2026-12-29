@@ -118,6 +118,11 @@ def set_password(
     return cur.rowcount > 0
 
 
+def rehash_password(conn: sqlite3.Connection, email: str, password_hash: str) -> None:
+    """The same password under newer hash settings: when it was set does not change."""
+    conn.execute("UPDATE users SET password_hash = ? WHERE email = ?", (password_hash, normalize_email(email)))
+
+
 def set_admin(conn: sqlite3.Connection, email: str, is_admin: bool) -> bool:
     cur = conn.execute(
         "UPDATE users SET is_admin = ? WHERE email = ?", (int(is_admin), normalize_email(email))
@@ -151,6 +156,12 @@ def count_enabled_admins(conn: sqlite3.Connection) -> int:
     ).fetchone()[0])
 
 
+def has_settled_admin(conn: sqlite3.Connection) -> bool:
+    """True once an enabled admin has chosen their own password, so someone can run the app."""
+    return conn.execute("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND must_change_password = 0 "
+                        "AND password_hash IS NOT NULL").fetchone() is not None
+
+
 # Sessions --------------------------------------------------------------
 
 def create_session(conn: sqlite3.Connection, session_id: str, email: str) -> None:
@@ -180,6 +191,10 @@ def delete_sessions_for(conn: sqlite3.Connection, email: str) -> None:
     conn.execute("DELETE FROM sessions WHERE email = ?", (normalize_email(email),))
 
 
+def delete_sessions_before(conn: sqlite3.Connection, *, created: str, last_seen: str) -> None:
+    conn.execute("DELETE FROM sessions WHERE created_at < ? OR last_seen_at < ?", (created, last_seen))
+
+
 # Audit log -------------------------------------------------------------
 
 def add_audit(
@@ -195,8 +210,9 @@ def add_audit(
 
 # The audit screen's "Action" filter. An action belongs to the group whose prefix it starts with.
 AUDIT_GROUPS = {
+    "sign_ins": ("sign_",),
     "users": ("user_", "password_", "role_"),
-    "settings": ("setting_",),
+    "settings": ("setting_", "records_"),
     "runs": ("run_", "drafts_"),
     "issues": ("issue_",),
 }
@@ -227,6 +243,16 @@ def _audit_params(before_id: Optional[int], actor: Optional[str], group: Optiona
             "all_groups": 0 if group else 1, "p1": padded[0], "p2": padded[1], "p3": padded[2]}
 
 
+def _readable(value):
+    """The value with any half character replaced: one kept by an old save cannot be sent, and would take
+    the whole log down with it."""
+    if isinstance(value, dict):
+        return {key: _readable(inner) for key, inner in value.items()}
+    if isinstance(value, list):
+        return [_readable(inner) for inner in value]
+    return value.encode("utf-8", "replace").decode("utf-8") if isinstance(value, str) else value
+
+
 def list_audit(
     conn: sqlite3.Connection, *, limit: int = 50, before_id: Optional[int] = None, offset: int = 0,
     actor: Optional[str] = None, group: Optional[str] = None,
@@ -242,7 +268,7 @@ def list_audit(
             "action": r["action"],
             "target": r["target"],
             "target_name": r["target_name"] or "",
-            "detail": json.loads(r["detail_json"]) if r["detail_json"] else None,
+            "detail": _readable(json.loads(r["detail_json"])) if r["detail_json"] else None,
         }
         for r in conn.execute(_AUDIT_LIST, params)
     ]

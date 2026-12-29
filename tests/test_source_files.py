@@ -153,7 +153,7 @@ def test_a_word_picture_the_reading_copy_cannot_draw_is_said_on_its_page_and_on_
     assert not page.get_images()
     assert not any("is not shown" in str(cell) for line in upload.lines for cell in line.cells)
     assert _word_notice(upload.pictures_not_drawn) == (
-        "The Word file has 1 picture saved in a format the reading copy cannot draw, so it is not shown. Paste the "
+        "The Word file has 1 picture in a format or size the reading copy cannot draw, so it is not shown. Paste the "
         "pictures in again as PNG or JPEG and upload it again.")
 
 
@@ -165,7 +165,7 @@ def test_a_word_file_of_pictures_the_reading_copy_cannot_draw_is_refused():
     out = io.BytesIO()
     document.save(out)
 
-    with pytest.raises(Refused, match="emf.docx holds only pictures saved in a format the reading copy cannot draw"):
+    with pytest.raises(Refused, match="emf.docx holds only pictures in a format or size the reading copy cannot draw"):
         word_copy("emf.docx", samples.pictures_as_emf(out.getvalue()))
 
 
@@ -297,7 +297,7 @@ def test_a_workbook_whose_merged_cells_cover_too_much_is_refused_before_it_is_lo
     book.active.merge_cells("A1:Z40000")
     out = io.BytesIO()
     book.save(out)
-    with pytest.raises(Refused, match="merged cells covering more than 200,000 cells"):
+    with pytest.raises(Refused, match="merged cells or links covering more than 200,000 cells"):
         workbook_copy("merged.xlsx", out.getvalue())
     # However the sheet's XML spells the range, it is read as Excel reads it.
     with zipfile.ZipFile(io.BytesIO(out.getvalue())) as source, io.BytesIO() as respelled:

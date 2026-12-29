@@ -4,6 +4,9 @@ auth middleware and `auth/middleware.py`.
 Open routes: `/api/health` and `/api/auth/login/password`, matched exactly so
 a later route cannot be opened by an accidental prefix match. The built
 browser app (outside `/api`) is public: it carries no data.
+
+Two refusals come first, for every path: a change asked for by another
+website's page, and with AUTH_MODE=dev, anything from outside this machine.
 """
 from __future__ import annotations
 
@@ -17,6 +20,7 @@ from fastapi.responses import JSONResponse
 
 from app import db
 from app.auth import config, sessions, store
+from app.utils.address import host_name, is_loopback
 
 logger = logging.getLogger(__name__)
 
@@ -28,6 +32,20 @@ DEV_USER = store.User(email="dev@localhost", name="Dev", is_admin=True)
 def is_guarded(path: str) -> bool:
     is_api = path == "/api" or path.startswith("/api/")
     return is_api and path not in OPEN_PATHS
+
+
+def _from_another_site(request: Request) -> bool:
+    """A page elsewhere asking the signed-in person's browser to change something here. The browser says so
+    itself; a script sends no such header, and holds no one's cookie."""
+    return (request.method not in ("GET", "HEAD", "OPTIONS")
+            and request.headers.get("sec-fetch-site", "").lower() in ("cross-site", "same-site"))
+
+
+def _from_this_machine(request: Request) -> bool:
+    """The address asked for, and the one the request arrived on, both mean this machine. The first stops a
+    website that points its own name at 127.0.0.1; the second a server started for the whole network."""
+    arrived_on = (request.scope.get("server") or ("localhost",))[0]
+    return is_loopback(host_name(request.headers.get("host", ""))) and is_loopback(arrived_on)
 
 
 def _deny(status: int, detail: str) -> JSONResponse:
@@ -69,7 +87,11 @@ def _sets_session_cookie(response, name: str) -> bool:
 
 
 async def auth_middleware(request: Request, call_next):
-    path = request.url.path
+    path = request.scope["path"]
+    if _from_another_site(request):
+        return _deny(403, "This request came from another website, so it was refused.")
+    if config.dev_bypass_active() and not _from_this_machine(request):
+        return _deny(403, "Development sign-in works on this computer only.")
     if not is_guarded(path):
         return await call_next(request)
     if config.dev_bypass_active():

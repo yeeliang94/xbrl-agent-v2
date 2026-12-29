@@ -123,3 +123,28 @@ def test_an_agent_moving_a_note_a_person_confirmed_asks_for_a_check_again():
     call(store.confirm_placement, run_id, note["id"], PERSON)
     moved = call(store.move_note, run_id, note["id"], "test-other", AGENT)
     assert (moved["confirmed_by"], moved["confirmed_at"]) == (None, None)
+
+
+def test_an_agent_changing_a_confirmed_notes_words_asks_for_a_check_again():
+    run_id = notes_run()
+    note = place(run_id, BORROWINGS)
+    call(store.confirm_note, run_id, note["id"], PERSON)
+    other = [PPE.sources[0], *BORROWINGS.sources]
+    kept = call(store.replace_sources, run_id, note["id"], other, BORROWINGS.node_uuid, PERSON)
+    assert kept["confirmed_by"] == OWNER                                  # a person's own change is their check
+    changed = call(store.replace_sources, run_id, note["id"], BORROWINGS.sources, BORROWINGS.node_uuid, AGENT)
+    assert (changed["confirmed_by"], changed["confirmed_at"]) == (None, None)
+
+
+def test_copying_a_confirmed_note_again_keeps_the_check_only_while_its_words_are_the_same():
+    run_id = notes_run()
+    note = place(run_id, BORROWINGS)
+    call(store.confirm_note, run_id, note["id"], PERSON)
+    assert call(store.redo_from_source, run_id, note["id"], AGENT)["confirmed_by"] == OWNER
+
+    with db.connect(immediate=True) as conn:   # the page was read again since, and reads differently
+        conn.execute("UPDATE pages SET content_json = replace(content_json, 'Borrowings', 'Loans')")
+    assert call(store.redo_from_source, run_id, note["id"], PERSON)["confirmed_by"] == OWNER
+    with db.connect(immediate=True) as conn:
+        conn.execute("UPDATE pages SET content_json = replace(content_json, 'Loans', 'Bank loans')")
+    assert call(store.redo_from_source, run_id, note["id"], AGENT)["confirmed_by"] is None

@@ -61,6 +61,7 @@ Input shapes:
 from __future__ import annotations
 
 import argparse
+import copy
 import json
 import os
 import re
@@ -68,7 +69,12 @@ import sys
 import tempfile
 import xml.etree.ElementTree as ET
 import zipfile
+import zlib
 from decimal import Decimal
+
+MAX_UNPACKED_BYTES = 100 * 1024 * 1024   # a genuine workbook is a few MB unpacked
+MAX_ZIP_MEMBERS = 5000                   # and has about 400 members
+_CHUNK = 1024 * 1024
 
 _TEXT_CELL_TYPES = {"s", "str", "inlineStr", "b", "e"}
 
@@ -120,10 +126,45 @@ def _local(tag: str) -> str:
 
 # ---------------------------------------------------------------- zip reading
 
+class UnpacksTooLarge(ValueError):
+    """The zip holds more than its reader takes. `str()` is one plain sentence."""
+
+
+def unpack(zf: zipfile.ZipFile, limit: int = MAX_UNPACKED_BYTES):
+    """Every member as (its entry, its bytes), in the zip's order: the one way the app opens a zip a person
+    uploaded. The bytes are counted as they are unpacked, a chunk at a time, because the sizes written in the
+    zip are the uploader's own claim: a member that says 100 bytes can hold 2 GB. Raises UnpacksTooLarge, or
+    zipfile.BadZipFile for a member that is damaged or not the size it says, so a library that reads the same
+    zip afterwards unpacks no more than was counted here."""
+    infos = zf.infolist()
+    if len(infos) > MAX_ZIP_MEMBERS:
+        raise UnpacksTooLarge("This file is too large to read once unpacked.")
+    left = limit
+    for info in infos:
+        if info.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):   # the others unpack unbounded
+            raise zipfile.BadZipFile(f"{info.filename!r} is packed in a way Office files are not")
+        whole = copy.copy(info)
+        whole.file_size = left + 2 * _CHUNK     # past the budget: zipfile stops quietly at the size written here
+        chunks, size = [], 0
+        try:
+            with zf.open(whole) as part:
+                while size <= left and (chunk := part.read(min(_CHUNK, left + 1 - size))):
+                    chunks.append(chunk)
+                    size += len(chunk)
+        except (RuntimeError, EOFError, zlib.error) as exc:
+            raise zipfile.BadZipFile(f"{info.filename!r} could not be unpacked") from exc
+        if size > left:
+            raise UnpacksTooLarge("This file is too large to read once unpacked.")
+        if size != info.file_size:
+            raise zipfile.BadZipFile(f"{info.filename!r} is not the size it says")
+        left -= size
+        yield info, b"".join(chunks)
+
+
 def load_workbook_entries(path: str):
     with zipfile.ZipFile(path) as zf:
         infos = zf.infolist()
-        data = {i.filename: zf.read(i.filename) for i in infos}
+        data = {info.filename: payload for info, payload in unpack(zf)}
         comment = zf.comment
     return infos, data, comment
 
@@ -264,28 +305,41 @@ class PrefixedSheetError(Exception):
     """Sheet XML uses a namespace prefix; a text-level insert would corrupt it."""
 
 
-def _cell_pattern(addr: str):
-    # Self-closing and paired cells are two separate alternatives. A shared
-    # `[^>]*` before `(?:/>|>.*?</c>)` lets the greedy part eat the `/` of a
-    # self-closing cell and then swallow the following cells (v1 recon).
-    a = re.escape(addr)
-    return re.compile(r'<c\b(?=[^>]*\br="%s")[^>]*/>|<c\b(?=[^>]*\br="%s")[^>]*>.*?</c>' % (a, a), re.DOTALL)
+# The patterns here are written so that no sheet can make them slow: inside a tag they stop at the next "<",
+# which a tag never holds, and an element's end is looked for with `str.find`. A pattern that runs on to the
+# end of the sheet from every "<row" takes time that grows with the square of the sheet.
+
+_SPAN = re.compile(".*", re.DOTALL)
+_ROW_NUMBER = re.compile(r'<row\b[^<>]*\br="(\d+)"')
+_VALUE = re.compile(r"<v\b[^<>]*>([^<]*)</v>")
+
+
+def _find_element(xml: str, tag: str, ref: str):
+    """The first `<tag ... r="ref" ...>` element, self-closing or with its end tag, as a match; None when there
+    is none. Found from the text r="ref", then back to the "<" that opens its tag."""
+    wanted, opening = f'r="{ref}"', re.compile(r"<%s\b" % tag)
+    at, seen, start, closed = xml.find(wanted), 0, -1, True
+    while at >= 0:
+        nearest = xml.rfind("<", seen, at)      # only what was not looked at yet
+        if nearest >= 0:
+            start, closed, seen = nearest, False, nearest
+        closed = closed or xml.find(">", seen, at) >= 0
+        if not closed and xml[at - 1].isspace() and opening.match(xml, start):
+            end = xml.find(">", at)
+            if end >= 0 and xml[end - 1] != "/":
+                end = xml.find(f"</{tag}>", end)
+                end += len(tag) + 2 if end >= 0 else 0
+            return _SPAN.match(xml, start, end + 1) if end >= 0 else None
+        seen, at = at, xml.find(wanted, at + 1)
+    return None
 
 
 def _find_cell(xml: str, addr: str):
-    """The first match of `_cell_pattern(addr)`, found fast. A match needs the
-    text r="ADDR" inside its opening tag, and an opening tag holds no "<", so
-    the search can start at the last "<c" before that text's first
-    appearance: the same match, without testing every cell before it."""
-    at = xml.find(f'r="{addr}"')
-    if at < 0:
-        return None
-    return _cell_pattern(addr).search(xml, max(0, xml.rfind("<c", 0, at)))
+    return _find_element(xml, "c", addr)
 
 
-def _row_pattern(row_num: int):
-    return re.compile(r'<row\b(?=[^>]*\br="%d")[^>]*/>|<row\b(?=[^>]*\br="%d")[^>]*>.*?</row>'
-                      % (row_num, row_num), re.DOTALL)
+def _find_row(xml: str, row_num: int):
+    return _find_element(xml, "row", str(row_num))
 
 
 def _attr(opening: str, name: str):
@@ -309,7 +363,7 @@ def _insert_in_row(row_xml: str, col: str, new_cell: str) -> str:
     if row_xml.endswith("/>"):
         return row_xml[:-2] + f">{new_cell}</row>"
     insert_at = len(row_xml) - len("</row>")
-    for m in re.finditer(r'<c\b[^>]*\br="([A-Z]{1,3})\d+"', row_xml):
+    for m in re.finditer(r'<c\b[^<>]*\br="([A-Z]{1,3})\d+"', row_xml):
         if col_to_idx(m.group(1)) > col_to_idx(col):
             insert_at = m.start()
             break
@@ -333,20 +387,20 @@ def patch_cell_in_sheet(xml: str, addr: str, value_str: str):
             new_cell, action = _rebuild_cell(addr, style, value_str), "type_changed"
         elif cell_xml.endswith("/>"):
             new_cell, action = cell_xml[:-2] + f"><v>{value_str}</v></c>", "expanded"
-        elif re.search(r"<v\b[^>]*>.*?</v>", cell_xml, re.DOTALL):
-            new_cell = re.sub(r"<v\b[^>]*>.*?</v>", f"<v>{value_str}</v>", cell_xml, count=1, flags=re.DOTALL)
+        elif _VALUE.search(cell_xml):
+            new_cell = _VALUE.sub(f"<v>{value_str}</v>", cell_xml, count=1)
             action = "replaced"
         else:
             new_cell, action = _rebuild_cell(addr, style, value_str), "rebuilt"
         return xml[:cell_m.start()] + new_cell + xml[cell_m.end():], action
 
     new_cell = _rebuild_cell(addr, None, value_str)
-    row_m = _row_pattern(row_num).search(xml)
+    row_m = _find_row(xml, row_num)
     if row_m:
         return xml[:row_m.start()] + _insert_in_row(row_m.group(0), col, new_cell) + xml[row_m.end():], \
             "inserted_cell"
     new_row = f'<row r="{row_num}">{new_cell}</row>'
-    for m in re.finditer(r'<row\b[^>]*\br="(\d+)"', xml):
+    for m in _ROW_NUMBER.finditer(xml):
         if int(m.group(1)) > row_num:
             return xml[:m.start()] + new_row + xml[m.start():], "inserted_row"
     close_m = re.search(r"</sheetData>", xml)
@@ -361,7 +415,7 @@ def patch_cell_in_sheet(xml: str, addr: str, value_str: str):
 def set_full_calc_on_load(workbook_xml: str):
     """Set fullCalcOnLoad="1" on an existing <calcPr>, so Excel works the totals
     out again on opening. Returns (xml, found). Never adds a <calcPr>."""
-    m = re.search(r"<calcPr\b[^>]*/?>", workbook_xml)
+    m = re.search(r"<calcPr\b[^<>]*>", workbook_xml)
     if not m:
         return workbook_xml, False
     tag = m.group(0)
@@ -395,8 +449,8 @@ def write_patched_zip(src_path: str, dst_path: str, replacements: dict):
     try:
         with zipfile.ZipFile(src_path) as zin, zipfile.ZipFile(temporary, "w") as zout:
             zout.comment = zin.comment
-            for info in zin.infolist():
-                payload = replacements.get(info.filename, zin.read(info.filename))
+            for info, payload in unpack(zin):
+                payload = replacements.get(info.filename, payload)
                 ni = zipfile.ZipInfo(info.filename, date_time=info.date_time)
                 ni.compress_type = info.compress_type
                 ni.external_attr = info.external_attr
@@ -424,7 +478,7 @@ def verify_values(path: str, checks: list) -> list:
         m = _find_cell(xml, addr)
         found = None
         if m and not re.search(r"<f[ >/]", m.group(0)):
-            v = re.search(r"<v\b[^>]*>(.*?)</v>", m.group(0), re.DOTALL)
+            v = _VALUE.search(m.group(0))
             found = v.group(1) if v else None
         try:
             ok = found is not None and Decimal(found) == Decimal(expected)
@@ -622,22 +676,34 @@ def wrap_footnote_html(fragment: str) -> str:
             + fragment + _FN_CR + "</body>" + _FN_CR + "</html>")
 
 
-_SI_PATTERN = re.compile(r"<si\b[^>]*>.*?</si>|<si\b[^>]*/>", re.DOTALL)
-_TS_REF_PATTERN = re.compile(r'<c\b[^>]*?\bt="s"')
+_SI_OPENING = re.compile(r"<si\b[^<>]*>")
+_TS_REF_PATTERN = re.compile(r'<c\b[^<>]*?\bt="s"')
+
+
+def _shared_items(sst_xml: str) -> list:
+    """Where each <si> starts and ends, in order."""
+    items, at = [], 0
+    while (m := _SI_OPENING.search(sst_xml, at)) is not None:
+        at = m.end()
+        if not m.group(0).endswith("/>"):
+            at = sst_xml.find("</si>", at) + len("</si>")
+            if at < len("</si>"):    # no end tag anywhere after it
+                break
+        items.append((m.start(), at))
+    return items
 
 
 def replace_shared_string(sst_xml: str, index: int, raw_text: str) -> str:
     """Replace the index-th <si> in place (a note payload is referenced by one cell)."""
-    matches = list(_SI_PATTERN.finditer(sst_xml))
-    if not 0 <= index < len(matches):
-        raise ValueError(f"shared-string index {index} out of range ({len(matches)} entries)")
-    m = matches[index]
-    return sst_xml[:m.start()] + '<si><t xml:space="preserve">' + _xml_escape(raw_text) + "</t></si>" \
-        + sst_xml[m.end():]
+    items = _shared_items(sst_xml)
+    if not 0 <= index < len(items):
+        raise ValueError(f"shared-string index {index} out of range ({len(items)} entries)")
+    start, end = items[index]
+    return sst_xml[:start] + '<si><t xml:space="preserve">' + _xml_escape(raw_text) + "</t></si>" + sst_xml[end:]
 
 
 def _set_sst_count_attrs(sst_xml: str, count: int, unique: int) -> str:
-    m = re.search(r"<sst\b[^>]*?>", sst_xml)
+    m = re.search(r"<sst\b[^<>]*>", sst_xml)
     if not m:
         return sst_xml
     tag = m.group(0)
@@ -653,14 +719,14 @@ def _finalize_sst_counts(sst_xml: str, sheet_xmls) -> str:
     """`uniqueCount` is the number of <si>; `count` is every t="s" cell across
     the final sheets. Mixing the two makes Excel repair the file (v1, Windows,
     6 July 2026), so both are counted once, from the final XML."""
-    unique = sum(1 for _ in _SI_PATTERN.finditer(sst_xml))
+    unique = len(_shared_items(sst_xml))
     refs = sum(len(_TS_REF_PATTERN.findall(xml)) for xml in sheet_xmls)
     return _set_sst_count_attrs(sst_xml, refs, unique)
 
 
 def append_shared_string(sst_xml: str, raw_text: str):
     """Append an <si> before </sst>. Returns (new_xml, index). Counts are set by `_finalize_sst_counts`."""
-    new_index = sum(1 for _ in _SI_PATTERN.finditer(sst_xml))
+    new_index = len(_shared_items(sst_xml))
     close = re.search(r"</sst>", sst_xml)
     if not close:
         raise ValueError("no </sst> in sharedStrings.xml")
@@ -673,7 +739,7 @@ def _cell_shared_index(sheet_xml: str, addr: str):
     if not m:
         return None
     opening = re.match(r"<c\b[^>]*?/?>", m.group(0)).group(0)
-    v = re.search(r"<v\b[^>]*>(.*?)</v>", m.group(0), re.DOTALL)
+    v = _VALUE.search(m.group(0))
     if _attr(opening, "t") != "s" or not v:
         return None
     try:
@@ -694,7 +760,7 @@ def patch_shared_cell(sheet_xml: str, addr: str, index: int):
         s_part = f' s="{style}"' if style is not None else ""
         return sheet_xml[:cell_m.start()] + f'<c r="{addr}"{s_part} t="s"><v>{index}</v></c>' \
             + sheet_xml[cell_m.end():]
-    row_m = _row_pattern(row_num).search(sheet_xml)
+    row_m = _find_row(sheet_xml, row_num)
     if not row_m:
         raise ValueError(f"no row {row_num} for cell {addr}")
     new_row = _insert_in_row(row_m.group(0), col, f'<c r="{addr}" t="s"><v>{index}</v></c>')
@@ -728,7 +794,7 @@ def _find_donor_shape(fn_rows: dict, fn_sheet_xml: str) -> dict:
     """The row shape of an existing note row, so a new one looks native; mTool's defaults otherwise."""
     for key in sorted(fn_rows, key=lambda k: fn_rows[k]["row"]):
         row = fn_rows[key]["row"]
-        rm = _row_pattern(row).search(fn_sheet_xml)
+        rm = _find_row(fn_sheet_xml, row)
         if not rm:
             continue
         opentag = re.match(r"<row\b[^>]*?>", rm.group(0)).group(0)
@@ -757,7 +823,7 @@ def _footnote_row_xml(row_num: int, a_idx: int, b_idx: int, p_idx: int, donor: d
 
 
 def _insert_row_ordered(sheet_xml: str, row_num: int, row_xml: str) -> str:
-    for m in re.finditer(r'<row\b[^>]*\br="(\d+)"', sheet_xml):
+    for m in _ROW_NUMBER.finditer(sheet_xml):
         if int(m.group(1)) > row_num:
             return sheet_xml[:m.start()] + row_xml + sheet_xml[m.start():]
     close = re.search(r"</sheetData>", sheet_xml)
@@ -862,7 +928,7 @@ def _create_footnote_slot(st: dict, sheet: str, cell: str, wrapped: str):
 
 
 def _max_row(sheet_xml: str) -> int:
-    return max((int(m.group(1)) for m in re.finditer(r'<row\b[^>]*\br="(\d+)"', sheet_xml)), default=0)
+    return max((int(m.group(1)) for m in _ROW_NUMBER.finditer(sheet_xml)), default=0)
 
 
 def fill_footnotes(workbook_path: str, doc: dict, output_path: str | None = None, *,

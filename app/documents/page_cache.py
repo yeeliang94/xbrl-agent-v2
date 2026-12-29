@@ -9,7 +9,8 @@ secrets in `.env`).
 The key is (real path, file change time, page, cap, clip, turn). The change time
 means a replaced file is never served from the cache. The real path means a
 file reached through a symbolic link shares one entry. A page picture is a
-few hundred KB, so 64 entries is a few tens of MB.
+few hundred KB, so 64 entries is a few tens of MB; a page of noise can be 40 MB,
+so the pictures' bytes are limited too.
 """
 from __future__ import annotations
 
@@ -19,6 +20,7 @@ from collections import OrderedDict
 from typing import Callable, Optional, Tuple
 
 MAX_ENTRIES = 64
+MAX_BYTES = 100 * 1024 * 1024
 
 _Clip = Tuple[float, float, float, float]
 _Key = Tuple[str, int, int, int, Optional[_Clip], int]
@@ -32,11 +34,13 @@ def _mtime_ns(path: str) -> int:
 
 
 class PageCache:
-    def __init__(self, max_entries: int = MAX_ENTRIES) -> None:
+    def __init__(self, max_entries: int = MAX_ENTRIES, max_bytes: int = MAX_BYTES) -> None:
         self._store: "OrderedDict[_Key, bytes]" = OrderedDict()
         self._lock = threading.Lock()
         self._inflight: dict[_Key, threading.Lock] = {}
         self.max_entries = max(1, max_entries)
+        self.max_bytes = max_bytes
+        self._bytes = 0
         self.hits = 0
         self.misses = 0
 
@@ -49,10 +53,10 @@ class PageCache:
 
     def _put(self, key: _Key, data: bytes) -> None:
         with self._lock:
+            self._bytes += len(data) - len(self._store.pop(key, b""))
             self._store[key] = data
-            self._store.move_to_end(key)
-            while len(self._store) > self.max_entries:
-                self._store.popitem(last=False)  # the least recently used
+            while self._store and (len(self._store) > self.max_entries or self._bytes > self.max_bytes):
+                self._bytes -= len(self._store.popitem(last=False)[1])  # the least recently used
 
     def get_or_render(self, path: str, page: int, cap: int, clip: Optional[_Clip],
                       render: Callable[[], bytes], rotate: int = 0) -> bytes:
@@ -83,6 +87,7 @@ class PageCache:
     def reset(self) -> None:
         with self._lock:
             self._store.clear()
+            self._bytes = 0
             self._inflight.clear()
             self.hits = 0
             self.misses = 0

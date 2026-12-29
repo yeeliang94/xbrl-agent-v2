@@ -9,8 +9,10 @@ import os
 import sys
 import tempfile
 
+from app.utils import file_worker
 from app.workbook import offline_fill
 from app.workbook.toolkit.book import Book, NotFound, parse_ref
+from app.workbook.xlsx_cells import READ_SECONDS
 
 
 def run(book: Book, writes: list[tuple[str, float]]) -> str:
@@ -26,7 +28,8 @@ def run(book: Book, writes: list[tuple[str, float]]) -> str:
     fd, copy = tempfile.mkstemp(prefix=".trial-", suffix=book.path.suffix)
     os.close(fd)
     try:
-        result = offline_fill.fill_workbook(str(book.path), {"writes": doc}, copy)
+        result = file_worker.run(offline_fill.fill_workbook, str(book.path), {"writes": doc}, copy,
+                                 seconds=READ_SECONDS, slow=True)
     finally:
         os.unlink(copy)
     for key, words in (("written", "written and read back"), ("skipped_formula", "not written: it holds a formula"),

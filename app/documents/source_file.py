@@ -9,8 +9,18 @@ names the file, so a person who dropped several knows which one it means.
 from __future__ import annotations
 
 import io
+import shutil
 import zipfile
 from pathlib import Path
+
+from app.utils.paths import output_dir
+from app.workbook.offline_fill import UnpacksTooLarge, unpack
+
+# Kept free on the disk that holds the database: a full disk stops every run, not only the upload that filled it.
+KEEP_FREE = 1024 ** 3
+
+# A Word or Excel file is a zip; its parts unpacked may be far larger than the upload.
+MAX_UNZIPPED = 300 * 1024 * 1024
 
 PDF, WORD, EXCEL = "pdf", "word", "excel"
 KIND_WORDS = {PDF: "PDF", WORD: "Word file", EXCEL: "Excel workbook"}
@@ -36,6 +46,20 @@ def unreadable(filename: str, kind: str) -> Refused:
     return Refused(f"{filename} could not be read as {'an' if kind == EXCEL else 'a'} {KIND_WORDS[kind]}.")
 
 
+def check_unpacked(filename: str, data: bytes, kind: str) -> None:
+    """Refuse a Word or Excel file that unpacks to more than `MAX_UNZIPPED` bytes, before it is parsed: a small
+    file can hold a huge one."""
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as archive:
+            for _member in unpack(archive, MAX_UNZIPPED):
+                pass
+    except UnpacksTooLarge as exc:
+        raise Refused(f"{filename} unpacks to more than {MAX_UNZIPPED // (1024 * 1024)} MB, so upload the "
+                      "financial statements on their own.") from exc
+    except zipfile.BadZipFile as exc:
+        raise unreadable(filename, kind) from exc
+
+
 def _old_word(filename: str) -> Refused:
     return Refused(f"{filename} is in the old Word format. Save it as .docx and upload that.")
 
@@ -46,6 +70,16 @@ def _old_excel(filename: str) -> Refused:
 
 def _not_taken(filename: str) -> Refused:
     return Refused(f"{filename} is not a PDF, a Word document (.docx) or an Excel workbook (.xlsx).")
+
+
+def no_room(size: int) -> str | None:
+    """Why an upload of this size is not taken when the disk is nearly full, as one plain sentence, or None. A run
+    writes several times its file: the copy it reads, its records and the files it makes."""
+    folder = output_dir()
+    free = shutil.disk_usage(folder if folder.exists() else folder.parent).free
+    if free >= max(KEEP_FREE, 5 * size):
+        return None
+    return "The server is nearly out of space, so ask an administrator to free some and upload the file again."
 
 
 def refused_by_name(filename: str) -> Refused | None:

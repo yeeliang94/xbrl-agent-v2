@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse, Response
 from app import db
 from app.auth.deps import current_user
 from app.auth.store import User
+from app.documents.source_file import no_room
 from app.runs import store as runs
 from app.scoring import attached
 from app.scoring.workbook_read import NothingMatches
@@ -60,6 +61,8 @@ def attach_workbook(run_id: int, file: UploadFile = File(...), user: User = Depe
         return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
     if not data:
         return _error(422, "This file is empty.")
+    if full := no_room(len(data)):
+        return _error(507, full)
     try:
         with db.connect() as conn:
             runs.open_run(conn, run_id, user)

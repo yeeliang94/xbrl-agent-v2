@@ -285,9 +285,11 @@ async def _check_turn(agent, model_id: str, pdf_path: str, page: int, total: int
 
 
 _WITH_TEXT_LAYER = (
-    "\n\nThis page also has an embedded PDF text layer below. Take exact words and figures from it where it is "
-    "clear; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, "
-    "layout, rules). Record any disagreement between text and picture in uncertain.\n----\n{text}\n----"
+    "\n\nThis page also has an embedded PDF text layer below. The picture is the authority, because it is what a "
+    "person reading the report sees. The text layer only helps you spell exactly the words and figures the picture "
+    "shows. Add what only the eye sees (stamps, signatures, handwriting, layout, rules). Leave out words and figures "
+    "that are in the text layer but cannot be seen in the picture, and name them in uncertain, with any other "
+    "disagreement between the two.\n----\n{text}\n----"
 )
 
 
@@ -296,7 +298,8 @@ def reading_key(model_id: str, jpg: bytes, text_layer: str) -> str:
     digest = hashlib.sha256(f"{READING_VERSION}|{model_id}|{THINKING}|{INSTRUCTIONS}|{CHECK_INSTRUCTIONS}|"
                             f"{closer_look.fingerprint()}".encode())
     digest.update(jpg)
-    digest.update((text_layer or "").encode())
+    if text_layer:   # how the text is used counts only where there is some, so a plain scan keeps its reading
+        digest.update(f"{_WITH_TEXT_LAYER}{text_layer}".encode())
     return digest.hexdigest()
 
 

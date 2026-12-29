@@ -185,6 +185,7 @@ def plan_reports(values: list[dict], standard: str, data: dict, cells: dict[str,
     plan = ReportPlan()
     sheets = report_sheets(occurrences, standard)
     day0 = epoch(data)
+    rules_of: dict[str, list[ET.Element]] = {}      # each sheet's rules, read once
     held_narratives = held_narratives or {}
     narrative_status = narrative_status or {}
     read = {r for r in REPORTS if r in narratives
@@ -262,7 +263,9 @@ def plan_reports(values: list[dict], standard: str, data: dict, cells: dict[str,
             plan.writes.append({**write, "kind": "blank", "written": None, "code": "cleared"})
             continue
         value = str(v["value"])
-        rules = [x for x in _validations(data, sheet) if _covers(x.get("sqref", ""), target)]
+        if sheet not in rules_of:
+            rules_of[sheet] = _validations(data, sheet)
+        rules = [x for x in rules_of[sheet] if _covers(x.get("sqref", ""), target)]
         if v["element_id"] == LICENCE:
             if not re.fullmatch(r"[0-9]{4}", value.strip()):
                 out(plan.unresolved, "licence_format", target)

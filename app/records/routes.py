@@ -12,6 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse, Response
 from starlette.background import BackgroundTask
 
 from app import db
+from app.auth import store as accounts
 from app.auth.deps import current_user, require_admin
 from app.auth.store import User
 from app.records import server_log, traces
@@ -37,6 +38,12 @@ def _send_and_remove(path: Path, filename: str) -> FileResponse:
                         background=BackgroundTask(lambda: safe_entry_path(path).unlink(missing_ok=True)))
 
 
+def _audit(user: User, action: str, target: str) -> None:
+    """Downloads leave no other mark, and each can carry a client's whole filing or everyone's activity."""
+    with db.connect(immediate=True) as conn:
+        accounts.add_audit(conn, user.email, action, target)
+
+
 @router.get("/runs/{run_id}/traces")
 def run_traces(run_id: int, include_pdf: int = Query(0, ge=0, le=1), user: User = Depends(current_user)):
     with db.connect() as conn:
@@ -45,6 +52,7 @@ def run_traces(run_id: int, include_pdf: int = Query(0, ge=0, le=1), user: User 
         except runs.RunNotFound as exc:
             return JSONResponse(status_code=404, content={"detail": str(exc)})
         path = traces.build(conn, run_id, include_pdf=bool(include_pdf))
+    _audit(user, "run_traces_downloaded", f"Run {int(run_id)}")
     return _send_and_remove(path, f"run-{int(run_id)}-traces.zip")
 
 
@@ -62,6 +70,7 @@ def server_logs(admin: User = Depends(require_admin)):
     except BaseException:
         path.unlink(missing_ok=True)
         raise
+    _audit(admin, "records_logs_downloaded", "Server logs")
     return _send_and_remove(path, "server-logs.zip")
 
 
@@ -70,6 +79,7 @@ def usage(admin: User = Depends(require_admin)):
     with db.connect() as conn:
         rows = [dict(r) for r in conn.execute(_USAGE_SQL)]
     text = traces.csv_text(USAGE_COLUMNS, rows)
+    _audit(admin, "records_usage_downloaded", "Usage")
     # A byte-order mark lets Excel on Windows read the file as UTF-8.
     return Response(content=("﻿" + text).encode("utf-8"), media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="usage.csv"'})

@@ -40,17 +40,20 @@ from app.catalog.note_fields import NoteField, run_note_fields
 from app.filing.notes import text_block_cell
 from app.scoring import notes as notes_scoring
 from app.scoring.notes import Placement
+from app.utils import file_worker
 from app.workbook import mtool_layout, offline_fill
-from app.workbook.xlsx_cells import WorkbookUnreadable, read_workbook, resolve_sheet_name, split_ref
+from app.workbook.xlsx_cells import READ_SECONDS, WorkbookUnreadable, read_workbook, resolve_sheet_name, split_ref
 
 HEADING_LINE_CHARS = 200   # a longer line is body text, never a note's printed heading
 TEMPLATE_TEXT_COLUMN = "B"
 
 # Excel's escapes in stored text: _xHHHH_ is one character; _x005F_ before another keeps it as written.
 _XSTRING_ESCAPE = re.compile(r"_x005[fF]_(_x[0-9a-fA-F]{4}_)|_x([0-9a-fA-F]{4})_")
-_BODY = re.compile(r"<body\b[^>]*>(.*)</body>", re.DOTALL | re.IGNORECASE)
-_LINE_BREAK = re.compile(r"<\s*(?:br|/p|/div|/h[1-6]|/li|/tr|/table)\b[^>]*>", re.IGNORECASE)
-_TAG = re.compile(r"<[^>]*>")
+# Each stops at the next "<", so no text can make them slow (`offline_fill._find_element` says why).
+_BODY_OPENS = re.compile(r"<body\b[^<>]*>", re.IGNORECASE)
+_BODY_CLOSES = re.compile(r"</body>", re.IGNORECASE)
+_LINE_BREAK = re.compile(r"<\s*(?:br|/p|/div|/h[1-6]|/li|/tr|/table)\b[^<>]*>", re.IGNORECASE)
+_TAG = re.compile(r"<[^<>]*>")
 
 
 @dataclass(frozen=True)
@@ -74,8 +77,10 @@ class RunNote:
 def text_lines(text: str) -> list[str]:
     """The visible lines of a note's stored text. mTool's XHTML shell is dropped."""
     text = _XSTRING_ESCAPE.sub(lambda m: m.group(1) or chr(int(m.group(2), 16)), text or "")
-    body = _BODY.search(text)
-    text = _TAG.sub("", _LINE_BREAK.sub("\n", body.group(1) if body else text))
+    if opens := _BODY_OPENS.search(text):
+        closes = [m.start() for m in _BODY_CLOSES.finditer(text, opens.end())]
+        text = text[opens.end():closes[-1]] if closes else text
+    text = _TAG.sub("", _LINE_BREAK.sub("\n", text))
     return [line for raw in html.unescape(text).splitlines() if (line := " ".join(raw.split()))]
 
 
@@ -110,8 +115,13 @@ def filled_texts(note_fields: Iterable[NoteField], path: str) -> list[tuple[Note
     """(field, its workbook cell, its text as stored) for each of these fields the workbook holds text for.
 
     Raises `xlsx_cells.WorkbookUnreadable`."""
-    data, cells = read_workbook(path)
     fields = [f for f in note_fields if not f.heading]
+    return [(fields[at], cell, text) for at, cell, text in _filled_texts(fields, path)]
+
+
+@file_worker.in_worker(seconds=READ_SECONDS, refusals=(WorkbookUnreadable,), refuse_as=WorkbookUnreadable, slow=True)
+def _filled_texts(fields: list[NoteField], path: str) -> list[tuple[int, str, str]]:
+    data, cells = read_workbook(path)
     mtool = mtool_layout.has_taxonomy_names(cells)
     stored: dict[tuple[str, str], str] = {}
     occurrences: mtool_layout.Occurrences = {}
@@ -125,7 +135,7 @@ def filled_texts(note_fields: Iterable[NoteField], path: str) -> list[tuple[Note
         except (ElementTree.ParseError, KeyError, ValueError) as exc:
             raise WorkbookUnreadable("The notes in this workbook could not be read.") from exc
     found = []
-    for note_field in fields:
+    for at, note_field in enumerate(fields):
         if mtool:
             sheet, ref, _problem = text_block_cell(note_field, cells, occurrences)
             where = (sheet, ref) if sheet and ref else None
@@ -136,7 +146,7 @@ def filled_texts(note_fields: Iterable[NoteField], path: str) -> list[tuple[Note
         typed = _cell_text(cells, *where)
         text = stored.get(where) or ("" if typed.strip() == offline_fill._TEXT_BLOCK_MARKER else typed)
         if text.strip():
-            found.append((note_field, f"{where[0]}!{where[1]}", text))
+            found.append((at, f"{where[0]}!{where[1]}", text))
     return found
 
 

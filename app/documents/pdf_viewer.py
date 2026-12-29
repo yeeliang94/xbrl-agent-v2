@@ -9,13 +9,23 @@ inch page, a 150 DPI source. Drawing it at 200 DPI invents pixels: no extra
 detail, a picture about 75% bigger, and every model provider scales a full
 page down to a fixed budget anyway. So a scan is drawn at min(its DPI, cap),
 and any other page at the cap.
+
+Every function that opens the PDF runs in a worker process with a deadline
+(`_page_work`): a few KB of nested drawings can keep PyMuPDF busy for hours,
+and it lets nothing else in its process run meanwhile.
 """
 from __future__ import annotations
 
+import functools
+import os
+import threading
+import time
 from collections import Counter
-from typing import Optional, Tuple
+from typing import Callable, Optional, Tuple
 
 import pymupdf
+
+from app.utils import file_worker
 
 DEFAULT_DPI = 200
 JPEG_QUALITY = 85
@@ -42,6 +52,40 @@ class BadClip(ValueError):
 
 class NoSuchPage(LookupError):
     """A page number outside the document."""
+
+
+DRAW_SECONDS = 30.0        # an ordinary page takes well under a second, the busiest A0 plan seen about four
+_SLOW_FOR = 600.0          # a page that ran out of time is refused at once for this long, whatever part is asked for
+_slow_pages: dict[tuple, float] = {}
+_slow_lock = threading.Lock()
+
+
+def _page_work(function: Callable) -> Callable:
+    """Run a function of (path, page number, ...) in a file worker. Raises `file_worker.NotRead` when it cannot
+    answer. A page that ran out of time is remembered, so a hostile one cannot hold the workers again and again."""
+    call = file_worker.in_worker(seconds=DRAW_SECONDS, refusals=(BadClip, NoSuchPage, ValueError))(function)
+
+    @functools.wraps(function)
+    def work(path: str, page_num: int, *args, **kwargs):
+        if file_worker.IN_WORKER:
+            return function(path, page_num, *args, **kwargs)
+        path = os.path.abspath(path)
+        try:
+            key = (path, os.stat(path).st_mtime_ns, page_num)
+        except OSError:
+            key = (path, 0, page_num)
+        with _slow_lock:
+            for old in [k for k, until in _slow_pages.items() if until < time.monotonic()]:
+                del _slow_pages[old]
+            if key in _slow_pages:
+                raise file_worker.TookTooLong()
+        try:
+            return call(path, page_num, *args, **kwargs)
+        except file_worker.TookTooLong:
+            with _slow_lock:
+                _slow_pages[key] = time.monotonic() + _SLOW_FOR
+            raise
+    return work
 
 
 def dominant_raster_dpi(page: "pymupdf.Page", *, min_area_ratio: float = MIN_DOMINANT_AREA_RATIO) -> Optional[float]:
@@ -188,6 +232,7 @@ def trim_whitespace(pix: pymupdf.Pixmap, *, ink_below: int = _TRIM_INK_BELOW,
     return crop
 
 
+@_page_work
 def render_page_png(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
                     rotate: int = 0) -> bytes:
     """One 1-based page as PNG bytes, optionally cropped to `clip` (page
@@ -198,6 +243,7 @@ def render_page_png(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: O
     return _pixmap(path, page_num, cap=cap, clip=clip, rotate=rotate).tobytes("png")
 
 
+@_page_work
 def render_page_jpeg(path: str, page_num: int, *, cap: int = DEFAULT_DPI, clip: Optional[Clip] = None,
                      rotate: int = 0, trim: bool = False, quality: int = JPEG_QUALITY) -> bytes:
     """One 1-based page as JPEG bytes (~35% smaller than PNG over proxies,
@@ -216,6 +262,7 @@ _PRINT_DPI = 100
 _INK_SHARE = 0.005
 
 
+@_page_work
 def print_marks(path: str, page_num: int) -> int:
     """How much is printed on a page: the strokes met going along every line of pixels, at 100 DPI. It grows
     with the letters on the page (about 13 a letter in ordinary type), and rules and solid areas add little. What
@@ -240,6 +287,7 @@ def print_marks(path: str, page_num: int) -> int:
         doc.close()
 
 
+@_page_work
 def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:
     """The PDF page's native embedded text layer, if any (empty for pure scans)."""
     doc = pymupdf.open(path)
@@ -252,12 +300,15 @@ def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:
 
 
 def _extract_text(page: "pymupdf.Page", *, max_chars: int = 8000) -> str:
-    text = (page.get_text("text") or "").strip()
+    from app.documents.visible_text import visible_text   # it needs this module
+
+    text = visible_text(page).strip()
     if len(text) > max_chars:
         return text[:max_chars] + "\n[text layer truncated]"
     return text
 
 
+@_page_work
 def render_page_for_reading(
     path: str, page_num: int, *, cap: int = DEFAULT_DPI, quality: int = JPEG_QUALITY, max_chars: int = 8000
 ) -> tuple[bool, bytes, str]:

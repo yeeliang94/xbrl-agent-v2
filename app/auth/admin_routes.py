@@ -2,6 +2,7 @@
 `auth/routes.py`. Every route checks the admin role on the server."""
 from __future__ import annotations
 
+import re
 from typing import Optional
 
 from fastapi import APIRouter, Depends
@@ -13,6 +14,10 @@ from app.auth import passwords, store
 from app.auth.deps import require_admin
 
 router = APIRouter(prefix="/api/admin")
+
+
+# Plain characters only: the email is shown on Settings, kept in the log and used in web addresses.
+_EMAIL = re.compile(r"[A-Za-z0-9.!$&'*+=^_{|}~-]+@[A-Za-z0-9.-]+")
 
 
 class AddUserBody(BaseModel):
@@ -47,12 +52,13 @@ def list_users(admin: store.User = Depends(require_admin)):
 def add_user(body: AddUserBody, admin: store.User = Depends(require_admin)):
     """Create an account with a one-time temporary password, returned once."""
     email = store.normalize_email(body.email)
-    if not email or "@" not in email:
+    if len(email) > 254 or not _EMAIL.fullmatch(email):
         return _error(422, "Enter a valid email.")
     temporary = passwords.generate_temporary_password()
+    password_hash = passwords.hash_password(temporary)
     with db.connect(immediate=True) as conn:
         created = store.create_user(
-            conn, email, body.name.strip(), passwords.hash_password(temporary),
+            conn, email, " ".join(body.name.split()), password_hash,
             is_admin=body.is_admin, must_change_password=True,
         )
         if not created:
@@ -86,15 +92,14 @@ def enable_user(email: str, admin: store.User = Depends(require_admin)):
 def reset_password(email: str, admin: store.User = Depends(require_admin)):
     """Issue a new temporary password. The person is signed out everywhere."""
     temporary = passwords.generate_temporary_password()
+    password_hash = passwords.hash_password(temporary)
     with db.connect(immediate=True) as conn:
         user = store.fetch_user(conn, email)
         if user is None:
             return _error(404, "No account has this email.")
         if user.email == admin.email:
             return _error(409, "Change your own password from your account instead.")
-        store.set_password(
-            conn, user.email, passwords.hash_password(temporary), must_change_password=True
-        )
+        store.set_password(conn, user.email, password_hash, must_change_password=True)
         store.delete_sessions_for(conn, user.email)
         store.add_audit(conn, admin.email, "password_reset", user.email)
         user = store.fetch_user(conn, user.email)

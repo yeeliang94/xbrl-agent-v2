@@ -1,25 +1,37 @@
 """Sign-in routes. Route names follow v1 `auth/routes.py`; bodies follow
-`docs/api-contract.md`."""
+`docs/api-contract.md`.
+
+A password is always checked with no transaction open: the check is slow, and
+the database's one write lock would hold up every save meanwhile. The write
+that follows is short, and first makes sure the account has not changed."""
 from __future__ import annotations
+
+import logging
+from datetime import timedelta
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Response
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app import db
-from app.auth import config, lockout, passwords, sessions, store
+from app.auth import config, lockout, passwords, sessions, startup, store
 from app.utils.runtime import on_azure
 from app.auth.deps import current_user
 
+logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # The same words for an unknown email and a wrong password, so the reply does
 # not reveal which emails have accounts.
 _LOGIN_FAILED = "The email or password is wrong."
+_LOCKED = "Too many attempts. Try again in a few minutes."
+# An unused temporary password in an old message stops working.
+TEMPORARY_PASSWORD_HOURS = 72
 
 
 class LoginBody(BaseModel):
-    email: str
+    email: str = Field(max_length=254)
     password: str
 
 
@@ -32,13 +44,13 @@ def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
 
 
-def _client_ip(request: Request) -> str:
-    """The address the lockout counts failures against. On Azure every request comes through
-    its front end, which adds the address it saw as the last X-Forwarded-For entry. The
-    entries before it are whatever the sender wrote, and uvicorn's `--proxy-headers` takes the
-    first one, so a person could dodge the lockout by changing the header on each guess."""
+def client_address(request: Request) -> str:
+    """The address the lockout counts failures against and the audit log keeps. On Azure every request comes
+    through its front end, which adds the address it saw as the last X-Forwarded-For entry, on the last line
+    when there are several. The entries before it are whatever the sender wrote, and uvicorn's
+    `--proxy-headers` takes the first one, so a person could dodge the lockout by changing the header."""
     if on_azure():
-        last = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+        last = ",".join(request.headers.getlist("x-forwarded-for")).split(",")[-1].strip()
         if last:
             return _without_port(last)
     return request.client.host if request.client else ""
@@ -54,6 +66,12 @@ def _without_port(address: str) -> str:
     return address
 
 
+def _short_email(email: str) -> str:
+    """Enough to recognise a colleague in the server log, not enough to list who has an account."""
+    name, _, domain = email.strip().partition("@")
+    return f"{name[:2]}…@{domain[:60]}"
+
+
 def clear_session_cookie(response: Response) -> None:
     response.delete_cookie(
         key=config.cookie_name(), httponly=True, secure=config.secure_cookies(),
@@ -63,33 +81,72 @@ def clear_session_cookie(response: Response) -> None:
 
 @router.post("/api/auth/login/password")
 def login_password(request: Request, body: LoginBody):
-    ip = _client_ip(request)
-    if lockout.seconds_remaining(body.email, ip) > 0:
-        return _error(429, "Too many attempts. Try again in a few minutes.")
-
-    with db.connect(immediate=True) as conn:
+    address = client_address(request)
+    attempt = lockout.sign_in(body.email, address)
+    if attempt is None:
+        return _error(429, _LOCKED)
+    with db.connect() as conn:
         user = store.fetch_user(conn, body.email)
-        ok = False
-        if user is not None and not user.disabled and user.password_hash:
-            ok = passwords.verify_password(user.password_hash, body.password)
+    known = user is not None and not user.disabled and bool(user.password_hash)
+    try:
+        if known:
+            right = passwords.verify_password(user.password_hash, body.password)
         else:
             passwords.dummy_verify(body.password)
-        if not ok:
-            lockout.record_failure(body.email, ip)
-            return _error(401, _LOGIN_FAILED)
+            right = False
+        new_hash = (passwords.hash_password(body.password)
+                    if right and passwords.needs_rehash(user.password_hash) else None)
+    except passwords.Busy:
+        lockout.release(attempt)
+        raise
+    if not right:
+        return _sign_in_failed(body.email, address, attempt, user if known else None)
+    if user.must_change_password and sessions.older_than(
+            user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
+        lockout.succeeded(attempt)
+        logger.warning("Refused an expired temporary password for %s.", _short_email(user.email))
+        how = ("Restart the app to issue it again." if startup.is_bootstrap_email(user.email)
+               else "Ask an admin for a new one.")
+        return _error(403, f"This temporary password has expired. {how}")
 
-        lockout.clear(body.email, ip)
-        if passwords.needs_rehash(user.password_hash):
-            store.set_password(
-                conn, user.email, passwords.hash_password(body.password),
-                must_change_password=user.must_change_password,
-            )
+    idle_seconds = config.idle_timeout_seconds()
+    with db.connect(immediate=True) as conn:
+        if not _unchanged(conn, user):
+            return _error(401, _LOGIN_FAILED)
+        if new_hash:
+            store.rehash_password(conn, user.email, new_hash)
+        sessions.clear_ended(conn, idle_seconds)
         cookie_value = sessions.create_session(conn, user.email)
         store.record_sign_in(conn, user.email)
+        store.add_audit(conn, user.email, "sign_in", user.email, {"address": address})
+    lockout.succeeded(attempt)
 
     response = JSONResponse(content={"user": user.public()})
     sessions.set_session_cookie(response, cookie_value)
     return response
+
+
+def _unchanged(conn, checked: store.User) -> bool:
+    """The account is still enabled and has the password that was just checked."""
+    account = store.fetch_user(conn, checked.email)
+    return account is not None and not account.disabled and account.password_hash == checked.password_hash
+
+
+def _sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Optional[store.User]) -> JSONResponse:
+    """Each failure is a line in the server log. A lockout is one audit row, not one per attempt, so nobody
+    can fill the log from outside; an email with no account is not written there at all."""
+    logger.warning("Failed sign-in for %s from %s.", _short_email(email), address)
+    if "address" in attempt.filled:
+        logger.warning("Sign-in from %s is locked: too many failures.", address)
+        _audit_lockout("unknown", address, {"address": address})
+    elif "email" in attempt.filled and user is not None:
+        _audit_lockout(user.email, user.email, {"address": address})
+    return _error(401, _LOGIN_FAILED)
+
+
+def _audit_lockout(actor: str, target: str, detail: Optional[dict], action: str = "sign_in_locked") -> None:
+    with db.connect(immediate=True) as conn:
+        store.add_audit(conn, actor, action, target, detail)
 
 
 @router.get("/api/auth/me")
@@ -98,49 +155,64 @@ def me(user: store.User = Depends(current_user)):
 
 
 @router.post("/api/auth/logout", status_code=204)
-def logout(request: Request):
+def logout(request: Request, user: store.User = Depends(current_user)):
     session_id = getattr(request.state, "session_id", None)
     if session_id:
-        with db.connect() as conn:
+        with db.connect(immediate=True) as conn:
             store.delete_session(conn, session_id)
+            store.add_audit(conn, user.email, "sign_out", user.email, {"address": client_address(request)})
     response = Response(status_code=204)
     clear_session_cookie(response)
     return response
 
 
 @router.post("/api/auth/change-password", status_code=204)
-def change_password(
-    request: Request, body: ChangePasswordBody, user: store.User = Depends(current_user)
-):
+def change_password(body: ChangePasswordBody, user: store.User = Depends(current_user)):
     """Change my own password. Asks for the current one, except after an
-    admin-issued temporary password, which this session was just opened with."""
+    admin-issued temporary password, which this session was just opened with.
+    Every session of mine ends, and this browser gets a new one: whoever else
+    is signed in as me does not keep access."""
     if config.dev_bypass_active():
         return _error(400, "Passwords cannot be changed in development sign-in mode.")
-    if len(body.new_password) < passwords.MIN_PASSWORD_LEN:
-        return _error(422, f"The new password needs at least {passwords.MIN_PASSWORD_LEN} characters.")
-
-    replacement_cookie = None
-    with db.connect(immediate=True) as conn:
+    if (reason := passwords.refusal(body.new_password, user.email)) is not None:
+        return _error(422, reason)
+    with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
-        if account is None:
-            return _error(401, "Please sign in.")
-        if account.must_change_password:
-            if passwords.verify_password(account.password_hash, body.new_password):
-                return _error(422, "Choose a password different from the temporary one.")
-        elif not passwords.verify_password(account.password_hash, body.current_password):
-            # 403, not 401: the session is fine; only the re-check failed.
-            return _error(403, "The current password is wrong.")
-        store.set_password(
-            conn, account.email, passwords.hash_password(body.new_password),
-            must_change_password=False,
-        )
-        store.add_audit(conn, account.email, "password_changed", account.email)
-        if account.must_change_password:
-            # No session opened with the temporary password keeps access.
-            store.delete_sessions_for(conn, account.email)
-            replacement_cookie = sessions.create_session(conn, account.email)
+    if account is None:
+        return _error(401, "Please sign in.")
+    if account.must_change_password:
+        if passwords.verify_password(account.password_hash, body.new_password):
+            return _error(422, "Choose a password different from the temporary one.")
+    elif (refused := _check_current(account, body.current_password)) is not None:
+        return refused
+    new_hash = passwords.hash_password(body.new_password)
 
+    with db.connect(immediate=True) as conn:
+        if not _unchanged(conn, account):
+            return _error(409, "Your password was changed somewhere else. Sign in again.")
+        store.set_password(conn, account.email, new_hash, must_change_password=False)
+        store.add_audit(conn, account.email, "password_changed", account.email)
+        store.delete_sessions_for(conn, account.email)
+        cookie_value = sessions.create_session(conn, account.email)
     response = Response(status_code=204)
-    if replacement_cookie is not None:
-        sessions.set_session_cookie(response, replacement_cookie)
+    sessions.set_session_cookie(response, cookie_value)
     return response
+
+
+def _check_current(account: store.User, password: str) -> Optional[JSONResponse]:
+    """The refusal when the current password is wrong or was guessed at too often, else None."""
+    attempt = lockout.password_check(account.email)
+    if attempt is None:
+        return _error(429, _LOCKED)
+    try:
+        right = passwords.verify_password(account.password_hash, password)
+    except passwords.Busy:
+        lockout.release(attempt)
+        raise
+    if right:
+        lockout.succeeded(attempt)
+        return None
+    if attempt.filled:
+        _audit_lockout(account.email, account.email, None, "password_check_locked")
+    # 403, not 401: the session is fine; only the re-check failed.
+    return _error(403, "The current password is wrong.")

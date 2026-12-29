@@ -20,15 +20,41 @@ Errors return `{"detail": "<one plain sentence>"}` with a 4xx or 5xx status.
 
 | Route | Body | Returns |
 |---|---|---|
-| `GET /api/health` (open) | | `{"status":"ok","version":"<string>","commit":"<string>"\|null,"database_copy"?:{"last_saved_at":"<iso>"\|null,"saving":<bool>,"stale":<bool>}}`. `commit` is the deployed commit (null from a checkout). `database_copy` appears on Azure only |
-| `POST /api/auth/login/password` (open) | `{"email","password"}` | 200 `{"user": User}` and sets the session cookie. 401 on a wrong email or password. 429 when locked out |
+| `GET /api/health` (open) | | `{"status":"ok","version":"<string>"}` |
+| `GET /api/admin/status` (admin) | | `{"version":"<string>","commit":"<string>"\|null,"database_copy"?:{"last_saved_at":"<iso>"\|null,"saving":<bool>,"stale":<bool>}}`. `commit` is the deployed commit (null from a checkout). `database_copy` appears on Azure only |
+| `POST /api/auth/login/password` (open) | `{"email","password"}` | 200 `{"user": User}` and sets the session cookie. 401 on a wrong email or password. 403 with a sentence when the password is right but a temporary one older than 72 hours. 429 when locked out, or when too many passwords are being checked at once |
 | `GET /api/auth/me` | | `{"user": User}`, or 401 |
 | `POST /api/auth/logout` | | 204, clears the cookie |
-| `POST /api/auth/change-password` | `{"current_password","new_password"}` | 204 |
+| `POST /api/auth/change-password` | `{"current_password","new_password"}` | 204, ends every other session of the account and sets a new cookie. 403 wrong current password. 409 when the password changed meanwhile. 422 when the new password is refused. 429 after too many wrong current passwords |
 
 `User` is `{"email","name","is_admin","must_change_password"}`.
 
 The route names follow v1's `auth/routes.py`.
+
+**New passwords.** 12 to 256 characters. Refused, one sentence each (422): a common password, one repeated
+character, one that contains the person's email name. A password set before these rules works until it is changed.
+
+**Sessions** end after the idle time in Settings, and 7 days after sign-in however active they are.
+
+### What every route does
+
+- An answer that is not a success has `{"detail": "<one plain sentence>"}`. This includes 422 for a request that is
+  not valid ("The email is missing or not valid."); what was sent is never repeated. 500 is "That did not work. Try
+  again."
+- 403 for anything but `GET`, `HEAD` and `OPTIONS` when the browser says another website asked
+  (`Sec-Fetch-Site: cross-site` or `same-site`). A request without that header passes.
+- A file a person uploads is opened in a separate process with a time limit. One that runs over it, or runs out of
+  memory, is refused by the route that took it (422, or a failed fill): "This file took too long to read, so it cannot
+  be used. Save it again, or use a simpler copy.", or "This file could not be read safely, so it cannot be used. Save
+  it again, or use a simpler copy." When no process is free for a minute: "The server is busy with other files, so
+  try again in a minute."
+- 507 from every route that takes a file when the disk has under 1 GB free, or under five times the file: "The server
+  is nearly out of space, so ask an administrator to free some and upload the file again."
+- 413 when a request sends too much: 16 KB for login and outside `/api`, the Settings upload limit plus 1 MB for the
+  routes that take a file (10 MB plus 1 MB for an issue), 2 MB for the rest. 408 when it stops arriving for 30
+  seconds, or takes over 30 seconds (login), 60 seconds, or 30 minutes (files) in all.
+- Answers carry `Cache-Control: no-store` unless the route sets its own.
+- With `AUTH_MODE=dev`, 403 for a request that did not come from this computer.
 
 ### Users and the audit log (admin only)
 
@@ -716,13 +742,16 @@ returns 404 `{"detail": "There is no such run."}`.
   as a Word file." (or "as an Excel workbook"), "<file> holds no text,
   tables or pictures to read." (a file of pictures alone is read from its
   pages, as a scanned PDF is; a picture in a format the reading copy cannot
-  draw, such as EMF, shows as a sentence saying so on its page, and the run
-  gets an upload notice), "<file> holds only pictures saved in a format the
-  reading copy cannot draw. Paste the pictures in again as PNG or JPEG and
+  draw, such as EMF, or of more than 40 million pixels, shows as a sentence
+  saying so on its page, and the run
+  gets an upload notice), "<file> holds only pictures in a format or size
+  the reading copy cannot draw. Paste the pictures in again as PNG or JPEG and
   upload it again.", "<file> keeps more than 500,000 rows and cells,
   counting the empty ones Excel saved, so upload the financial statements
-  on their own." (counted across every sheet the workbook links, before it
-  is loaded), "<file> has no sheet with anything on it to read.",
+  on their own." and "<file> has merged cells or links covering more than
+  200,000 cells, so upload the financial statements on their own." (counted
+  across every sheet the workbook links, before it is loaded), "<file> has
+  more than 250 sheets, so upload the financial statements on their own.", "<file> has no sheet with anything on it to read.",
   "<file> makes more than 500 pages, so upload the financial statements on
   their own.", "<file> unpacks to more than 300 MB, so upload the financial
   statements on their own." (checked before the file is parsed), "This file is empty.", "<file> is <n> MB. The largest file a
@@ -774,7 +803,7 @@ too, so a reading run can be told apart before its company is known.
   "pictures_not_drawn", "empty_formulas", "notice"}`. `used` says the sheet
   is laid out in the reading copy, on `first_page` to `last_page`;
   `pictures` counts every picture placed on it, `pictures_not_drawn` those
-  saved in a format the reading copy cannot draw (EMF, WMF), which show
+  in a format or size the reading copy cannot draw (EMF, WMF), which show
   there as a sentence saying so; `notice` is the sentence about formulas
   saved without a result and pictures not drawn, or null.
 
@@ -808,7 +837,14 @@ too, so a reading run can be told apart before its company is known.
   drawn at 200 DPI.
 - `clip` is four page fractions from 0 to 1, left, top, right, bottom,
   with left below right and top below bottom. A region keeps the page's
-  pixel density; it only covers less of the page.
+  pixel density; it only covers less of the page. Its edges are moved out to
+  the next 1/500 of the page.
+- The answer carries `Cache-Control: private, no-cache` and an `ETag`. A
+  request with that `ETag` in `If-None-Match` gets 304 with no picture, once
+  the session and the run are checked.
+- 422 `{"detail": "Page <n> could not be drawn, so open the document itself to
+  see it."}` for a page that takes over 30 seconds. It is refused at once for
+  the next ten minutes. 503 when the server is busy with other files.
 - No picture is bigger than 40 million pixels: a page or region that would
   be is drawn at a lower resolution instead.
 - 404 `{"detail": "This run has no document."}`, 404 `{"detail": "This
@@ -1128,7 +1164,9 @@ stored. A `clip` is then given on the upright page.
   folder, one file a day, UTF-8, kept 30 days, as well as to the console.
   A line that concerns a run carries `run=<id>`; other lines carry
   `run=-`. Document text, keys and passwords are never logged, and every
-  line is masked as the traces are. A successful poll for reading news
+  line is masked as the traces are. A message is cut at 8,000 characters. A
+  traceback keeps its lines and the kind of error, but not the error's own
+  words, which can quote the document. A successful poll for reading news
   (`GET .../read` and `GET .../events`) is not written to the file; a
   failed one is. A model call's stored `error` is masked the same way.
 - `usage.csv` columns: `day`, `run_id`, `run`, `model`, `calls`,
@@ -1148,7 +1186,9 @@ stored. A `clip` is then given on the upright page.
 
 - `idle_timeout_minutes`: 5 to 1440. A session idle longer is signed out.
 - `max_attempts`: 3 to 20 wrong passwords before the email is locked out
-  from that address.
+  from that address. One address is locked out for every email after ten
+  times as many. A person's wrong current passwords are counted the same way
+  when they change their password.
 - `lockout_minutes`: 1 to 1440.
 - A `PUT` may send any subset of the three. A value outside its range, or
   not a whole number, is refused with a 422 sentence such as "Sign out
@@ -1764,12 +1804,17 @@ Within the confirmed setup, the source and filing requirements take precedence. 
 
 | Route | Body | Returns |
 |---|---|---|
-| `POST /api/runs/{run_id}/comments/{comment_id}/guidance` | optional `{"based_on"}` | `{"guidance": Guidance, "versions": Version[], "comment": Comment}` |
+| `POST /api/runs/{run_id}/comments/{comment_id}/guidance` | `{"line"}`, optional `"based_on"` | `{"guidance": Guidance, "versions": Version[], "comment": Comment}` |
 | `POST /api/runs/{run_id}/comments/{comment_id}/guidance/dismiss` | | `{"comment": Comment}` |
 
 - Adding puts the comment's `proposed_guidance` at the end of the run's
   company guidance as a new version (`source` `"proposed"`, `comment_id`
   the comment). With `based_on`, a stale version is refused as for a save.
+- `line` is the proposed line as the person read it. The Reviewer may answer
+  a comment again, so a line that now reads differently is refused with 409:
+  "This proposed line has changed since you opened it, so read it again before
+  you add it." The browser then shows the new line. Without `line`: 422 "Give
+  the proposed line as you read it."
 - Undo is a restore of the version before it. A restore that takes the
   line out again lets it be added again.
 - The line is not checked against the company's earlier runs (decision
@@ -2617,6 +2662,9 @@ is no such run."}`.
   words, never a cell address or an id; `reason` is one plain sentence, a
   mismatched line's own. `counts.not_written` counts the figure lines
   (skipped, unresolved and mismatched).
+- `template.reasons` also says when the uploaded file holds macros, or links to
+  other files, that mTool's templates do not. `status` is then `"needs review"`,
+  even for a known template.
 - A total the template works out with its own formula is expected: it is
   neither listed nor counted (it stays in the full report as `kept`).
 - The patcher's own error for a line is kept in the full report as
@@ -3046,7 +3094,8 @@ Every route marked admin answers 403 `{"detail": "Only an admin can do this."}` 
 The only enabled admin cannot be disabled or made a non-admin: 409
 `"<name> is the only admin. Make someone else an admin first."`
 
-`POST /api/auth/change-password` (everyone) is unchanged, and now writes the audit row `password_changed`.
+`POST /api/auth/change-password` (everyone) writes the audit row `password_changed`.
+A new user's email is plain characters, 254 at most (422 "Enter a valid email."). A temporary password works for 72 hours.
 
 ### Audit log (admin)
 
@@ -3060,9 +3109,10 @@ with a row in the log. The older `before=<id>` paging still works.
 
 | Group | Actions start with | Actions written today |
 |---|---|---|
-| `users` | `user_`, `password_`, `role_` | `user_added`, `user_disabled`, `user_enabled`, `password_reset`, `password_changed`, `role_changed` |
-| `settings` | `setting_` | `setting_changed`: target `<group>.<name>`, detail `{"setting","from","to"}` in plain words |
-| `runs` | `run_`, `drafts_` | `run_deleted`, `drafts_cleared` |
+| `sign_ins` | `sign_` | `sign_in`, `sign_out`, `sign_in_locked` (one row a lockout), each with detail `{"address"}`. A lockout of a whole address has the actor `unknown` |
+| `users` | `user_`, `password_`, `role_` | `user_added`, `user_disabled`, `user_enabled`, `password_reset`, `password_changed`, `password_check_locked`, `role_changed`. The actor is `start-up settings` when the bootstrap settings did it |
+| `settings` | `setting_`, `records_` | `setting_changed`: target `<group>.<name>`, detail `{"setting","from","to"}` in plain words. `records_logs_downloaded`, `records_usage_downloaded` |
+| `runs` | `run_`, `drafts_` | `run_deleted`, `run_traces_downloaded`, `drafts_cleared` |
 | `issues` | `issue_` | `issue_updated`, `issue_closed`, `issue_reopened`, `issue_deleted`, `issue_traces_downloaded` (target is the issue number) |
 
 `PUT /api/settings` writes one `setting_changed` row for each value that actually changed.
@@ -3096,7 +3146,7 @@ each call in `model_calls` with source `connection_test`.
 
 ### Version
 
-`GET /api/health` already returns `version`; the shell shows it. The traces zip gains `version.txt` (the
+`GET /api/health` returns `version`; the shell shows it. The traces zip gains `version.txt` (the
 version, then the deployed commit when there is one) and `manifest.json` gains `app_version` and `commit`.
 
 ## Go-live A4: run list search, filters, paging and delete

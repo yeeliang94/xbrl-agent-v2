@@ -147,8 +147,8 @@ export const api = {
     request<GuidancePage>("POST", `/api/companies/${companyId}/guidance/restore`, { version, based_on: basedOn }),
   firmGuidance: () => request<GuidancePage>("GET", "/api/guidance/firm"),
   saveFirmGuidance: (basedOn: number, lines: string[]) => request<GuidancePage>("PUT", "/api/guidance/firm", { based_on: basedOn, lines }),
-  addProposedGuidance: (id: number, commentId: number, basedOn?: number) =>
-    request<GuidancePage & { comment: Comment }>("POST", `${runPath(id)}/comments/${commentId}/guidance`, basedOn === undefined ? {} : { based_on: basedOn }),
+  addProposedGuidance: (id: number, commentId: number, line: string, basedOn?: number) =>
+    request<GuidancePage & { comment: Comment }>("POST", `${runPath(id)}/comments/${commentId}/guidance`, { line, ...(basedOn === undefined ? {} : { based_on: basedOn }) }),
   dismissProposedGuidance: (id: number, commentId: number) =>
     request<{ comment: Comment }>("POST", `${runPath(id)}/comments/${commentId}/guidance/dismiss`),
   filledWorkbook: (id: number) => request<{ workbook: FilledWorkbook | null }>("GET", `${runPath(id)}/filled-workbook`).then((r) => r.workbook),

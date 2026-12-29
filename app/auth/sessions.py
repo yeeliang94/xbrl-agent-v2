@@ -1,4 +1,4 @@
-"""Session ids, the signed cookie and the sliding idle timeout. Ported from v1
+"""Session ids, the signed cookie, the sliding idle timeout and the longest a sign-in lasts. Ported from v1
 `auth/sessions.py` and `auth/middleware.py::resolve_session`.
 
 The cookie carries `<session id>.<HMAC>`. The signature rejects a forged
@@ -10,7 +10,7 @@ from __future__ import annotations
 import hmac
 import secrets
 import sqlite3
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 from typing import Optional
 
@@ -20,6 +20,8 @@ from app.auth import config, store
 
 # Rewrite last_seen_at at most this often; far below the idle timeout.
 _MIN_ACTIVITY_BUMP_S = 30
+# However active a session is, the person signs in again after this, so a stolen cookie does not last for ever.
+MAX_SESSION_DAYS = 7
 
 
 def _sign(session_id: str) -> str:
@@ -32,7 +34,7 @@ def sign_cookie(session_id: str) -> str:
 
 def parse_cookie(value: Optional[str]) -> Optional[str]:
     """The session id, or None when the cookie is missing, malformed or forged."""
-    if not value or "." not in value:
+    if not value or "." not in value or not value.isascii():   # ours is hex; others cannot be compared
         return None
     session_id, _, sig = value.partition(".")
     if not session_id or not sig or not hmac.compare_digest(sig, _sign(session_id)):
@@ -75,9 +77,28 @@ def _idle_seconds(session: store.Session) -> Optional[float]:
     return (datetime.now(timezone.utc) - last).total_seconds()
 
 
+def older_than(stamp: Optional[str], age: timedelta) -> bool:
+    """True when the time is that long ago, or cannot be read."""
+    when = _parse_time(stamp or "")
+    return when is None or datetime.now(timezone.utc) - when > age
+
+
 def is_expired(session: store.Session) -> bool:
+    if older_than(session.created_at, timedelta(days=MAX_SESSION_DAYS)):
+        return True
     idle = _idle_seconds(session)
     return idle is None or idle > config.idle_timeout_seconds()
+
+
+def clear_ended(conn: sqlite3.Connection, idle_seconds: int) -> None:
+    """Remove every session that has run out. One whose browser never came back would otherwise stay."""
+    now = datetime.now(timezone.utc)
+    store.delete_sessions_before(conn, created=_stamp(now - timedelta(days=MAX_SESSION_DAYS)),
+                                 last_seen=_stamp(now - timedelta(seconds=idle_seconds)))
+
+
+def _stamp(when: datetime) -> str:
+    return when.strftime("%Y-%m-%dT%H:%M:%S.%fZ")   # as db.now(), so the texts compare as times
 
 
 def should_bump_activity(session: store.Session) -> bool:
