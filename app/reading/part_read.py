@@ -16,6 +16,7 @@ from pydantic_ai import capture_run_messages
 
 from app.documents import pdf_viewer
 from app.reading.content import letters, letters_read
+from app.utils import file_worker
 from app.utils.masking import mask
 
 logger = logging.getLogger(__name__)
@@ -48,7 +49,7 @@ async def read_whole(agent: Any, prompt: list, pdf_path: str, page: int, content
     """The page's content, and why a second reading failed, if it did. `prompt` is the first reading's words and
     picture; the second reading's messages go into `kept`. Only a cancellation is raised."""
     try:
-        marks = await asyncio.to_thread(pdf_viewer.print_marks, pdf_path, page)
+        marks = await file_worker.in_thread(pdf_viewer.print_marks, pdf_path, page)
     except Exception as exc:  # noqa: BLE001 - a page that cannot be measured keeps its reading
         logger.warning("Run %s page %s: its print could not be measured (%s).", run_id, page, type(exc).__name__)
         marks = 0

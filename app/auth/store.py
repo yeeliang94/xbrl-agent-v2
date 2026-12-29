@@ -208,6 +208,13 @@ def add_audit(
     )
 
 
+def temporary_password_from(conn: sqlite3.Connection, email: str) -> Optional[str]:
+    """Who last gave this person a password, from the audit log."""
+    row = conn.execute("SELECT actor_email FROM audit_log WHERE target = ? AND action IN ('user_added', "
+                       "'password_reset') ORDER BY id DESC LIMIT 1", (normalize_email(email),)).fetchone()
+    return row["actor_email"] if row else None
+
+
 # The audit screen's "Action" filter. An action belongs to the group whose prefix it starts with.
 AUDIT_GROUPS = {
     "sign_ins": ("sign_",),

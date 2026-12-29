@@ -58,6 +58,10 @@ class PageCache:
             while self._store and (len(self._store) > self.max_entries or self._bytes > self.max_bytes):
                 self._bytes -= len(self._store.popitem(last=False)[1])  # the least recently used
 
+    def __contains__(self, key: _Key) -> bool:
+        with self._lock:
+            return key in self._store
+
     def get_or_render(self, path: str, page: int, cap: int, clip: Optional[_Clip],
                       render: Callable[[], bytes], rotate: int = 0) -> bytes:
         """The cached picture, or `render()` run once however many requests

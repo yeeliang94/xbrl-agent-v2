@@ -8,7 +8,6 @@ fields of `PageSource`; agents subclass it.
 """
 from __future__ import annotations
 
-import asyncio
 import re
 from dataclasses import dataclass, field
 from typing import Any, Optional
@@ -20,7 +19,8 @@ from app.documents import pdf_viewer
 from app.runs.events import clean_note
 from app.reading.amounts import amount_key, amounts
 from app.reading.content import as_reading, plain_text
-from app.utils.file_worker import NotRead
+from app.utils import file_worker
+from app.utils.file_worker import Busy, NotRead
 
 MAX_VIEW = 8
 MAX_READ = 6
@@ -102,10 +102,10 @@ async def view_pages(ctx: RunContext[PageSource], pages: list[int], note: Option
     for page in dict.fromkeys(pages):
         # Keep full uncut margins here so fractional coordinates passed to zoom_page match this picture.
         try:
-            jpg = await asyncio.to_thread(
+            jpg = await file_worker.in_thread(
                 pdf_viewer.render_page_jpeg, deps.pdf_path, page, rotate=deps.rotation(page), trim=False
             )
-        except NotRead:
+        except (NotRead, Busy):
             out.append(_not_drawn(page))
             continue
         out += [f"PDF page {page} ({deps.folio(page)}):", BinaryContent(jpg, media_type="image/jpeg",
@@ -130,9 +130,9 @@ async def zoom_page(ctx: RunContext[PageSource], page: int, left: float, top: fl
     if spent:
         return spent
     try:
-        jpg = await asyncio.to_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page, clip=clip,
+        jpg = await file_worker.in_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page, clip=clip,
                                       rotate=deps.rotation(page))
-    except NotRead:
+    except (NotRead, Busy):
         return _not_drawn(page)
     return [f"PDF page {page}, region {left:g}-{right:g} across, {top:g}-{bottom:g} down:",
             BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]

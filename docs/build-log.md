@@ -1460,7 +1460,8 @@ mostly ways to freeze the server, and gaps in the sign-in.
 - **Sign-in.** A password is checked outside the database's write lock, a few at a time. Attempts are counted before
   the check, per email and address, and per address across all emails. New passwords need 12 characters and are not
   common ones. Changing a password ends every other session, a sign-in lasts 7 days at most, and an unused temporary
-  password 72 hours. The start-up admin settings do nothing once an admin has chosen a password.
+  password 72 hours. Once an admin has chosen a password, the start-up admin settings only add
+  an admin whose email has never had an account, the way back in for a sole admin who forgot theirs.
 - **Requests.** `app/body_limit.py` limits what a request may send, and for how long. Changes asked for by another website
   are refused. Bad input gets one plain sentence, never a crash or an echo. More browser protection headers.
 - **Uploaded files.** Parsing and drawing run in worker processes with a deadline and no secrets
@@ -1479,3 +1480,23 @@ text rule is part of the reading key only for pages that have text, so plain sca
 **Before the next Azure deploy:** `SESSION_SECRET` must have at least 32 characters, or the app does not start. Turn on
 "HTTPS Only" (`azure-deploy.md`). The commit and the state of the database copies moved from `/api/health` to
 `/api/admin/status`, for admins.
+
+**First review round** (four fresh reviewers and Gemini Neon). Nobody got in. They proved that the first version could
+still be frozen, and that some of its protections got in the way of ordinary use. Fixed:
+
+- A 10 KB PDF of slow pages used up the threads that check sign-ins. Waiting for a file worker now has threads of its
+  own, and a document is given up after five such pages. With the same file, other people's requests went from 7 to 20
+  seconds to 0.04.
+- A long name in a workbook cell made the search for SSM names run for minutes. It now takes one pass.
+- Confirming a setup read the starting workbook while nobody else could save. It is now read first.
+- "The server is busy" is no longer told as "this file is bad" (`file_worker.Busy` is not a `NotRead`), and background
+  jobs wait their turn instead of failing.
+- Hidden text is judged word by word, so half-page scans and unusual fonts keep their words.
+- A worker's memory limit follows the machine's memory, and a worker that has grown large is replaced.
+- One address can no longer hold every place in the password line, and a server error is not counted as a wrong password.
+- The upload limits and the reading of uploads have one home, `app/uploads.py`.
+
+Not taken: joining a fill's steps into one worker call (jobs now wait, which was the harm); keeping what a crashed
+worker prints (it can quote the document); a refused request filling the log (tried: it writes nothing); saved settings
+of the wrong kind (only a hand-edited database has them, and the limits check their own).
+

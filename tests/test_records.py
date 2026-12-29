@@ -81,6 +81,21 @@ def test_the_server_log_goes_to_a_daily_file_with_the_run_and_without_secrets(cl
     assert not list(server_log.lines_for_run(70))
 
 
+def test_a_fault_in_a_file_worker_shows_the_workers_own_frames():
+    class Fault(RuntimeError):
+        worker_frames = ["app/x.py:12 in read (ValueError)"]
+
+    try:
+        try:
+            raise Fault("Quillfeather")
+        except Fault as exc:
+            raise LookupError("Quillfeather") from exc
+    except LookupError as exc:
+        text = server_log.safe_traceback(exc)
+    assert text.endswith("Fault\nIn the file worker:\n  app/x.py:12 in read (ValueError)")
+    assert "Caused by: " in text and "In the file worker" not in server_log.safe_traceback(ValueError())
+
+
 def test_log_files_older_than_30_days_are_removed(client):
     folder = output_dir() / "logs"
     old = folder / f"server-{(date.today() - timedelta(days=30)).isoformat()}.log"
@@ -197,6 +212,23 @@ def test_traces_never_follow_a_link_or_a_stored_path_out_of_the_run(signed_in, t
 
 def test_traces_need_a_session(client):
     assert client.get("/api/runs/1/traces").status_code == 401
+
+
+def test_a_download_that_cannot_be_recorded_leaves_no_file_behind(admin, monkeypatch):
+    from app.records import routes
+
+    run_id = _upload(admin)
+    tmp = output_dir() / "tmp"
+    before = set(tmp.glob("*.zip"))
+
+    def locked(*_args):
+        raise RuntimeError("database is locked")
+
+    monkeypatch.setattr(routes, "_audit", locked)
+    issue = admin.post("/api/issues", data={"text": "It stopped.", "run_id": run_id}).json()["issue"]["id"]
+    for path in (f"/api/runs/{run_id}/traces", "/api/settings/records/logs", f"/api/issues/{issue}/traces"):
+        assert admin.get(path).status_code == 500
+    assert set(tmp.glob("*.zip")) == before
 
 
 # The Settings page's records --------------------------------------------------

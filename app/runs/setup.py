@@ -206,9 +206,27 @@ def _ready_to_confirm(conn: sqlite3.Connection, run: sqlite3.Row) -> None:
         raise SetupRefused("This run's setup is already confirmed.", 409)
 
 
-def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: int, actor_email: str) -> dict:
+def read_ahead(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: int):
+    """What `confirm` needs from the run's starting workbook, read before it, while others can still save."""
+    from app.catalog.lookup import family_of
+    from app.starting import store as starting
+    from app.starting.workbook import Refused as WorkbookRefused
+    from app.workbook.xlsx_cells import WorkbookUnreadable
+
+    _ready_to_confirm(conn, run)
+    setup = check(body, page_count)
+    family = family_of(int(run["id"]), setup.standard, setup.level, setup.first_statements,
+                       [(s, layout) for s, layout, on, _ in setup.statements if on])
+    try:
+        return starting.read_ahead(conn, int(run["id"]), family, {"unit": setup.unit, "year_end": setup.year_end})
+    except (WorkbookRefused, WorkbookUnreadable) as exc:
+        raise SetupRefused(str(exc)) from exc
+
+
+def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: int, actor_email: str,
+            ahead=None) -> dict:
     """Check and save the setup of a run waiting at setup. Use inside
-    `db.connect(immediate=True)`. Returns the matched company."""
+    `db.connect(immediate=True)`, with what `read_ahead` found. Returns the matched company."""
     _ready_to_confirm(conn, run)
     setup = check(body, page_count)
     run_id = int(run["id"])
@@ -259,7 +277,7 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
     from app.workbook.xlsx_cells import WorkbookUnreadable
 
     try:
-        starting.import_at_confirm(conn, run_id)   # a starting workbook's figures, before extraction starts
+        starting.import_at_confirm(conn, run_id, ahead)   # a starting workbook's figures, before extraction starts
     except (WorkbookRefused, WorkbookUnreadable) as exc:
         conn.execute("ROLLBACK TO confirm_setup")
         conn.execute("RELEASE confirm_setup")

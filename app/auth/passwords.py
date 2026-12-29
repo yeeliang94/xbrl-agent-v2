@@ -37,6 +37,7 @@ _COMMON_WORDS = frozenset("""
     summer winter spring autumn monday friday january december company office malaysia kualalumpur
     xbrl xbrlagent xbrlxbrlxbrl xbrlpassword ssm mtool
 """.split())
+_LONGEST_WORD = max(map(len, _COMMON_WORDS))
 _COMMON_NUMBERS = ("01234567890123456789", "12345678901234567890", "98765432109876543210", "123123123123123123",
                    "112233445566778899", "123456123456123456")
 _LOOKALIKES = str.maketrans("0134578@$!", "oieastbasi")
@@ -90,14 +91,25 @@ def refusal(password: str, email: str) -> Optional[str]:
     lowered = password.lower()
     if len(set(lowered)) == 1:
         return "The new password repeats one character, so choose another."
-    inner = re.sub(r"^[^a-z]+|[^a-z]+$", "", lowered)   # so the digits after "p@ssw0rd2026" are not read as letters
-    letters = {re.sub(r"[^a-z]", "", text) for text in (inner, inner.translate(_LOOKALIKES))}
+    letters = _spellings(lowered)
     if letters & _COMMON_WORDS or (lowered.isdigit() and any(lowered in run for run in _COMMON_NUMBERS)):
         return "The new password is too common, so choose another."
     name = email.split("@", 1)[0].strip().lower()
     if name and (name in lowered if len(name) >= 4 else name in letters):
         return "The new password contains your email name, so choose another."
     return None
+
+
+def _spellings(lowered: str) -> set[str]:
+    """The words a password may be read as: its letters alone, or with look-alikes read as letters. Digits and
+    signs around the word may belong to it ("@dmin2026") or not ("p@ssw0rd2026"), so any number of them count."""
+    before, inner, after = re.fullmatch(r"([^a-z]*)(.*?)([^a-z]*)", lowered, re.DOTALL).groups()
+    plain, start, middle, end = (re.sub(r"[^a-z]", "", text) for text in (
+        inner, *(part.translate(_LOOKALIKES) for part in (before, inner, after))))
+    if not inner:
+        return {plain}   # no letter at all: a number, not a word
+    start, end = start[-_LONGEST_WORD:], end[:_LONGEST_WORD]
+    return {plain} | {start[i:] + middle + end[:j] for i in range(len(start) + 1) for j in range(len(end) + 1)}
 
 
 def needs_rehash(password_hash: str) -> bool:

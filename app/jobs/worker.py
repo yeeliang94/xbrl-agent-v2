@@ -21,6 +21,7 @@ from typing import Awaitable, Callable, Union
 from app.db import copies
 from app.jobs import queue
 from app.records import server_log
+from app.utils import file_worker
 
 logger = logging.getLogger(__name__)
 
@@ -94,10 +95,11 @@ async def _run(job: queue.Job, retry_delay: float = queue.RETRY_DELAY_SECONDS) -
             if job.kind in _GIVE_UP:
                 await _save_outcome(job, _GIVE_UP[job.kind], job, sentence)
             raise RuntimeError(sentence)
-        if inspect.iscoroutinefunction(fn):
-            await fn(job)
-        else:
-            await asyncio.to_thread(fn, job)
+        with file_worker.patient():
+            if inspect.iscoroutinefunction(fn):
+                await fn(job)
+            else:
+                await asyncio.to_thread(fn, job)
     except asyncio.CancelledError:
         # Shutting down mid-job: the next start-up marks it for retry.
         raise

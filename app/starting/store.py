@@ -32,11 +32,11 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
-from typing import Optional
+from typing import NamedTuple, Optional
 
 from app import db
 from app.utils.words import counted
-from app.catalog.lookup import run_family
+from app.catalog.lookup import RunFamily, run_family
 from app.figures import store as figures
 from app.runs import events
 from app.starting import workbook
@@ -173,10 +173,29 @@ def _write(planned: workbook.Planned) -> figures.FigureWrite:
                                total="no_breakdown" if planned.total else None)
 
 
-def import_at_confirm(conn: sqlite3.Connection, run_id: int) -> Optional[dict]:
+class Ahead(NamedTuple):
+    """What the starting workbook holds for one setup, read before that setup is saved."""
+    sha256: str
+    family: RunFamily
+    setup: dict                  # unit and year_end
+    plan: workbook.Plan
+    said: dict
+
+
+def read_ahead(conn: sqlite3.Connection, run_id: int, family: RunFamily, setup: dict) -> Optional[Ahead]:
+    """Read the workbook for `import_at_confirm` while others can still save: reading may wait for a file worker,
+    and nobody can save during the confirm. None when there is nothing to import. Raises as the import does."""
+    row = _row(conn, run_id)
+    if row is None or row["imported_at"]:
+        return None
+    return Ahead(row["sha256"], family, setup, *workbook.plan_import(conn, family, str(path_of(conn, run_id)), setup))
+
+
+def import_at_confirm(conn: sqlite3.Connection, run_id: int, ahead: Optional[Ahead] = None) -> Optional[dict]:
     """Import the starting workbook's figures against the confirmed setup, in the caller's transaction.
     Returns the import's summary, or None when the run has no starting workbook. Raises `workbook.Refused`.
-    A workbook already imported is not imported again."""
+    A workbook already imported is not imported again. `ahead` saves reading it here, when it is still about
+    this workbook and this setup."""
     row = _row(conn, run_id)
     if row is None:
         return None
@@ -187,7 +206,11 @@ def import_at_confirm(conn: sqlite3.Connection, run_id: int) -> Optional[dict]:
         path = path_of(conn, run_id)
         family = run_family(conn, run_id)
         setup = conn.execute("SELECT unit, year_end FROM run_setup WHERE run_id = ?", (run_id,)).fetchone()
-        plan, said = workbook.plan_import(conn, family, str(path), dict(setup) if setup else {})
+        setup = dict(setup) if setup else {}
+        if ahead is not None and ahead[:3] == (row["sha256"], family, setup):
+            plan, said = ahead.plan, ahead.said
+        else:
+            plan, said = workbook.plan_import(conn, family, str(path), setup)
     except workbook.Refused as exc:
         logger.info("Run %s: starting workbook refused: %s", run_id, exc)
         raise

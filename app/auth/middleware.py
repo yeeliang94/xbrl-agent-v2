@@ -43,8 +43,9 @@ def _from_another_site(request: Request) -> bool:
 
 def _from_this_machine(request: Request) -> bool:
     """The address asked for, and the one the request arrived on, both mean this machine. The first stops a
-    website that points its own name at 127.0.0.1; the second a server started for the whole network."""
-    arrived_on = (request.scope.get("server") or ("localhost",))[0]
+    website that points its own name at 127.0.0.1; the second a server started for the whole network. A server
+    that does not say where the request arrived is not trusted."""
+    arrived_on = (request.scope.get("server") or ("",))[0]
     return is_loopback(host_name(request.headers.get("host", ""))) and is_loopback(arrived_on)
 
 

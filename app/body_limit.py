@@ -7,21 +7,15 @@ they arrive as well as read from Content-Length, which a sender can leave out.
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 from typing import NamedTuple, Optional
 
 from starlette.responses import JSONResponse
 
+from app import uploads
+
 KB, MB = 1024, 1024 * 1024
 LOGIN_PATH = "/api/auth/login/password"
-# The routes that take a file, and the Settings limit each follows. A screenshot's limit is fixed.
-_FILE_ROUTES = (
-    (re.compile(r"^/api/runs$"), "document_upload_mb"),
-    (re.compile(r"^/api/runs/\d+/(?:filled-workbook|starting-workbook|fills)$"), "workbook_upload_mb"),
-    (re.compile(r"^/api/issues$"), None),
-)
-_ISSUE_FILE_MB = 10
 # The file's wrapping in the form. A file a little over its limit still reaches the route, which names it.
 _FORM_MARGIN = 1 * MB
 _IDLE_SECONDS = 30.0   # the longest wait for the next piece of a body
@@ -36,18 +30,10 @@ class Limit(NamedTuple):
 async def limit_for(method: str, path: str) -> Limit:
     if path == LOGIN_PATH or not path.startswith("/api/"):
         return Limit(16 * KB, 30.0, "This request is too large.")
-    if method == "POST":
-        for pattern, setting in _FILE_ROUTES:
-            if pattern.match(path):
-                megabytes = await asyncio.to_thread(_from_settings, setting) if setting else _ISSUE_FILE_MB
-                return Limit(megabytes * MB + _FORM_MARGIN, 1800.0, f"This file is over {megabytes} MB.")
+    if kind := uploads.kind_for(method, path):
+        megabytes = await asyncio.to_thread(uploads.limit_mb, kind)
+        return Limit(megabytes * MB + _FORM_MARGIN, 1800.0, uploads.too_large(megabytes))
     return Limit(2 * MB, 60.0, "This request is too large.")
-
-
-def _from_settings(name: str) -> int:
-    from app.settings import store
-
-    return store.technical_limits()[name]
 
 
 class _BodyRefused(Exception):

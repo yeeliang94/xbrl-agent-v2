@@ -26,18 +26,19 @@ def is_bootstrap_email(email: str) -> bool:
 def bootstrap_admin_from_env() -> Optional[str]:
     """Make sure someone can sign in as an admin, from BOOTSTRAP_ADMIN_EMAIL and BOOTSTRAP_ADMIN_PASSWORD.
 
-    Acts only until an enabled admin has chosen their own password. After that the settings do nothing, so
-    leaving them in place undoes no later decision, such as making that person a non-admin. Until then each
-    start issues the password again, so a first sign-in weeks after the deploy still works. The password is
-    a temporary one: anyone who can read the machine's settings knows it."""
+    Until an enabled admin has chosen their own password, each start issues this one again, so a first sign-in
+    weeks after the deploy still works. After that only one thing is left for the settings to do: make a new
+    admin for an email that has never had an account, the way back in for a sole admin who forgot their
+    password. Accounts are never deleted, so settings left in place undo no later decision about a person.
+    The password is a temporary one: anyone who can read the machine's settings knows it."""
     email = store.normalize_email(os.environ.get("BOOTSTRAP_ADMIN_EMAIL", ""))
     password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
     if not email or not password:
         return None
     logger.warning("BOOTSTRAP_ADMIN_PASSWORD is still set. Delete it once the admin has chosen their own password.")
     with db.connect() as conn:
-        if store.has_settled_admin(conn):
-            return "not-needed"
+        if (why := _nothing_to_do(conn, email)) is not None:
+            return why
     if (reason := passwords.refusal(password, email)) is not None:
         logger.warning("BOOTSTRAP_ADMIN_PASSWORD was not used, so no admin was created. %s", reason)
         return "skipped-password"
@@ -47,17 +48,46 @@ def bootstrap_admin_from_env() -> Optional[str]:
         return _bootstrap(conn, email, name, password_hash)
 
 
+def _nothing_to_do(conn, email: str) -> Optional[str]:
+    """Why a start leaves this email alone, or None when it acts on it."""
+    user = store.fetch_user(conn, email)
+    if user is None:
+        return None
+    unfinished = (user.is_admin and user.must_change_password
+                  and store.temporary_password_from(conn, email) == BOOTSTRAP_ACTOR)
+    if store.has_settled_admin(conn) and not unfinished:
+        return "not-needed"
+    if user.disabled:
+        return "disabled"
+    if not user.is_admin and any(u.is_admin and not u.disabled and u.password_hash for u in store.list_users(conn)):
+        return "not-an-admin"   # someone made them a non-admin, and there is another admin to ask
+    return None
+
+
+def after_expiry(email: str) -> str:
+    """What gets this person a new temporary password, in one sentence."""
+    if is_bootstrap_email(email):
+        with db.connect() as conn:
+            acts = _nothing_to_do(conn, email) is None
+        password = os.environ.get("BOOTSTRAP_ADMIN_PASSWORD", "")
+        if acts and not password:
+            return "Set BOOTSTRAP_ADMIN_PASSWORD to a new one, then restart the app."
+        if acts and passwords.refusal(password, email) is not None:
+            return "BOOTSTRAP_ADMIN_PASSWORD does not meet the password rules, so change it, then restart the app."
+        if acts:
+            return "Restart the app to issue it again."
+    return "Ask an admin for a new one."
+
+
 def _bootstrap(conn, email: str, name: str, password_hash: str) -> str:
+    if (why := _nothing_to_do(conn, email)) is not None:
+        return why
     existing = store.fetch_user(conn, email)
     if existing is None:
         store.create_user(conn, email, name, password_hash, is_admin=True, must_change_password=True)
         store.add_audit(conn, BOOTSTRAP_ACTOR, "user_added", email, {"is_admin": True})
         return "created"
-    if existing.disabled:
-        return "disabled"
     if not existing.is_admin:
-        if any(u.is_admin and not u.disabled and u.password_hash for u in store.list_users(conn)):
-            return "not-an-admin"   # someone made them a non-admin, and there is another admin to ask
         store.set_admin(conn, email, True)
         store.add_audit(conn, BOOTSTRAP_ACTOR, "role_changed", email, {"is_admin": True})
     if not existing.must_change_password and existing.password_hash:

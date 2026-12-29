@@ -8,8 +8,8 @@ import zipfile
 import pymupdf
 import pytest
 
-from app import db
-from app.documents import file_lines, routes as document_routes
+from app import db, uploads
+from app.documents import file_lines
 from app.documents.word_copy import word_copy
 from app.jobs import worker
 from app.models import factory
@@ -252,12 +252,11 @@ def test_a_word_file_that_will_not_open_is_refused(signed_in):
     assert response.json() == {"detail": "Empty shell.docx could not be read as a Word file."}
 
 
-def test_a_file_over_the_limit_is_refused_by_name_and_size(signed_in, monkeypatch):
-    monkeypatch.setattr(document_routes, "MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
-    response = upload(signed_in, b"%PDF-1.7" + b"0" * (3 * 1024 * 1024), "Big.pdf")
-
-    assert response.status_code == 413
-    assert response.json() == {"detail": "Big.pdf is 3 MB. The largest file a run can take is 2 MB."}
+def test_a_file_over_the_limit_is_refused_in_the_same_words_however_large(signed_in, monkeypatch):
+    monkeypatch.setattr(uploads, "limit_mb", lambda kind: 2)
+    for megabytes in (2, 5):      # stopped by the route, and by the limit on the whole request
+        response = upload(signed_in, b"%PDF-1.7" + b"0" * (megabytes * 1024 * 1024), "Big.pdf")
+        assert response.status_code == 413 and response.json() == {"detail": "This file is over 2 MB."}
 
 
 async def test_a_word_run_is_read_and_waits_at_setup(signed_in, monkeypatch):

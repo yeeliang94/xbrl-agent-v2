@@ -1,6 +1,7 @@
 """Files are read in worker processes: a file that hangs or fails stops its worker, never the server."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import subprocess
@@ -51,6 +52,10 @@ def crash():
 
 def an_object():
     return threading.Event        # a name the answer's reader would have to import
+
+
+def grow():
+    fw._held = lambda: fw.GROWN + 1
 
 
 def prints():
@@ -111,7 +116,9 @@ def test_a_refusal_arrives_as_itself_and_a_fault_with_its_traceback():
         fw.run(refuse, "One plain sentence.", seconds=20, refusals=(ValueError,))
     with pytest.raises(fw.WorkerError, match="a fault") as failure:
         fw.run(fault, seconds=20)
-    assert "in fault" in failure.value.__notes__[0]
+    where = failure.value.worker_frames
+    assert any("tests/test_worker_process.py" in line and "in fault (KeyError)" in line for line in where)
+    assert "a fault" not in " ".join(where)      # an error's words can be the document's
     with pytest.raises(fw.NotRead):
         fw.run(no_memory, seconds=20)
 
@@ -168,6 +175,42 @@ def test_whole_files_past_the_line_are_turned_away_at_once(monkeypatch):
         assert time.monotonic() - started < 1
         assert held.result()
     assert fw.run(double, 2, seconds=20, slow=True) == 4
+
+
+def test_background_work_waits_its_turn_where_a_request_is_turned_away(monkeypatch):
+    monkeypatch.setattr(fw, "WAIT_SECONDS", 0.2)
+    monkeypatch.setattr(fw, "_slow_line", threading.BoundedSemaphore(1))
+    with ThreadPoolExecutor(fw.WORKERS) as pool:
+        held = [pool.submit(fw.run, process_id, 2, seconds=20) for _ in range(fw.WORKERS)]
+        fw._slow_line.acquire()
+        time.sleep(0.5)
+        with fw.patient():
+            assert fw.run(double, 2, seconds=20, slow=True) == 4
+        assert all(job.result() for job in held)
+
+
+async def test_waiting_for_a_worker_leaves_the_threads_that_sign_people_in(monkeypatch):
+    asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(1))
+    with fw.patient():
+        waiting = [asyncio.ensure_future(fw.in_thread(fw.run, process_id, 1, seconds=20)) for _ in range(6)]
+    await asyncio.sleep(0.2)
+    started = time.monotonic()
+    await asyncio.to_thread(time.monotonic)
+    assert time.monotonic() - started < 0.5
+    assert all(await asyncio.gather(*waiting))
+
+
+def test_a_worker_that_has_grown_large_is_replaced():
+    first = fw.run(process_id, seconds=20)
+    fw.run(grow, seconds=20)
+    assert fw.run(process_id, seconds=20) != first
+
+
+def test_a_worker_may_use_a_share_of_the_machine():
+    gigabyte = 1024 ** 3
+    assert fw.memory_limit(int(1.75 * gigabyte)) == int(0.875 * gigabyte)
+    assert fw.memory_limit(gigabyte) == fw.LEAST_MEMORY
+    assert fw.memory_limit(64 * gigabyte) == fw.MEMORY_BYTES
 
 
 def test_a_worker_is_replaced_after_its_share_of_jobs(monkeypatch):

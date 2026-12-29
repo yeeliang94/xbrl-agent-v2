@@ -113,7 +113,7 @@ Portal: Overview > **Start**.
 ### 4. Remove the first-start settings
 
 Delete `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`, then click
-**Apply**. They do nothing once an admin has chosen their own password, but the
+**Apply**. Left in place they change nobody's account once an admin has chosen their own password, but the
 log warns at every start until they are gone. The app restarts and restores its saved copy. Sign in again with your
 new password: if that works, the copies work. Then add the other people.
 
@@ -128,6 +128,23 @@ new password: if that works, the copies work. Then add the other people.
 ## Later deploys
 
 Steps 0 and 2 only.
+
+## If the only admin forgets the password
+
+Another admin can always reset it on the Settings page, Users tab. If there is no other admin:
+
+1. Portal: Settings > Environment variables. Set `BOOTSTRAP_ADMIN_EMAIL` to an
+   email that has **never** had an account in the app. An email that already has
+   one is left alone, so your old email does not work here.
+2. Set `BOOTSTRAP_ADMIN_PASSWORD` to a temporary password: 12 or more
+   characters, not a common one and without the email name.
+3. Click **Apply**. The app restarts and adds that email as an admin. The audit log
+   records it under `start-up settings`.
+4. Sign in with the new email and choose your own password. The temporary one works
+   for 72 hours; after that, restart the app to issue it again.
+5. On the Settings page, Users tab, reset the password of your old account. Sign in with that
+   account, then disable the new one if you do not want to keep it.
+6. Delete both settings and click **Apply**.
 
 ## What stays after a run is deleted
 

@@ -20,6 +20,8 @@ from app.documents import intake, pdf_viewer, routes as document_routes, source_
 from app.documents.page_cache import PageCache
 from app.documents.sheet_pictures import sheet_pictures
 from app.documents.source_file import Refused
+from app.reading import transcribe
+from app.workbook.xlsx_cells import taxonomy_ids
 from app.documents.word_copy import word_copy
 from app.documents.workbook_copy import shown, workbook_copy
 from app.filing import fill
@@ -297,6 +299,9 @@ def test_a_wild_span_is_capped_in_the_page_and_in_a_note():
     grid = _in(3, lambda: table_grid(html))                 # as stored before the cap
     assert [cell for cell in grid.rows[0] if cell] == ["A", "B"] and len(grid.rows[0]) == 101
     assert (cell_span("²"), cell_span("0"), cell_span(None), cell_span("9" * 5000)) == (1, 1, 1, 100)
+    assert cell_span("\u0660\u0660\u0660") == 1             # zeros of another script
+    problems = read_table('<table><tr><td colspan="\u0660">A</td></tr></table>')[2]
+    assert "must be a whole number of 1 or more" in problems[0]
 
 
 def test_a_table_covering_too_many_cells_is_sent_back_and_an_old_one_loses_its_merges():
@@ -358,7 +363,11 @@ def test_macros_and_foreign_links_are_named_and_a_genuine_template_has_none():
     link = (b'<Relationships><Relationship Id="r1" TargetMode="External" Target="%s" Type="http://schemas.'
             b'openxmlformats.org/officeDocument/2006/relationships/externalLinkPath"/></Relationships>')
     for target in (b"Other.xlsx", b"https://example.com/CMA%20_FVTPL%20I-file.xlsx",
-                   b"file://server/share/CMA%20_FVTPL%20I-file.xlsx"):
+                   b"file://server/share/CMA%20_FVTPL%20I-file.xlsx",
+                   # Windows drops these spaces and control characters, and then reads a server's name.
+                   b" //server/share/CMA%20_FVTPL%20I-file.xlsx", b"%09%5C%5Cserver/share/CMA%20_FVTPL%20I-file.xlsx",
+                   b"/&#9;/server/share/CMA%20_FVTPL%20I-file.xlsx",
+                   b"file:///%20//server/share/CMA%20_FVTPL%20I-file.xlsx"):
         said = carried_along({**genuine, "xl/externalLinks/_rels/externalLink9.xml.rels": link % target})
         assert len(said) == 1 and "links to other files" in said[0]
 
@@ -396,3 +405,44 @@ def test_text_word_does_not_show_is_left_out_and_white_text_stays():
     assert [line.cells for line in copy.lines] == [["Revenue was 100 shown white"], ["unhidden"], ["Inventories"]]
     printed = pymupdf.open(stream=copy.pdf, filetype="pdf")[0].get_text()
     assert not any(word in printed for word in ("DIRECT", "BYSTYLE", "BYPARA", "BYPARENT", "HIDDENROW"))
+
+
+def test_a_document_of_nothing_but_endless_pages_is_given_up_after_a_few(tmp_path, monkeypatch):
+    path = tmp_path / "deep.pdf"
+    path.write_bytes(b"not opened")
+    asked = []
+
+    def never(*args, **kwargs):
+        asked.append(args[2])
+        raise file_worker.TookTooLong()
+
+    monkeypatch.setattr(file_worker, "run", never)
+    for page in range(1, 40):
+        with pytest.raises(file_worker.TookTooLong):
+            pdf_viewer.render_page_png(str(path), page)
+    assert asked == list(range(1, pdf_viewer.MAX_SLOW_PAGES + 1))
+
+
+async def test_a_page_that_cannot_be_drawn_says_so(tmp_path, monkeypatch):
+    def never(*args, **kwargs):
+        raise file_worker.TookTooLong()
+
+    monkeypatch.setattr(pdf_viewer, "render_page_for_reading", never)
+    result = await transcribe.transcribe_page(None, "gpt-test", str(tmp_path / "a.pdf"), 1, 1)
+    assert result.error == "This page took too long to draw, so it was not read."
+
+
+def test_a_long_name_in_a_cell_is_searched_in_one_pass():
+    started = time.monotonic()
+    assert taxonomy_ids("a" * 1_000_000) == ()
+    assert time.monotonic() - started < 1
+    assert taxonomy_ids("x a.xsd#ssmt_A, b-c.xsd#ifrs_B2 .xsd#no") == ("ssmt_A", "ifrs_B2")
+
+
+def test_an_upload_met_by_busy_workers_is_not_called_a_bad_file(signed_in, monkeypatch):
+    def busy(*args, **kwargs):
+        raise file_worker.Busy()
+
+    monkeypatch.setattr(file_worker, "run", busy)
+    response = signed_in.post("/api/runs", files={"file": ("t.pdf", pdf_samples.build("text"), "application/pdf")})
+    assert response.status_code == 503 and response.json() == {"detail": file_worker.Busy.sentence}

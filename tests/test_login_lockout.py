@@ -63,6 +63,17 @@ def test_a_new_address_in_the_same_ipv6_network_is_the_same_sender():
     assert lockout.network("::ffff:10.0.0.1") == "10.0.0.1"
 
 
+def test_one_customers_many_ipv6_networks_run_out_together(monkeypatch):
+    from app.auth import lockout
+
+    monkeypatch.setattr(lockout.config, "login_max_attempts", lambda: 1)
+    tries = [lockout.sign_in(f"person{n}@firm.com", f"2001:db8:1:{n:x}::1") for n in range(100)]
+    assert all(tries) and tries[-1].filled == ("email", "site")
+    assert lockout.sign_in("ana@firm.com", "2001:db8:1:ffff::1") is None
+    assert lockout.sign_in("ana@firm.com", "2001:db8:2:1::1")                     # the next customer
+    assert len(lockout.sign_in("ana@firm.com", "10.0.0.1").limits) == 2           # an IPv4 address has no wider one
+
+
 def test_on_azure_the_lockout_counts_the_address_azure_saw_not_one_the_sender_wrote(client, monkeypatch):
     from tests.conftest import login, make_user
 

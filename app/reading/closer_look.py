@@ -19,6 +19,7 @@ from app.agents import loop
 from app.documents import pdf_viewer
 from app.reading.amounts import amount_key, amounts
 from app.reading.content import Uncertain, plain_text
+from app.utils import file_worker
 from app.utils.masking import mask
 
 logger = logging.getLogger(__name__)
@@ -96,7 +97,7 @@ async def recheck(model_id: str, model: Any, pdf_path: str, page: int, content: 
     """The page's content after a closer look. A closer look that fails leaves the first reading as it was,
     with the failure noted on it; only a cancellation is raised."""
     try:
-        pictures = await asyncio.to_thread(quarters, pdf_path, page, int(content.get("rotation") or 0))
+        pictures = await file_worker.in_thread(quarters, pdf_path, page, int(content.get("rotation") or 0))
         prompt = [f"PDF page {page}, in four enlarged quarters."] + [
             BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"}) for jpg in pictures]
         # Its own cost line, apart from the page's first reading.

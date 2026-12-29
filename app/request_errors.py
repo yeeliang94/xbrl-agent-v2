@@ -9,6 +9,8 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
 from app.auth import passwords
+from app import uploads
+from app.utils import file_worker
 
 logger = logging.getLogger(__name__)
 
@@ -45,8 +47,18 @@ async def _busy(request: Request, exc: passwords.Busy) -> JSONResponse:
     return _answer(429, "Too many people are signing in right now. Try again in a moment.")
 
 
+async def _upload(request: Request, exc: uploads.UploadRefused) -> JSONResponse:
+    return _answer(exc.status, str(exc))
+
+
+async def _no_worker(request: Request, exc: file_worker.Busy) -> JSONResponse:
+    return _answer(503, exc.sentence)
+
+
 def install(app: FastAPI) -> None:
     app.add_exception_handler(RequestValidationError, _not_valid)
     app.add_exception_handler(OverflowError, _out_of_range)
     app.add_exception_handler(UnicodeEncodeError, _not_text)
     app.add_exception_handler(passwords.Busy, _busy)
+    app.add_exception_handler(uploads.UploadRefused, _upload)
+    app.add_exception_handler(file_worker.Busy, _no_worker)

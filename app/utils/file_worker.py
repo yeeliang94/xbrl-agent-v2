@@ -6,18 +6,25 @@ does the same for every call of a function. Up to `WORKERS` workers start when f
 starting one costs a few tenths of a second.
 
 - **Deadline.** The parent kills the worker when the time is up, which also ends the read that waits for it.
-- **Memory.** On Linux (Azure) a worker is held to `MEMORY_BYTES`. macOS and Windows have no such limit here: only
-  the deadline applies there.
-- **Trust.** A worker gets no secrets: its environment is a short list of names (`_KEPT_ENV`). It is started as a
-  program, not with `multiprocessing`, which would load the server's own main module again. Its answer may hold
-  only plain values (text, numbers, bytes, lists, dicts): the reader refuses every class and function, so a worker
-  a file has taken over cannot run anything here.
+- **Memory.** On Linux (Azure) a worker is held to a share of the machine's memory, and one that has grown large
+  is replaced. macOS and Windows have no such limit here: only the deadline applies there.
+- **Trust.** A worker is handed no secrets: its environment is a short list of names (`_KEPT_ENV`). It is started
+  as a program, not with `multiprocessing`, which would load the server's own main module again. Its answer may
+  hold only plain values (text, numbers, bytes, lists, dicts): the reader refuses every class and function, so a
+  worker a file has taken over cannot run anything here. It still runs as the same user as the server, so this
+  is a hurdle for such a file, not a wall.
+- **Waiting.** A request waits up to `WAIT_SECONDS` for a place, and whole files past `MAX_WAITING` are turned
+  away at once. A background job waits as long as it takes (`patient`): it holds nobody up, and failing a fill
+  because others are uploading would only make a person start it again. Async code waits in threads of its own
+  (`in_thread`), so waiting never uses up the threads that sign people in.
 - **End.** A worker leaves when its input closes, so it goes with the server however the server ends. One busy at
   that moment is ended by its own watchdog, soon after its deadline.
 """
 from __future__ import annotations
 
+import asyncio
 import atexit
+import contextvars
 import faulthandler
 import functools
 import importlib
@@ -32,21 +39,28 @@ import sys
 import threading
 import time
 import traceback
-from typing import Any, Callable, Optional
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any, Callable, Iterator, Optional
 
 logger = logging.getLogger(__name__)
 
-WORKERS = 3
+WORKERS = 2 if os.cpu_count() == 1 else 3
 SLOW_WORKERS = WORKERS - 1       # uploads and workbooks never take every place, so pages are still drawn
-WAIT_SECONDS = 60                # how long a call waits for a place
+WAIT_SECONDS = 60                # how long a request waits for a place
+JOB_WAIT_SECONDS = 3600          # how long a background job does
 MAX_WAITING = 6                  # whole files waiting for a place; each holds a thread every other request needs too
 JOBS_EACH = 500                  # then a fresh worker takes over, giving back what the libraries leaked
-MEMORY_BYTES = 2 * 1024 ** 3
+MEMORY_BYTES = 2 * 1024 ** 3     # at most, on a machine with plenty
+MEMORY_SHARE = 0.5               # of the machine's memory, on a smaller one
+LEAST_MEMORY = 768 * 1024 ** 2   # the largest genuine workbook tried took 345 MB
+GROWN = 300 * 1024 ** 2          # a worker holding more than this after a job is replaced; most hold 150 to 180
 MAX_ANSWER = 512 * 1024 ** 2
 _GRACE = 5                       # a worker ends itself this long after its deadline, if nobody killed it
 _SIZE = struct.Struct(">Q")
 _KEPT_ENV = ("PATH", "HOME", "LANG", "LC_ALL", "LC_CTYPE", "TZ", "TMPDIR", "TEMP", "TMP", "SYSTEMROOT", "WINDIR",
-             "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE")
+             "LD_LIBRARY_PATH", "PYTHONDONTWRITEBYTECODE", "PYTHONUTF8")
 
 IN_WORKER = False                # true inside a worker, where every call runs in place
 
@@ -63,12 +77,19 @@ class TookTooLong(NotRead):
     sentence = "This file took too long to read, so it cannot be used. Save it again, or use a simpler copy."
 
 
-class Busy(NotRead):
+class Busy(Exception):
+    """No worker was free. Nothing is known about the file, so this is never turned into a refusal of it."""
     sentence = "The server is busy with other files, so try again in a minute."
+
+    def __init__(self) -> None:
+        super().__init__(self.sentence)
 
 
 class WorkerError(RuntimeError):
-    """A function failed in a worker with an error its caller did not name: a fault, not a refusal."""
+    """A function failed in a worker with an error its caller did not name: a fault, not a refusal.
+    `worker_frames` says where, for the server log: files, lines and error types, never a message, which can hold
+    the document's text."""
+    worker_frames: list[str] = []
 
 
 class _PlainValues(pickle.Unpickler):
@@ -94,6 +115,7 @@ class _Worker:
         self.process = subprocess.Popen([sys.executable, "-m", __name__], stdin=subprocess.PIPE,
                                         stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, env=env)
         self.jobs = 0
+        self.grown = False
 
     def ask(self, job: tuple, seconds: float) -> tuple:
         """The worker's answer. Raises TookTooLong, or NotRead when the worker died."""
@@ -113,7 +135,8 @@ class _Worker:
             size = _SIZE.unpack(self._read(_SIZE.size))[0]
             if size > MAX_ANSWER:
                 raise EOFError("The answer is too large.")
-            return _plain(self._read(size))
+            self.grown, *answer = _plain(self._read(size))
+            return tuple(answer)
         except (OSError, EOFError) as exc:
             self.close()
             logger.warning("A file worker was stopped: %s (%s after %s job(s), exit code %s).", job[0],
@@ -136,7 +159,7 @@ class _Worker:
         return data
 
     def usable(self) -> bool:
-        return self.jobs < JOBS_EACH and self.process.poll() is None
+        return not self.grown and self.jobs < JOBS_EACH and self.process.poll() is None
 
     def close(self) -> None:
         self.process.kill()
@@ -152,6 +175,8 @@ _places = threading.BoundedSemaphore(WORKERS)
 _slow_places = threading.BoundedSemaphore(SLOW_WORKERS)
 _slow_line = threading.BoundedSemaphore(SLOW_WORKERS + MAX_WAITING)
 _lock = threading.Lock()
+_wait: contextvars.ContextVar[Optional[float]] = contextvars.ContextVar("file_worker_wait", default=None)
+_threads = ThreadPoolExecutor(max_workers=16, thread_name_prefix="file-worker-wait")
 _idle: list[_Worker] = []
 _all: set[_Worker] = set()
 
@@ -194,27 +219,44 @@ def stop_all() -> None:
         worker.close()
 
 
+@contextmanager
+def patient() -> Iterator[None]:
+    """Background work: every call inside waits its turn, however busy the workers are."""
+    token = _wait.set(JOB_WAIT_SECONDS)
+    try:
+        yield
+    finally:
+        _wait.reset(token)
+
+
+async def in_thread(function: Callable, *args: Any, **kwargs: Any) -> Any:
+    """`asyncio.to_thread` for a function that waits for a file worker, in threads kept for that."""
+    call = functools.partial(contextvars.copy_context().run, function, *args, **kwargs)
+    return await asyncio.get_running_loop().run_in_executor(_threads, call)
+
+
 def run(function: Callable, *args: Any, seconds: float, refusals: tuple[type[Exception], ...] = (),
         slow: bool = False, **kwargs: Any) -> Any:
     """`function(*args, **kwargs)`, run in a worker within `seconds`. The function is found again there by its
     module and name, and returns plain values only.
 
     An exception of a class in `refusals` arrives as that class with its own sentence. Any other is a
-    `WorkerError` carrying the worker's traceback. Raises `NotRead` (`TookTooLong`, `Busy`) when there is no
-    answer. `slow` is for whole files: such calls never take the last place."""
+    `WorkerError`. Raises `NotRead` (or `TookTooLong`) when the file gave no answer and `Busy` when no worker was
+    free. `slow` is for whole files: such calls never take the last place."""
     if IN_WORKER:
         return function(*args, **kwargs)
-    ends = time.monotonic() + WAIT_SECONDS
+    patience = _wait.get()
+    ends = time.monotonic() + (patience or WAIT_SECONDS)
     gates = [_slow_places, _places] if slow else [_places]
     held = []
-    if slow:
+    if slow and patience is None:
         if not _slow_line.acquire(blocking=False):
             raise Busy()
         held.append(_slow_line)
     try:
         for gate in gates:
             if not gate.acquire(timeout=max(0.0, ends - time.monotonic())):
-                logger.warning("No file worker was free for %s within %s seconds.", _name(function), WAIT_SECONDS)
+                logger.warning("No file worker was free for %s within %s seconds.", _name(function), patience or WAIT_SECONDS)
                 raise Busy()
             held.append(gate)
         worker = _take()
@@ -227,7 +269,7 @@ def run(function: Callable, *args: Any, seconds: float, refusals: tuple[type[Exc
             gate.release()
     if done:
         return answer[0]
-    names, message, trace = answer
+    names, message, frames = answer
     if "builtins:MemoryError" in names:
         logger.warning("A file worker ran out of memory: %s.", _name(function))
         raise NotRead()
@@ -236,7 +278,7 @@ def run(function: Callable, *args: Any, seconds: float, refusals: tuple[type[Exc
         if name in by_name:
             raise by_name[name](message)
     error = WorkerError(f"{names[0]}: {message}")
-    error.add_note(f"In the file worker:\n{trace}")
+    error.worker_frames = frames
     raise error
 
 
@@ -261,11 +303,46 @@ def in_worker(*, seconds: float, refusals: tuple[type[Exception], ...] = (), slo
 
 # Inside a worker ---------------------------------------------------------------
 
+def _machine_memory() -> int:
+    """The machine's memory, or the container's when it is held to less."""
+    found = [os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")]
+    for place in ("/sys/fs/cgroup/memory.max", "/sys/fs/cgroup/memory/memory.limit_in_bytes"):
+        try:
+            found.append(int(Path(place).read_text()))
+        except (OSError, ValueError):    # not there, or "max"
+            pass
+    return min(found)
+
+
+def memory_limit(machine: int) -> int:
+    return int(min(MEMORY_BYTES, max(LEAST_MEMORY, machine * MEMORY_SHARE)))
+
+
 def _limit_memory() -> None:
     if sys.platform == "linux":
         import resource
 
-        resource.setrlimit(resource.RLIMIT_AS, (MEMORY_BYTES, MEMORY_BYTES))
+        # What it writes to. RLIMIT_AS would also count libraries and address space that is only set aside.
+        limit = memory_limit(_machine_memory())
+        resource.setrlimit(resource.RLIMIT_DATA, (limit, limit))
+
+
+def _held() -> int:
+    """The memory this worker holds now. 0 where that is not known."""
+    try:
+        return int(Path("/proc/self/statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+    except (OSError, ValueError, IndexError):
+        return 0
+
+
+def _frames(exc: Optional[BaseException]) -> list[str]:
+    """Where an error and those behind it came from, without their messages."""
+    out: list[str] = []
+    while exc is not None and len(out) < 60:
+        out += [f"{'/'.join(Path(f.filename).parts[-3:])}:{f.lineno} in {f.name} ({type(exc).__name__})"
+                for f in traceback.extract_tb(exc.__traceback__)[-20:]]
+        exc = exc.__cause__ or exc.__context__
+    return out
 
 
 def _answer(name: str, args: tuple, kwargs: dict) -> tuple:
@@ -273,7 +350,7 @@ def _answer(name: str, args: tuple, kwargs: dict) -> tuple:
         module, _, attribute = name.partition(":")
         return True, getattr(importlib.import_module(module), attribute)(*args, **kwargs)
     except Exception as exc:  # noqa: BLE001 - every failure goes back to the caller
-        return False, [_name(kind) for kind in type(exc).__mro__], str(exc), traceback.format_exc()
+        return False, [_name(kind) for kind in type(exc).__mro__], str(exc), _frames(exc)
 
 
 def serve() -> None:
@@ -293,7 +370,8 @@ def serve() -> None:
         except EOFError:
             return
         faulthandler.dump_traceback_later(seconds + _GRACE, exit=True)
-        answer = pickle.dumps(_answer(name, args, kwargs), protocol=5)
+        answer = _answer(name, args, kwargs)
+        answer = pickle.dumps((_held() > GROWN, *answer), protocol=5)
         answers.write(_SIZE.pack(len(answer)))
         answers.write(answer)
         answers.flush()

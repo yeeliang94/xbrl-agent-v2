@@ -82,33 +82,33 @@ def clear_session_cookie(response: Response) -> None:
 @router.post("/api/auth/login/password")
 def login_password(request: Request, body: LoginBody):
     address = client_address(request)
-    attempt = lockout.sign_in(body.email, address)
-    if attempt is None:
-        return _error(429, _LOCKED)
-    with db.connect() as conn:
-        user = store.fetch_user(conn, body.email)
-    known = user is not None and not user.disabled and bool(user.password_hash)
-    try:
-        if known:
-            right = passwords.verify_password(user.password_hash, body.password)
-        else:
-            passwords.dummy_verify(body.password)
-            right = False
-        new_hash = (passwords.hash_password(body.password)
-                    if right and passwords.needs_rehash(user.password_hash) else None)
-    except passwords.Busy:
-        lockout.release(attempt)
-        raise
-    if not right:
+    with lockout.place(address):
+        attempt = lockout.sign_in(body.email, address)
+        if attempt is None:
+            return _error(429, _LOCKED)
+        with lockout.not_a_guess_on_error(attempt):
+            with db.connect() as conn:
+                user = store.fetch_user(conn, body.email)
+            known = user is not None and not user.disabled and bool(user.password_hash)
+            if known:
+                right = passwords.verify_password(user.password_hash, body.password)
+            else:
+                passwords.dummy_verify(body.password)
+                right = False
+            if right:
+                return _sign_in(user, body.password, address, attempt)
         return _sign_in_failed(body.email, address, attempt, user if known else None)
+
+
+def _sign_in(user: store.User, password: str, address: str, attempt: lockout.Attempt) -> JSONResponse:
+    """The password was right: open a session, unless it is a temporary one that has run out."""
     if user.must_change_password and sessions.older_than(
             user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
-        lockout.succeeded(attempt)
         logger.warning("Refused an expired temporary password for %s.", _short_email(user.email))
-        how = ("Restart the app to issue it again." if startup.is_bootstrap_email(user.email)
-               else "Ask an admin for a new one.")
-        return _error(403, f"This temporary password has expired. {how}")
-
+        refused = _error(403, f"This temporary password has expired. {startup.after_expiry(user.email)}")
+        lockout.succeeded(attempt)
+        return refused
+    new_hash = passwords.hash_password(password) if passwords.needs_rehash(user.password_hash) else None
     idle_seconds = config.idle_timeout_seconds()
     with db.connect(immediate=True) as conn:
         if not _unchanged(conn, user):
@@ -119,10 +119,9 @@ def login_password(request: Request, body: LoginBody):
         cookie_value = sessions.create_session(conn, user.email)
         store.record_sign_in(conn, user.email)
         store.add_audit(conn, user.email, "sign_in", user.email, {"address": address})
-    lockout.succeeded(attempt)
-
     response = JSONResponse(content={"user": user.public()})
     sessions.set_session_cookie(response, cookie_value)
+    lockout.succeeded(attempt)
     return response
 
 
@@ -136,9 +135,10 @@ def _sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Op
     """Each failure is a line in the server log. A lockout is one audit row, not one per attempt, so nobody
     can fill the log from outside; an email with no account is not written there at all."""
     logger.warning("Failed sign-in for %s from %s.", _short_email(email), address)
-    if "address" in attempt.filled:
-        logger.warning("Sign-in from %s is locked: too many failures.", address)
-        _audit_lockout("unknown", address, {"address": address})
+    if "address" in attempt.filled or "site" in attempt.filled:
+        locked = address if "address" in attempt.filled else lockout.site(address)
+        logger.warning("Sign-in from %s is locked: too many failures.", locked)
+        _audit_lockout("unknown", locked, {"address": address})
     elif "email" in attempt.filled and user is not None:
         _audit_lockout(user.email, user.email, {"address": address})
     return _error(401, _LOGIN_FAILED)
@@ -167,7 +167,7 @@ def logout(request: Request, user: store.User = Depends(current_user)):
 
 
 @router.post("/api/auth/change-password", status_code=204)
-def change_password(body: ChangePasswordBody, user: store.User = Depends(current_user)):
+def change_password(request: Request, body: ChangePasswordBody, user: store.User = Depends(current_user)):
     """Change my own password. Asks for the current one, except after an
     admin-issued temporary password, which this session was just opened with.
     Every session of mine ends, and this browser gets a new one: whoever else
@@ -176,6 +176,11 @@ def change_password(body: ChangePasswordBody, user: store.User = Depends(current
         return _error(400, "Passwords cannot be changed in development sign-in mode.")
     if (reason := passwords.refusal(body.new_password, user.email)) is not None:
         return _error(422, reason)
+    with lockout.place(client_address(request)):
+        return _change_password(body, user)
+
+
+def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
     with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
     if account is None:
@@ -204,11 +209,8 @@ def _check_current(account: store.User, password: str) -> Optional[JSONResponse]
     attempt = lockout.password_check(account.email)
     if attempt is None:
         return _error(429, _LOCKED)
-    try:
+    with lockout.not_a_guess_on_error(attempt):
         right = passwords.verify_password(account.password_hash, password)
-    except passwords.Busy:
-        lockout.release(attempt)
-        raise
     if right:
         lockout.succeeded(attempt)
         return None

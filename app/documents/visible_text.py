@@ -4,27 +4,33 @@ A PDF can hold text nobody sees: fully transparent, white on white, covered by a
 point high. The page reader takes the spelling of words and figures from the page's text, so such text would
 put a figure in the transcription that no reviewer can find on the page.
 
-So each word is looked for in a small picture of the page: where its own box shows no print, it is left out.
-That one test covers every way of hiding a word on empty paper, and it keeps white words on a dark header.
+So each word is looked for in a small colour picture of the page: where its own box shows no print, it is left
+out. So is a word that is transparent, or the colour of what lies behind it, since the print there is not its own.
 
 A searchable scan is the exception it is built around: the words laid under the picture are transparent, and
-genuine. They stay where the picture shows print. Their author can still lay other words over that print,
-which only reading the picture can tell; the reader's instructions carry that (`transcribe.py`).
+genuine. So such a word stays when it lies over a picture that shows print there, judged word by word because a
+scan may fill only part of a page. Its author can still lay other words over that print, which only reading the
+picture can tell; the reader's instructions carry that (`transcribe.py`).
 """
 from __future__ import annotations
 
+from functools import cached_property
 from typing import Iterator
 
 import pymupdf
 
-from app.documents.pdf_viewer import MIN_DOMINANT_AREA_RATIO
-
 _DPI = 100
-# Grey levels (0..255) between the lightest and darkest point of a word's box. Less than this is flat paper.
+# A page larger than A0 is drawn more coarsely, to hold no more pixels than this.
+_MOST_PIXELS = 16_000_000
+# Levels (0..255) of red, green or blue, whichever differs most. Colours closer than this look the same, so the
+# palest grey kept on white is 0.93, which takes effort to read; a box that varies less than this is flat paper.
 _CONTRAST = 16
+# Small or thin print is drawn paler than its colour. This much of the colour's own contrast still shows it.
+_DRAWN = 0.25
 # A word is the colour of what lies behind it when this much of its box is that colour: print fills under half.
 _SAME_COLOUR = 0.7
-# Points. Print this small is a line of specks at any size a page is read at.
+# Points, from the top of a letter's box to its foot. Print this small is a line of specks at any size a page is
+# read at. The box is measured because the size a font states can be a fraction of what is drawn.
 _SMALLEST = 2.0
 # Pixel rows and columns looked at per word at most, so a page of huge letters costs little more than any other.
 _ROWS, _COLUMNS = 32, 128
@@ -44,7 +50,7 @@ def visible_text(page: "pymupdf.Page") -> str:
             kept = []
             for span in line["spans"]:
                 for word in _words(span["chars"]):
-                    if word[0]["c"].isspace() or seen.shows(word, span):
+                    if word[0]["c"].isspace() or seen.shows(word, span, line["dir"]):
                         kept += [c["c"] for c in word]
                     else:
                         dropped = True
@@ -65,52 +71,58 @@ def _words(chars: list[dict]) -> Iterator[list[dict]]:
 
 
 class _Picture:
-    """The page as drawn, in grey."""
+    """The page as drawn, one plane each for red, green and blue."""
 
     def __init__(self, page: "pymupdf.Page") -> None:
-        zoom = _DPI / 72
-        grey = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csGRAY)
-        self.width, self.height, self.stride = grey.width, grey.height, grey.stride
-        self.pixels = bytes(grey.samples)
+        zoom = min(_DPI / 72, (_MOST_PIXELS / max(1.0, abs(page.rect.width * page.rect.height))) ** 0.5)
+        drawn = page.get_pixmap(matrix=pymupdf.Matrix(zoom, zoom), colorspace=pymupdf.csRGB)
+        self.page, self.width, self.height = page, drawn.width, drawn.height
+        samples = drawn.samples
+        self.planes = [samples[channel::3] for channel in range(3)]
         self.to_pixels = page.rotation_matrix * pymupdf.Matrix(zoom, zoom)
-        self.is_scan = _covered_by_pictures(page)
         self.near: dict[int, bytes] = {}
 
-    def shows(self, word: list[dict], span: dict) -> bool:
-        if span["size"] < _SMALLEST:
+    def shows(self, word: list[dict], span: dict, along: tuple[float, float]) -> bool:
+        left, top, right, bottom = word[0]["bbox"]
+        if (bottom - top) * abs(along[0]) + (right - left) * abs(along[1]) < _SMALLEST:
             return False
-        if not self.is_scan and span["alpha"] < _CONTRAST:
-            return False
-        box = self._box(word)
-        if not box or max(box) - min(box) < _CONTRAST:
-            return False
-        return self.is_scan or box.translate(self._near(span["color"])).count(1) < _SAME_COLOUR * len(box)
-
-    def _box(self, word: list[dict]) -> bytes:
-        rect = pymupdf.Rect(word[0]["bbox"])
-        for c in word[1:]:
-            rect |= c["bbox"]
-        area = (rect * self.to_pixels).irect & (0, 0, self.width, self.height)
+        lefts, tops, rights, bottoms = zip(*(c["bbox"] for c in word))
+        area = self._pixels(pymupdf.Rect(min(lefts), min(tops), max(rights), max(bottoms)))
         if area.is_empty:
-            return b""
+            return False
+        colour = span["color"] >> 16, span["color"] >> 8 & 255, span["color"] & 255
+        box = [self._cut(plane, area) for plane in self.planes]
+        ends = [(min(levels), max(levels)) for levels in box]
+        varies = max(high - low for low, high in ends)
+        if span["alpha"] >= _CONTRAST and not self._is_flat(box, colour):
+            stands_out = max(max(high - own, own - low) for own, (low, high) in zip(colour, ends))
+            return varies >= min(_CONTRAST, stands_out * _DRAWN)
+        # Not seen itself, so only the words of a scan stay: those over print that is part of a picture.
+        over = self._cut(self.pictures, area) if varies >= _CONTRAST else b""
+        return over.count(1) > len(over) / 2
+
+    def _pixels(self, rect: "pymupdf.Rect") -> "pymupdf.IRect":
+        return (rect * self.to_pixels).irect & (0, 0, self.width, self.height)
+
+    def _cut(self, plane: bytes, area: "pymupdf.IRect") -> bytes:
         down, across = max(1, area.height // _ROWS), max(1, area.width // _COLUMNS)
-        return b"".join(self.pixels[y * self.stride + area.x0: y * self.stride + area.x1: across]
+        return b"".join(plane[y * self.width + area.x0: y * self.width + area.x1: across]
                         for y in range(area.y0, area.y1, down))
 
-    def _near(self, colour: int) -> bytes:
-        """A table marking the greys that look the same as `colour`."""
-        if colour not in self.near:
-            red, green, blue = colour >> 16, colour >> 8 & 255, colour & 255
-            grey = (red * 77 + green * 151 + blue * 28) >> 8
-            self.near[colour] = bytes(1 if abs(v - grey) < _CONTRAST else 0 for v in range(256))
-        return self.near[colour]
+    def _is_flat(self, box: list[bytes], colour: tuple[int, int, int]) -> bool:
+        """Most of the box is the word's own colour, so the word cannot be told from what lies behind it."""
+        same = -1
+        for levels, own in zip(box, colour):
+            if own not in self.near:
+                self.near[own] = bytes(abs(v - own) < _CONTRAST for v in range(256))
+            same &= int.from_bytes(levels.translate(self.near[own]))
+        return same.bit_count() >= _SAME_COLOUR * len(box[0])
 
-
-def _covered_by_pictures(page: "pymupdf.Page") -> bool:
-    """Pictures cover most of the page, so it is a scan and transparent words are its own searchable text.
-    Unlike `dominant_raster_dpi` this adds strips up, since many scanners save a page as several."""
-    whole = abs(page.rect.width * page.rect.height) or 1.0
-    # The boxes are in the page's own space before it is turned.
-    paper = page.rect * page.derotation_matrix
-    covered = sum(abs((pymupdf.Rect(i["bbox"]) & paper).get_area()) for i in page.get_image_info())
-    return covered / whole >= MIN_DOMINANT_AREA_RATIO
+    @cached_property
+    def pictures(self) -> bytes:
+        """A plane marking where pictures lie. Many scanners save a page as strips, which add up here."""
+        plane = bytearray(self.width * self.height)
+        for x0, y0, x1, y1 in {tuple(self._pixels(pymupdf.Rect(i["bbox"]))) for i in self.page.get_image_info()}:
+            for y in range(y0, y1) if x0 < x1 else ():
+                plane[y * self.width + x0: y * self.width + x1] = b"\1" * (x1 - x0)
+        return bytes(plane)

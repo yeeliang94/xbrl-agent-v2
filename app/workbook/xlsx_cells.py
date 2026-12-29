@@ -28,8 +28,9 @@ READ_SECONDS = 30
 
 Cells = dict[int, dict[str, tuple[str, str]]]
 
-# A taxonomy reference as mTool stores it: `<file>.xsd#<element id>`.
-TAXONOMY_HREF = re.compile(r"[A-Za-z0-9_.-]+\.xsd#([A-Za-z_][A-Za-z0-9_.-]*)")
+# A taxonomy reference as mTool stores it: `<file>.xsd#<element id>`. The first part starts the search only where a
+# name starts: from every letter of a long one, a cell of a million letters would take minutes.
+TAXONOMY_HREF = re.compile(r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\.xsd#([A-Za-z_][A-Za-z0-9_.-]*)")
 
 # Native MPERS sheet names differ from the template's. Accepted only when the
 # sheet carries its MPERS role marker (v1 `_MPERS_SHEET_NAMES`).

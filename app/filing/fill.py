@@ -108,6 +108,11 @@ def _in_worker(function, *args, **kwargs):
                            refusals=(starting_fill.ReleaseRefused, WorkbookUnreadable), **kwargs)
 
 
+def _look(data: dict[str, bytes]) -> tuple[dict, list[str]]:
+    """What the workbook locks, and what it carries that a genuine template does not."""
+    return offline_fill.protected_input_cells(data, sheet_paths(data)), carried_along(data)
+
+
 def _sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with open(path, "rb") as handle:
@@ -295,9 +300,8 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
     unit_differs = [] if start else _unit_differs(setup["unit"] if setup else None, cells)   # a starting workbook is checked when it is loaded
     if unit_differs:
         logger.warning("mTool fill: run %s: the template's level of rounding differs from the run's unit", run_id)
-    carried = carried_along(data)
     placed = mtool_map.map_fields(cells, fields, family)
-    protection = _in_worker(offline_fill.protected_input_cells, data, sheet_paths(data))
+    protection, carried = _in_worker(_look, data)
     locked = lambda sheet, addr: offline_fill.is_locked_input(protection, sheet, addr)  # noqa: E731
     confirmed = {tuple(k): tuple(v) for k, v in (confirmed_mapping or {}).get("cells", {}).items()} or None
     figure_plan = plan_figures(figures, fields, placed, cells, family, year=year, locked=locked,

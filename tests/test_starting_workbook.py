@@ -372,3 +372,20 @@ def test_the_same_workbook_sent_again_as_the_setup_is_confirmed_keeps_the_kept_f
     assert signed_in.post(url, files={"file": ("last.xlsx", path.read_bytes())}).status_code == 409
     with db.connect() as conn:
         assert starting.path_of(conn, run_id).is_file()
+
+
+def test_others_can_save_while_the_confirm_reads_the_workbook(signed_in, tmp_path, monkeypatch):  # noqa: F811
+    """Reading may wait for a file worker, so it happens before the confirm takes the only place to save from."""
+    path = _workbook(tmp_path, [(OTHER_PPE, "PY", "Company", 900)])
+    run = read_run(signed_in)
+    signed_in.post(f"/api/runs/{run}/starting-workbook", files={"file": ("last.xlsx", path.read_bytes())})
+    real, saved = workbook.plan_import, []
+
+    def meanwhile(*args):
+        with db.connect(immediate=True) as conn:
+            saved.append(conn.execute("UPDATE runs SET updated_at = updated_at WHERE id = ?", (run,)).rowcount)
+        return real(*args)
+
+    monkeypatch.setattr(workbook, "plan_import", meanwhile)
+    assert signed_in.post(f"/api/runs/{run}/setup", json=SETUP).status_code == 200
+    assert saved == [1]       # read once, and not during the save

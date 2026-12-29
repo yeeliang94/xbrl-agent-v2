@@ -5,12 +5,13 @@ import asyncio
 import json
 import logging
 import os
+import re
 import stat
 import time
 
 import pytest
 
-from app import body_limit, db
+from app import body_limit, db, uploads
 from app.records import server_log
 from app.utils.masking import mask
 from app.utils.paths import output_dir
@@ -88,6 +89,16 @@ def test_each_route_has_a_limit_that_fits_it(client):
     assert size("POST", "/api/issues") == 11 * 1024
     assert size("POST", "/api/runs/7/setup") == size("PUT", "/api/settings") == 2 * 1024
     assert size("POST", LOGIN) == size("POST", "/anything") == 16
+
+
+def test_every_route_that_takes_a_file_has_a_file_limit(client):
+    """A new upload route must be added to the table in app/uploads.py, or it gets the small limit."""
+    takes_file = [r for r in client.app.routes
+                  if any("UploadFile" in str(f.field_info.annotation) for f in getattr(r, "dependant", None) and r.dependant.body_params or ())]
+    assert len(takes_file) >= 5
+    for route in takes_file:
+        path = re.sub(r"\{[^}]*\}", "7", route.path)
+        assert all(uploads.kind_for(method, path) for method in route.methods), route.path
 
 
 def test_an_upload_over_the_settings_limit_is_refused_by_name_of_the_limit(boss):

@@ -17,7 +17,7 @@ from app.filing.investigate import job as investigate, store as placements
 from app.jobs.queue import Job
 from app.jobs.worker import gives_up, handler
 from app.runs.events import add_event
-from app.utils.file_worker import NotRead
+from app.utils.file_worker import Busy, NotRead
 from app.utils.paths import output_dir
 from app.workbook.xlsx_cells import WorkbookUnreadable
 
@@ -58,7 +58,7 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         report = fill_workbook(run_id, template, output_dir() / output)
         counts = receipts.receipt(report)["counts"]
         receipts.finish(fill_id, report, output)
-    except (WorkbookUnreadable, FillError, NotRead) as exc:   # the only failures whose text is meant for a person
+    except (WorkbookUnreadable, FillError, NotRead, Busy) as exc:   # the only failures whose text is meant for a person
         sentence = str(exc)
         logger.exception("Run %s: mTool fill %s failed: %s", run_id, fill_id, sentence)
     except Exception:

@@ -25,6 +25,7 @@ from typing import Callable, Optional, Tuple
 
 import pymupdf
 
+from app.documents.visible_text import visible_text
 from app.utils import file_worker
 
 DEFAULT_DPI = 200
@@ -55,6 +56,7 @@ class NoSuchPage(LookupError):
 
 
 DRAW_SECONDS = 30.0        # an ordinary page takes well under a second, the busiest A0 plan seen about four
+MAX_SLOW_PAGES = 5         # with this many such pages, the rest of the document is refused too
 _SLOW_FOR = 600.0          # a page that ran out of time is refused at once for this long, whatever part is asked for
 _slow_pages: dict[tuple, float] = {}
 _slow_lock = threading.Lock()
@@ -62,7 +64,8 @@ _slow_lock = threading.Lock()
 
 def _page_work(function: Callable) -> Callable:
     """Run a function of (path, page number, ...) in a file worker. Raises `file_worker.NotRead` when it cannot
-    answer. A page that ran out of time is remembered, so a hostile one cannot hold the workers again and again."""
+    answer. A page that ran out of time is remembered, so a hostile one cannot hold the workers again and again,
+    and a document of nothing but such pages is given up after a few."""
     call = file_worker.in_worker(seconds=DRAW_SECONDS, refusals=(BadClip, NoSuchPage, ValueError))(function)
 
     @functools.wraps(function)
@@ -77,7 +80,7 @@ def _page_work(function: Callable) -> Callable:
         with _slow_lock:
             for old in [k for k, until in _slow_pages.items() if until < time.monotonic()]:
                 del _slow_pages[old]
-            if key in _slow_pages:
+            if key in _slow_pages or sum(k[:2] == key[:2] for k in _slow_pages) >= MAX_SLOW_PAGES:
                 raise file_worker.TookTooLong()
         try:
             return call(path, page_num, *args, **kwargs)
@@ -300,8 +303,6 @@ def page_text_layer(path: str, page_num: int, *, max_chars: int = 8000) -> str:
 
 
 def _extract_text(page: "pymupdf.Page", *, max_chars: int = 8000) -> str:
-    from app.documents.visible_text import visible_text   # it needs this module
-
     text = visible_text(page).strip()
     if len(text) > max_chars:
         return text[:max_chars] + "\n[text layer truncated]"

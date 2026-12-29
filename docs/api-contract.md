@@ -22,10 +22,10 @@ Errors return `{"detail": "<one plain sentence>"}` with a 4xx or 5xx status.
 |---|---|---|
 | `GET /api/health` (open) | | `{"status":"ok","version":"<string>"}` |
 | `GET /api/admin/status` (admin) | | `{"version":"<string>","commit":"<string>"\|null,"database_copy"?:{"last_saved_at":"<iso>"\|null,"saving":<bool>,"stale":<bool>}}`. `commit` is the deployed commit (null from a checkout). `database_copy` appears on Azure only |
-| `POST /api/auth/login/password` (open) | `{"email","password"}` | 200 `{"user": User}` and sets the session cookie. 401 on a wrong email or password. 403 with a sentence when the password is right but a temporary one older than 72 hours. 429 when locked out, or when too many passwords are being checked at once |
+| `POST /api/auth/login/password` (open) | `{"email","password"}` | 200 `{"user": User}` and sets the session cookie. 401 on a wrong email or password. 403 with a sentence when the password is right but a temporary one older than 72 hours; it says how to get a new one. 429 when locked out, or when too many passwords are being checked at once, in all (12) or for one address (5). A server error does not count as a wrong password |
 | `GET /api/auth/me` | | `{"user": User}`, or 401 |
 | `POST /api/auth/logout` | | 204, clears the cookie |
-| `POST /api/auth/change-password` | `{"current_password","new_password"}` | 204, ends every other session of the account and sets a new cookie. 403 wrong current password. 409 when the password changed meanwhile. 422 when the new password is refused. 429 after too many wrong current passwords |
+| `POST /api/auth/change-password` | `{"current_password","new_password"}` | 204, ends every other session of the account and sets a new cookie. 403 wrong current password. 409 when the password changed meanwhile. 422 when the new password is refused. 429 after too many wrong current passwords, or when too many passwords are being checked at once |
 
 `User` is `{"email","name","is_admin","must_change_password"}`.
 
@@ -754,9 +754,8 @@ returns 404 `{"detail": "There is no such run."}`.
   more than 250 sheets, so upload the financial statements on their own.", "<file> has no sheet with anything on it to read.",
   "<file> makes more than 500 pages, so upload the financial statements on
   their own.", "<file> unpacks to more than 300 MB, so upload the financial
-  statements on their own." (checked before the file is parsed), "This file is empty.", "<file> is <n> MB. The largest file a
-  run can take is <limit> MB." (413, default 100 MB; configured on
-  Settings → System → Limits),
+  statements on their own." (checked before the file is parsed), "This file is empty.", "This file is over <limit> MB."
+  (413, default 100 MB; configured on Settings → System → Limits),
   "This file could not be read as a PDF." (a PDF header, but PyMuPDF cannot
   open it or it has no pages), "This PDF has more than 500 pages, so
   upload the financial statements on their own.", "Page <n> is larger than
@@ -3109,7 +3108,7 @@ with a row in the log. The older `before=<id>` paging still works.
 
 | Group | Actions start with | Actions written today |
 |---|---|---|
-| `sign_ins` | `sign_` | `sign_in`, `sign_out`, `sign_in_locked` (one row a lockout), each with detail `{"address"}`. A lockout of a whole address has the actor `unknown` |
+| `sign_ins` | `sign_` | `sign_in`, `sign_out`, `sign_in_locked` (one row a lockout), each with detail `{"address"}`. A lockout of a whole address, or of a whole IPv6 /48, has the actor `unknown` |
 | `users` | `user_`, `password_`, `role_` | `user_added`, `user_disabled`, `user_enabled`, `password_reset`, `password_changed`, `password_check_locked`, `role_changed`. The actor is `start-up settings` when the bootstrap settings did it |
 | `settings` | `setting_`, `records_` | `setting_changed`: target `<group>.<name>`, detail `{"setting","from","to"}` in plain words. `records_logs_downloaded`, `records_usage_downloaded` |
 | `runs` | `run_`, `drafts_` | `run_deleted`, `run_traces_downloaded`, `drafts_cleared` |

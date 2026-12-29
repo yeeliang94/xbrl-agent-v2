@@ -8,11 +8,16 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app import db
-from app.auth import passwords, startup, store
+from app.auth import lockout, passwords, startup, store
 from tests.conftest import PASSWORD, login, make_user
 
 ANA, BOSS = "ana@firm.com", "boss@firm.com"
 NEW = "maple-orbit-4821"
+
+
+@pytest.fixture
+def app_that_answers_errors(client):
+    return TestClient(client.app, raise_server_exceptions=False)
 
 
 @pytest.fixture
@@ -93,6 +98,54 @@ def test_when_too_many_passwords_are_being_checked_the_rest_are_told_to_wait(cli
     assert login(client, ANA).status_code == 200   # none of them counted as a guess
 
 
+def test_one_address_cannot_fill_the_line_for_passwords(client):
+    make_user(ANA)
+    here = [lockout.place("testclient") for _ in range(lockout.PLACES_EACH)]
+    for held in here:
+        held.__enter__()
+    try:
+        assert login(client, ANA).status_code == 429
+        with lockout.place("10.0.0.2"):   # someone elsewhere still gets in
+            pass
+    finally:
+        for held in here:
+            held.__exit__(None, None, None)
+    assert 2 * lockout.PLACES_EACH < passwords._AT_ONCE + passwords._IN_LINE
+    assert login(client, ANA).status_code == 200   # places are given back, and none counted as a guess
+    assert not lockout._in_place
+
+
+def test_an_error_while_signing_in_is_not_a_wrong_password(app_that_answers_errors, monkeypatch):
+    client = app_that_answers_errors
+    make_user(ANA)
+
+    def locked(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    for broken in ((store, "fetch_user"), (passwords, "verify_password"), (store, "record_sign_in")):
+        with monkeypatch.context() as patch:
+            patch.setattr(*broken, locked)
+            assert [login(client, ANA).status_code for _ in range(6)] == [500] * 6
+    assert login(client, ANA).status_code == 200
+    with monkeypatch.context() as patch:
+        patch.setattr(passwords, "verify_password", locked)
+        assert [_change(client, NEW).status_code for _ in range(6)] == [500] * 6
+    assert _change(client, NEW).status_code == 204
+
+
+def test_a_wrong_password_counts_even_when_its_lockout_cannot_be_recorded(app_that_answers_errors, monkeypatch):
+    from app.auth import routes
+
+    make_user(ANA)
+
+    def locked(*_args):
+        raise sqlite3.OperationalError("database is locked")
+
+    monkeypatch.setattr(routes, "_audit_lockout", locked)
+    codes = [login(app_that_answers_errors, ANA, f"guess-{n}").status_code for n in range(6)]
+    assert codes == [401] * 4 + [500, 429]
+
+
 # New passwords ----------------------------------------------------------------
 
 @pytest.mark.parametrize("password, sentence", [
@@ -101,6 +154,9 @@ def test_when_too_many_passwords_are_being_checked_the_rest_are_told_to_wait(cli
     ("            ", "repeats one character"),
     ("Password2026!", "too common"),
     ("P@ssw0rd123456", "too common"),
+    ("@dmin1234567", "too common"),
+    ("2026!@dmin!2026", "too common"),
+    ("w3lc0m3123456", "too common"),
     ("123456789012", "too common"),
     ("odell-orbit-48", "contains your email name"),
     ("maple\ud800orbit-4821", "cannot be used"),
@@ -197,6 +253,66 @@ def test_a_first_sign_in_a_week_after_the_deploy_works_after_a_restart(client, m
     assert login(client, BOSS, NEW).json()["user"]["must_change_password"] is True
 
 
+def _start_with(monkeypatch, email: str, password: str):
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_EMAIL", email)
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", password)
+    return startup.bootstrap_admin_from_env()
+
+
+def test_a_sole_admin_who_forgot_the_password_gets_back_in_with_a_new_email(client, monkeypatch):
+    make_user(BOSS, is_admin=True)
+    assert _start_with(monkeypatch, "boss2@firm.com", NEW) == "created"
+    assert _audit("users") == [("user_added", startup.BOOTSTRAP_ACTOR, "boss2@firm.com", {"is_admin": True})]
+    _run_sql("UPDATE users SET password_set_at = ? WHERE email = 'boss2@firm.com'", _ago(days=4))
+    assert "Restart the app" in login(client, "boss2@firm.com", NEW).json()["detail"]
+    assert startup.bootstrap_admin_from_env() == "password-issued-again"   # and a restart does issue it
+    assert login(client, "boss2@firm.com", NEW).json()["user"]["is_admin"] is True
+    assert _change(client, "cedar-lantern-77").status_code == 204
+    assert startup.bootstrap_admin_from_env() == "not-needed"
+    assert login(client, "boss2@firm.com", "cedar-lantern-77").status_code == 200
+
+
+@pytest.mark.parametrize("change", ["", "disabled = 1", "is_admin = 0", "must_change_password = 1"])
+def test_settings_left_in_place_change_no_account_that_exists(monkeypatch, change):
+    make_user(BOSS, is_admin=True)
+    make_user(ANA, is_admin=True)
+    if change:
+        _run_sql(f"UPDATE users SET {change} WHERE email = ?", ANA)
+    with db.connect() as conn:
+        before = store.fetch_user(conn, ANA)
+    assert _start_with(monkeypatch, ANA, NEW) == "not-needed"
+    with db.connect() as conn:
+        assert store.fetch_user(conn, ANA) == before
+    assert _audit("users") == []
+
+
+def test_a_recovery_account_someone_disabled_stays_disabled(monkeypatch):
+    make_user(BOSS, is_admin=True)
+    assert _start_with(monkeypatch, ANA, NEW) == "created"
+    _run_sql("UPDATE users SET disabled = 1 WHERE email = ?", ANA)
+    assert startup.bootstrap_admin_from_env() == "disabled"
+
+
+@pytest.mark.parametrize("setting, sentence", [
+    (NEW, "Restart the app to issue it again."),
+    ("", "Set BOOTSTRAP_ADMIN_PASSWORD to a new one, then restart the app."),
+    ("short", "BOOTSTRAP_ADMIN_PASSWORD does not meet the password rules, so change it, then restart the app."),
+])
+def test_an_expired_first_password_says_what_really_gets_a_new_one(client, monkeypatch, setting, sentence):
+    _start_with(monkeypatch, BOSS, NEW)
+    _run_sql("UPDATE users SET password_set_at = ?", _ago(days=7))
+    monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", setting)
+    assert login(client, BOSS, NEW).json()["detail"] == f"This temporary password has expired. {sentence}"
+
+
+def test_a_password_an_admin_issued_is_not_promised_by_a_restart(client, monkeypatch):
+    make_user(BOSS, is_admin=True)
+    make_user(ANA, is_admin=True, must_change_password=True)
+    assert _start_with(monkeypatch, ANA, NEW) == "not-needed"
+    _run_sql("UPDATE users SET password_set_at = ? WHERE email = ?", _ago(days=7), ANA)
+    assert login(client, ANA).json()["detail"].endswith("Ask an admin for a new one.")
+
+
 # Who asked --------------------------------------------------------------------
 
 @pytest.mark.parametrize("site, status", [("cross-site", 403), ("same-site", 403), ("same-origin", 204), (None, 204)])
@@ -219,6 +335,17 @@ def test_dev_sign_in_answers_this_computer_only(monkeypatch):
         assert here.post("/api/auth/logout", headers={"Sec-Fetch-Site": "same-site"}).status_code == 403
     network = TestClient(app, base_url="http://192.168.1.20:8100")
     assert network.get("/api/admin/users", headers={"Host": "localhost"}).status_code == 403
+
+
+def test_dev_sign_in_refuses_a_request_that_does_not_say_where_it_arrived():
+    from starlette.requests import Request
+
+    from app.auth.middleware import _from_this_machine
+
+    scope = {"type": "http", "headers": [(b"host", b"localhost:8100")]}
+    assert _from_this_machine(Request(scope | {"server": ("127.0.0.1", 8100)}))
+    assert not _from_this_machine(Request(scope))
+    assert not _from_this_machine(Request(scope | {"server": None}))
 
 
 def test_dev_sign_in_does_not_start_on_the_network(monkeypatch, caplog):

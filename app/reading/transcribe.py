@@ -45,6 +45,7 @@ from pydantic import BaseModel, Field
 
 from app.reading import closer_look, part_read
 from app.reading.content import TURN_FOR_TEXT_TOP, PageContent, TextTop, blank_page
+from app.utils import file_worker
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
 from app.utils.paths import output_dir
@@ -155,7 +156,7 @@ async def _checked_turn(agent, model_id: str, pdf_path: str, page: int, total: i
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=CHECK_INSTRUCTIONS, output_type=UprightCheck,
                           retries=1, thinking=THINKING, cache_history=False)
     checker, _ = loop.build_agent(spec, agent.model)
-    png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
+    png = await file_worker.in_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
     with capture_run_messages() as messages:   # its own context: the page's keeps only the transcription
         try:
             run = await asyncio.wait_for(checker.run([f"PDF page {page} of {total}, turned {turn} degrees clockwise.",
@@ -316,7 +317,7 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
     log = loop.CallLog(run_id, SOURCE, model_id, page=page, on_wait=on_wait)
     with loop.recording(log), capture_run_messages() as messages:
         try:
-            blank, jpg, text_layer = await asyncio.to_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
+            blank, jpg, text_layer = await file_worker.in_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
             if blank:
                 logger.info("Run %s page %s: blank, no model call.", run_id, page)
                 return PageResult(page, content=blank_page(), blank=True)
@@ -361,6 +362,12 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
         except (asyncio.TimeoutError, resilience.CallTookTooLong):
             result.error = "The model took too long to read this page."
             result.error_detail = f"No answer within {PAGE_TIMEOUT_SECONDS:g} seconds."
+        except (file_worker.NotRead, file_worker.Busy) as exc:
+            result.error = ("This page took too long to draw, so it was not read."
+                            if isinstance(exc, file_worker.TookTooLong) else
+                            "This page could not be drawn, so it was not read.")
+            result.error_detail = f"{type(exc).__name__}: {exc}"
+            logger.warning("Run %s page %s could not be drawn (%s).", run_id, page, type(exc).__name__)
         except UnexpectedModelBehavior as exc:
             result.error = "The model's answer for this page was malformed twice, so the page was not read."
             result.error_detail = mask(f"{type(exc).__name__}: {exc}")

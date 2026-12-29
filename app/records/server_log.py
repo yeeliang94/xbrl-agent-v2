@@ -81,8 +81,8 @@ def _error_code(exc: BaseException) -> str:
 
 
 def safe_traceback(exc: Optional[BaseException]) -> str:
-    """The frames and type of an error and of the errors behind it, without their messages. As
-    `app/agents/tooling.safe_traceback`, for every logger."""
+    """The frames and type of an error and of the errors behind it, without their messages. An error from a
+    file worker brings the worker's own frames (`file_worker.WorkerError.worker_frames`)."""
     parts: list[str] = []
     waiting, seen = [(exc, "")], set()
     while waiting and len(seen) < 20:
@@ -92,6 +92,8 @@ def safe_traceback(exc: Optional[BaseException]) -> str:
         seen.add(id(current))
         frames = "".join(traceback.format_tb(current.__traceback__))
         parts.append(f"{link}Traceback (most recent call last):\n{frames}{type(current).__name__}{_error_code(current)}")
+        if worker_frames := getattr(current, "worker_frames", None):
+            parts.append("In the file worker:\n" + "\n".join(f"  {frame}" for frame in worker_frames))
         if current.__cause__ is not None:
             waiting.append((current.__cause__, "Caused by: "))
         elif not current.__suppress_context__:

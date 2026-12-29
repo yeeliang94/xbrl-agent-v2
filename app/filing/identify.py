@@ -99,12 +99,14 @@ def layout_problems(cells_by_sheet: dict[str, Cells]) -> list[str]:
 
 
 # A file on the computer itself: "file:///C:/x", "C:/x", "../x"; not "https://x", "//server/x" or "file://server/x".
-_LOCAL = re.compile(r"file:///[^/]|[a-z]:/|(?!//)[^:]*$", re.IGNORECASE)
+_LOCAL = re.compile(r"file:///[^/\s]|[a-z]:/|(?!//)[^:]*$", re.IGNORECASE)
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
 
 
 def _mtools_own(kind: str, target: str) -> bool:
     """Whether a genuine template holds this link: a picture of mTool's own, or one of `_MTOOL_LINKS`."""
-    path = unquote(target).replace("\\", "/")
+    # As Windows reads it: control characters and the spaces around it are dropped, so " //server/x" is a server.
+    path = _CONTROLS.sub("", unquote(target)).strip().replace("\\", "/")
     return bool(_LOCAL.match(path)) and (kind == "image" or path.rsplit("/", 1)[-1] in _MTOOL_LINKS)
 
 

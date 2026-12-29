@@ -50,7 +50,8 @@ MAX_TABLE_CELLS = 20_000       # merged cells counted by the places they cover; 
 
 
 def _whole_number(value: Optional[str]) -> bool:
-    return (value or "").isdecimal() and bool(value.strip("0"))
+    """Digits 0 to 9 only: other scripts' digits pass `isdecimal`, and their zeros are not stripped as zeros."""
+    return bool(value) and value.isascii() and value.isdecimal() and bool(value.strip("0"))
 
 
 def cell_span(value: Optional[str]) -> int:
