@@ -408,6 +408,34 @@ def test_text_word_does_not_show_is_left_out_and_white_text_stays():
     assert not any(word in printed for word in ("DIRECT", "BYSTYLE", "BYPARA", "BYPARENT", "HIDDENROW"))
 
 
+@pytest.mark.parametrize("kind", [WD_STYLE_TYPE.PARAGRAPH, WD_STYLE_TYPE.CHARACTER])
+def test_hidden_styles_based_on_each_other_show_what_word_shows(kind):
+    """The answers are Word's own (16.115 for Mac), asked for each of these styles."""
+    document = docx.Document()
+    shown = {(True,): False, (True, False): True, (True, True): False, (True, None): False,
+             (True, True, None): False, (True, False, True): False, (False,): True}
+    for chain in shown:
+        style = None
+        for depth, hidden in enumerate(chain):
+            name, base = f"{chain} {depth}", style
+            style = document.styles.add_style(name, kind)
+            style.base_style, style.font.hidden = base, hidden
+        if kind == WD_STYLE_TYPE.PARAGRAPH:
+            document.add_paragraph(str(chain), style=style)
+        else:
+            document.add_paragraph().add_run(str(chain), style=style)
+    lines = [line.cells[0] for line in word_copy("styles.docx", _saved(document)).lines]
+    assert lines == [str(chain) for chain, is_shown in shown.items() if is_shown]
+
+
+def test_a_paragraph_and_a_character_style_that_both_hide_show_the_text():
+    document = docx.Document()
+    for name, kind in (("P", WD_STYLE_TYPE.PARAGRAPH), ("C", WD_STYLE_TYPE.CHARACTER)):
+        document.styles.add_style(name, kind).font.hidden = True
+    document.add_paragraph(style="P").add_run("Shown by Word", style="C")
+    assert [line.cells for line in word_copy("both.docx", _saved(document)).lines] == [["Shown by Word"]]
+
+
 def test_a_document_of_nothing_but_endless_pages_is_given_up_after_a_few(tmp_path, monkeypatch):
     path = tmp_path / "deep.pdf"
     path.write_bytes(b"not opened")

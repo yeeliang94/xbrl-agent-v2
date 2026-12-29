@@ -30,6 +30,8 @@ class _Styles:
                             None)
 
     def hides(self, style_id: str | None) -> bool:
+        """What a style says replaces what it is based on says: Word 16.115 does this, though its documentation can be
+        read as the two cancelling out. Only a paragraph's and a character's style cancel out (`_hidden`)."""
         seen = set()
         while style_id in self.by_id and style_id not in seen:       # a style can be based on itself in a bad file
             seen.add(style_id)
