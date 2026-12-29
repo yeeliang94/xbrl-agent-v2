@@ -1521,3 +1521,9 @@ writes to the database, so it needs the check; paths outside `/api/` now skip it
 Their last check of these fixes found two more, also fixed: a failed fill is recorded before its file is deleted, so a
 file that cannot be deleted never blocks the next fill; and a confirm checks that the starting workbook is still there.
 Not taken: a budget for a machine of 1 GB. The app needs 1.75 GB or more, the smallest paid Azure plan.
+
+**From the pull request's reviews** (Greptile and Codex). Planning a fill's report fields, and finding what a workbook locks for
+the investigating agent, still went through the uploaded file's XML in the server's own process. Both now happen in a worker, and a
+test fails when anything in a fill parses the file in the server. Word and Excel files whose XML defines entities or
+default attributes are refused, because a few MB of them can become gigabytes. Not taken: treating hidden Word styles
+that are based on each other as cancelling out. Word 16.115 was asked for each case and does what the app does.

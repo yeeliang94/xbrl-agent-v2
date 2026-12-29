@@ -9,7 +9,7 @@ from pathlib import Path
 from app.utils import file_worker
 from app.workbook import offline_fill
 from app.workbook.mtool_layout import sheet_layout
-from app.workbook.xlsx_cells import READ_SECONDS, TAXONOMY_HREF, Cells, col_to_idx, read_workbook, sheet_paths
+from app.workbook.xlsx_cells import READ_SECONDS, TAXONOMY_HREF, Cells, col_to_idx, protected_cells, read_workbook
 
 REF = re.compile(r"^(?P<sheet>.+)!(?P<col>[A-Z]{1,3})(?P<row>[1-9]\d*)$")
 _MARK = re.compile(r"^#[A-Z]+#$")
@@ -40,13 +40,8 @@ class Book:
         return self._read[1]
 
     @cached_property
-    def members(self) -> dict[str, str]:
-        return sheet_paths(self.data)
-
-    @cached_property
     def _protection(self) -> dict:
-        return file_worker.run(offline_fill.protected_input_cells, self.data, self.members, seconds=READ_SECONDS,
-                               slow=True)
+        return file_worker.run(protected_cells, self.data, seconds=READ_SECONDS, slow=True)
 
     def locked(self, sheet: str, addr: str) -> bool:
         return offline_fill.is_locked_input(self._protection, sheet, addr)

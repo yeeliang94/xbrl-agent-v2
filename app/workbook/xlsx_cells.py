@@ -18,6 +18,7 @@ import xml.etree.ElementTree as ET
 import zipfile
 
 from app.utils import file_worker
+from app.workbook import offline_fill
 from app.workbook.offline_fill import UnpacksTooLarge, unpack
 
 # ElementTree makes an object of 100 bytes or more for each XML element, so 10 MB of empty ones would take 240 MB.
@@ -109,6 +110,12 @@ def sheet_paths(data: dict[str, bytes]) -> dict[str, str]:
         if target:
             out[el.get("name")] = target.lstrip("/") if target.startswith("/") else "xl/" + target
     return out
+
+
+def protected_cells(data: dict[str, bytes]) -> dict:
+    """What the workbook locks (`offline_fill.is_locked_input` reads it). Run in a file worker, as it goes through the
+    uploaded workbook's own XML."""
+    return offline_fill.protected_input_cells(data, sheet_paths(data))
 
 
 def shared_strings(data: dict[str, bytes]) -> list[str]:

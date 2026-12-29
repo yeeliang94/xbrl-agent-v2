@@ -3,11 +3,13 @@ the time limits are many times what the app needs, and far under what the sample
 from __future__ import annotations
 
 import io
+import re
 import struct
 import time
 import zipfile
 import zlib
 from types import SimpleNamespace
+from xml.etree import ElementTree
 
 import docx
 import openpyxl
@@ -26,6 +28,7 @@ from app.documents.word_copy import word_copy
 from app.documents.workbook_copy import shown, workbook_copy
 from app.filing import fill
 from app.filing.identify import carried_along
+from app.filing.report_fields import entry_rules
 from app.jobs import worker
 from app.notes.copy import table_grid
 from app.reading.content import MAX_TABLE_CELLS, Block, cell_span, read_table
@@ -33,7 +36,8 @@ from app.records.traces import csv_cell
 from app.scoring.workbook_notes import text_lines
 from app.utils import file_worker
 from app.workbook import offline_fill
-from app.workbook.xlsx_cells import WorkbookUnreadable, load_entries, read_workbook
+from app.workbook.toolkit.book import Book
+from app.workbook.xlsx_cells import WorkbookUnreadable, load_entries, read_workbook, sheet_paths
 from app.workbook.xlsx_formulas import calculated_value
 from tests import office_samples as samples, pdf_samples
 from tests.conftest import OWNER, login, make_user
@@ -371,6 +375,49 @@ def test_macros_and_foreign_links_are_named_and_a_genuine_template_has_none():
                    b"file:///%20//server/share/CMA%20_FVTPL%20I-file.xlsx"):
         said = carried_along({**genuine, "xl/externalLinks/_rels/externalLink9.xml.rels": link % target})
         assert len(said) == 1 and "links to other files" in said[0]
+
+
+def test_only_a_worker_goes_through_the_uploaded_workbooks_own_xml(tmp_path, monkeypatch):
+    """A worker is a process of its own, so this fails whatever parses the file in the server, which serves everyone."""
+    def here(*_args, **_kwargs):
+        raise AssertionError("parsed in the server's process")
+
+    run_id = matching_run(GENUINE[0])
+    seed_input_figures(run_id, every=40)
+    monkeypatch.setattr(ElementTree, "fromstring", here)
+    report = fill.fill_workbook(run_id, GENUINE[0], tmp_path / "filled.xlsx")
+    assert report["written"] and not report["mismatched"]
+    book = Book(GENUINE[0])
+    sheet, address = report["written"][0]["cell"].split("!")
+    assert not book.locked(sheet, address)
+
+
+def test_entry_rules_are_read_and_a_sheet_of_endless_ones_is_refused():
+    data = load_entries(str(GENUINE[0]))
+    path = sheet_paths(data)
+    rules = {sheet: found for sheet, found in entry_rules(data, path).of_sheet.items() if found}
+    assert rules and not entry_rules(data, []).from_1904
+    dated = re.sub(rb"<workbookPr\b", b'<workbookPr date1904="1"', data["xl/workbook.xml"], count=1)
+    assert entry_rules({**data, "xl/workbook.xml": dated}, []).from_1904
+    sheet = next(iter(rules))
+    rule = b'<dataValidation type="list" sqref="B2"><formula1>"Yes,No"</formula1></dataValidation>'
+    xml = re.sub(rb"(<dataValidations[^>]*>)", lambda m: m[0] + rule * 20_000, data[path[sheet]], count=1)
+    with pytest.raises(WorkbookUnreadable, match="too many entry rules"):
+        entry_rules({**data, path[sheet]: xml}, [sheet])
+
+
+@pytest.mark.parametrize("encoding", ["utf-8", "utf-16"])
+@pytest.mark.parametrize("defines", ['<!ENTITY a "%s">]><r>&a;</r>', '<!ATTLIST e z CDATA "%s">]><r><e/><e/></r>'])
+def test_a_file_whose_xml_multiplies_text_is_refused_before_it_is_parsed(tmp_path, defines, encoding):
+    """A few MB of either can become gigabytes: an entity stands for its text, an attribute's default is on every element."""
+    bomb = ("<!DOCTYPE r [" + defines % ("A" * 1000)).encode(encoding)
+    path = tmp_path / "template.xlsx"
+    path.write_bytes(_zip({**load_entries(str(GENUINE[0])), "xl/_rels/more.rels": bomb}))
+    with pytest.raises(WorkbookUnreadable, match="could not be read as an Excel workbook"):
+        read_workbook(str(path))
+    with pytest.raises(Refused, match="could not be read as a Word file"):
+        source_file.check_unpacked("report.docx", _zip({"word/document.xml": bomb}), source_file.WORD)
+    source_file.check_unpacked("report.docx", _zip({"word/media/logo.svg": bomb}), source_file.WORD)
 
 
 def test_the_receipt_says_a_template_held_macros(tmp_path):

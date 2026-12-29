@@ -130,12 +130,18 @@ class UnpacksTooLarge(ValueError):
     """The zip holds more than its reader takes. `str()` is one plain sentence."""
 
 
+# A name that stands for other text, and an attribute every element is given: a few MB can become gigabytes when a parser
+# writes them out. No parser here is given an .svg, and drawing programs do define entities in theirs.
+_MULTIPLIES = tuple(word.encode(encoding) for word in ("<!ENTITY", "<!ATTLIST")
+                    for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
+
+
 def unpack(zf: zipfile.ZipFile, limit: int = MAX_UNPACKED_BYTES):
     """Every member as (its entry, its bytes), in the zip's order: the one way the app opens a zip a person
     uploaded. The bytes are counted as they are unpacked, a chunk at a time, because the sizes written in the
     zip are the uploader's own claim: a member that says 100 bytes can hold 2 GB. Raises UnpacksTooLarge, or
-    zipfile.BadZipFile for a member that is damaged or not the size it says, so a library that reads the same
-    zip afterwards unpacks no more than was counted here."""
+    zipfile.BadZipFile for a member that is damaged, not the size it says or able to multiply its text, so a library
+    that reads the same zip afterwards unpacks no more than was counted here."""
     infos = zf.infolist()
     if len(infos) > MAX_ZIP_MEMBERS:
         raise UnpacksTooLarge("This file is too large to read once unpacked.")
@@ -158,7 +164,10 @@ def unpack(zf: zipfile.ZipFile, limit: int = MAX_UNPACKED_BYTES):
         if size != info.file_size:
             raise zipfile.BadZipFile(f"{info.filename!r} is not the size it says")
         left -= size
-        yield info, b"".join(chunks)
+        payload = b"".join(chunks)
+        if any(word in payload for word in _MULTIPLIES) and not info.filename.lower().endswith(".svg"):
+            raise zipfile.BadZipFile(f"{info.filename!r} defines XML entities or attributes, which Office files never do")
+        yield info, payload
 
 
 def load_workbook_entries(path: str):

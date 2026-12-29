@@ -47,14 +47,15 @@ import re
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
 from datetime import date
-from typing import Callable, Optional
+from typing import Callable, Iterable, NamedTuple, Optional
 
 from app.catalog.reports import REPORTS, narrative_field, report_name
 from app.filing.notes import label_column
 from app.workbook.mtool_layout import Occurrences
-from app.workbook.xlsx_cells import Cells, col_to_idx, sheet_paths, split_ref
+from app.workbook.xlsx_cells import Cells, WorkbookUnreadable, col_to_idx, sheet_paths, split_ref
 
 _NS = {"m": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
+MAX_RULE_TEXT = 100_000        # characters in one sheet's entry rules; the most in a genuine template is about 1,500
 _TABLE_END = {"#LAYOUTSCER#", "#LAYOUTECER#"}
 LICENCE, FIRM = "ssmt_LicenseNumberOfAuditor", "ssmt_RegistrationNumberOfAuditFirm"
 
@@ -104,11 +105,22 @@ def report_sheets(occurrences: Occurrences, standard: str) -> dict[str, Optional
     return out
 
 
-def _validations(data: dict, sheet: str) -> list[ET.Element]:
-    path = sheet_paths(data).get(sheet)
-    if path is None or path not in data:
-        return []
-    return ET.fromstring(data[path]).findall("m:dataValidations/m:dataValidation", _NS)
+class EntryRules(NamedTuple):
+    """What the workbook says of typing in its report sheets, as plain values."""
+    from_1904: bool                                    # which day its date numbers count from
+    of_sheet: dict[str, list[tuple[str, str, str]]]    # (type, cells, list of choices) for each rule
+
+
+def entry_rules(data: dict, sheets: Iterable[str]) -> EntryRules:
+    """Read in a file worker (`fill._look`): this goes through the uploaded workbook's own XML."""
+    props = ET.fromstring(data["xl/workbook.xml"]).find("m:workbookPr", _NS)
+    paths, of_sheet = sheet_paths(data), {}
+    for sheet in sheets:
+        found = ET.fromstring(data[paths[sheet]]).findall("m:dataValidations/m:dataValidation", _NS)
+        of_sheet[sheet] = [(x.get("type", ""), x.get("sqref", ""), x.findtext("m:formula1", "", _NS)) for x in found]
+        if sum(len("".join(rule)) + 1 for rule in of_sheet[sheet]) > MAX_RULE_TEXT:
+            raise WorkbookUnreadable("This workbook has too many entry rules to be read.")
+    return EntryRules(props is not None and props.get("date1904") in {"1", "true"}, of_sheet)
 
 
 def _covers(sqref: str, addr: str) -> bool:
@@ -119,12 +131,6 @@ def _covers(sqref: str, addr: str) -> bool:
         if r1 <= row <= r2 and col_to_idx(c1) <= col_to_idx(col) <= col_to_idx(c2):
             return True
     return False
-
-
-def epoch(data: dict) -> date:
-    """Day 0 of the workbook's date numbers (the 1904 system when the workbook says so)."""
-    props = ET.fromstring(data["xl/workbook.xml"]).find("m:workbookPr", _NS)
-    return date(1904, 1, 1) if props is not None and props.get("date1904") in {"1", "true"} else date(1899, 12, 30)
 
 
 def _inputs(cells: Cells, row: int, marker_col: str, locked: Callable[[str], bool]) -> tuple[list[str], list[str]]:
@@ -173,19 +179,19 @@ def _holds(cells: Cells, addr: str) -> bool:
     return kind in ("N", "S") and bool(str(text or "").strip())
 
 
-def plan_reports(values: list[dict], standard: str, data: dict, cells: dict[str, Cells], occurrences: Occurrences,
+def plan_reports(values: list[dict], standard: str, typing: EntryRules, cells: dict[str, Cells], occurrences: Occurrences,
                  *, locked: Callable[[str, str], bool], narratives: frozenset[str] = frozenset(),
                  starting: bool = False, held_narratives: Optional[dict[str, str]] = None,
                  narrative_status: Optional[dict[str, str]] = None) -> ReportPlan:
-    """The report writes and the fields left out. `values` is `reports.store.fill_values`; `locked(sheet,
+    """The report writes and the fields left out. `values` is `reports.store.fill_values`; `typing` is what
+    `entry_rules` read from the workbook for the sheets `report_sheets` names; `locked(sheet,
     cell)` says whether the workbook locks a cell; `narratives` names the reports whose narrative is
     filled (the note fill writes it); `starting` says the workbook is a starting workbook;
     `held_narratives` is {report: "Sheet!E15"} for each report whose text block in the starting workbook
     holds text that this fill does not replace; `narrative_status` is {report: the narrative's status}."""
     plan = ReportPlan()
     sheets = report_sheets(occurrences, standard)
-    day0 = epoch(data)
-    rules_of: dict[str, list[ET.Element]] = {}      # each sheet's rules, read once
+    day0 = date(1904, 1, 1) if typing.from_1904 else date(1899, 12, 30)      # day 0 of the workbook's date numbers
     held_narratives = held_narratives or {}
     narrative_status = narrative_status or {}
     read = {r for r in REPORTS if r in narratives
@@ -263,9 +269,7 @@ def plan_reports(values: list[dict], standard: str, data: dict, cells: dict[str,
             plan.writes.append({**write, "kind": "blank", "written": None, "code": "cleared"})
             continue
         value = str(v["value"])
-        if sheet not in rules_of:
-            rules_of[sheet] = _validations(data, sheet)
-        rules = [x for x in rules_of[sheet] if _covers(x.get("sqref", ""), target)]
+        rules = [(kind, choices) for kind, where, choices in typing.of_sheet[sheet] if _covers(where, target)]
         if v["element_id"] == LICENCE:
             if not re.fullmatch(r"[0-9]{4}", value.strip()):
                 out(plan.unresolved, "licence_format", target)
@@ -278,13 +282,13 @@ def plan_reports(values: list[dict], standard: str, data: dict, cells: dict[str,
                 continue
             write["written"] = "AF" + numbers.pop()
         elif v["kind"] == "choice":
-            listed = next((x.findtext("m:formula1", "", _NS) for x in rules if x.get("type") == "list"), "")
+            listed = next((choices for kind, choices in rules if kind == "list"), "")
             choices = listed[1:-1].split(",") if listed.startswith('"') and listed.endswith('"') else []
             if value not in choices:
                 out(plan.unresolved, "choice_not_listed", target)
                 continue
         elif v["kind"] == "date":
-            if not any(x.get("type") == "date" for x in rules):
+            if not any(kind == "date" for kind, _choices in rules):
                 out(plan.unresolved, "not_a_date_cell", target)
                 continue
             write.update(kind="date_serial", written=(date.fromisoformat(value) - day0).days)
