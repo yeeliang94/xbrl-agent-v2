@@ -127,7 +127,7 @@ async def test_the_traces_export_holds_the_fill(client, run_id):
     assert queue.get(fills[0]["job_id"]).status == "done"
 
 
-@pytest.mark.parametrize("where", ["started_event", "fill", "plain_sentence"])
+@pytest.mark.parametrize("where", ["started_event", "fill", "plain_sentence", "file_kept_open"])
 async def test_any_failure_after_the_fill_begins_marks_it_failed(client, run_id, monkeypatch, caplog, where):
     """Nothing is left "filling". Only a sentence written for a person is shown; any other
     error gets the general sentence, with its full traceback in the log."""
@@ -141,6 +141,9 @@ async def test_any_failure_after_the_fill_begins_marks_it_failed(client, run_id,
             raise RuntimeError("database is locked (internal detail)")
         return add_event(source, kind, *args, **kwargs)
 
+    def locked(*_args, **_kwargs):
+        raise PermissionError("another program has it open")
+
     def failing_fill(run, template, output):
         output.write_bytes(b"filled, then it could not be read back")
         if where == "plain_sentence":
@@ -151,13 +154,15 @@ async def test_any_failure_after_the_fill_begins_marks_it_failed(client, run_id,
         monkeypatch.setattr(job, "add_event", failing_event)
     else:
         monkeypatch.setattr(job, "fill_workbook", failing_fill)
+    if where == "file_kept_open":
+        monkeypatch.setattr(job, "safe_entry_path", locked)
     fill = _upload(client, run_id, TEMPLATE.read_bytes()).json()["fill"]
     with caplog.at_level(logging.ERROR):
         assert await worker.run_once()
 
     got = client.get(f"/api/runs/{run_id}/fills/{fill['id']}").json()["fill"]
     assert got["job_status"] == "failed"
-    assert not list(output_dir().rglob("filled-*"))
+    assert bool(list(output_dir().rglob("filled-*"))) == (where == "file_kept_open")
     if where == "plain_sentence":
         assert got["error"] == "There is no such run, or its setup is not confirmed."
     else:

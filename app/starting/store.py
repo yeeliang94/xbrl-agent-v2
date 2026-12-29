@@ -133,7 +133,7 @@ def attach(run_id: int, data: bytes, *, filename: str, uploaded_by: str) -> dict
         if created and not _in_use(run_id, relative):
             _discard(relative)
         raise
-    if old is not None and old != relative:
+    if old is not None and not _in_use(run_id, old):
         _discard(old)
     logger.info("Run %s: starting workbook attached (%s, sha256 %s).", run_id,
                 "replaced" if old else "new", sha[:16])
@@ -214,6 +214,7 @@ def import_at_confirm(conn: sqlite3.Connection, run_id: int, ahead: Optional[Ahe
     if ahead is None or ahead[:3] != (row["sha256"], run_family(conn, run_id), dict(setup) if setup else {}):
         logger.info("Run %s: the starting workbook changed while the setup was confirmed.", run_id)
         raise ChangedMeanwhile("The starting workbook changed while you were confirming. Check it, then confirm again.")
+    path_of(conn, run_id)        # the file is still there, or a later fill would have nothing to start from
     plan, said = ahead.plan, ahead.said
     # Totals first: a typed total then keeps its amount whatever its lines add up to.
     ordered = sorted(plan.figures, key=lambda p: not p.total)

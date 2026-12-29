@@ -11,6 +11,7 @@ from __future__ import annotations
 import io
 import re
 import zipfile
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -418,3 +419,22 @@ def test_a_workbook_replaced_while_the_setup_is_confirmed_is_not_read_during_the
     monkeypatch.setattr(workbook, "plan_import", real)
     again = signed_in.post(f"/api/runs/{run}/setup", json=SETUP)
     assert again.status_code == 200, again.json()
+
+
+def test_a_workbook_that_goes_missing_while_the_setup_is_confirmed_is_not_imported(signed_in, tmp_path,  # noqa: F811
+                                                                                   monkeypatch):
+    path = _workbook(tmp_path, [(OTHER_PPE, "PY", "Company", 900)])
+    run = read_run(signed_in)
+    signed_in.post(f"/api/runs/{run}/starting-workbook", files={"file": ("last.xlsx", path.read_bytes())})
+    real = workbook.plan_import
+
+    def then_gone(conn, family, stored, setup):
+        planned = real(conn, family, stored, setup)
+        Path(stored).unlink()
+        return planned
+
+    monkeypatch.setattr(workbook, "plan_import", then_gone)
+    answer = signed_in.post(f"/api/runs/{run}/setup", json=SETUP)
+    assert answer.status_code == 422 and "attach it again" in answer.json()["detail"]
+    with db.connect() as conn:
+        assert conn.execute("SELECT COUNT(*) FROM figures WHERE run_id = ?", (run,)).fetchone()[0] == 0

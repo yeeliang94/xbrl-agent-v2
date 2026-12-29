@@ -1517,3 +1517,7 @@ Not taken: letting emails longer than 254 characters sign in (no real address is
 start command (it would turn everyone away, not only the attacker); caching the owner check before a save (a sign-in
 writes to the database, so it needs the check; paths outside `/api/` now skip it); accepting only known mTool templates
 (the owner's templates vary, so the app warns instead).
+
+Their last check of these fixes found two more, also fixed: a failed fill is recorded before its file is deleted, so a
+file that cannot be deleted never blocks the next fill; and a confirm checks that the starting workbook is still there.
+Not taken: a budget for a machine of 1 GB. The app needs 1.75 GB or more, the smallest paid Azure plan.

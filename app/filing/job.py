@@ -9,6 +9,7 @@ log's start and end lines and a full traceback for any failure.
 from __future__ import annotations
 
 import logging
+from typing import Optional
 
 from app import db
 from app.filing import receipts
@@ -18,7 +19,7 @@ from app.jobs.queue import Job
 from app.jobs.worker import gives_up, handler
 from app.runs.events import add_event
 from app.utils.file_worker import Busy, NotRead
-from app.utils.paths import output_dir
+from app.utils.paths import output_dir, safe_entry_path
 from app.workbook.xlsx_cells import WorkbookUnreadable
 
 logger = logging.getLogger(__name__)
@@ -75,12 +76,20 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
             logger.exception("Run %s: mTool fill %s is ready but its done event was not written.", run_id, fill_id)
         _investigate_if_needed(fill_id, run_id, report)
         return
-    if output is not None:      # a workbook that could not be checked is not kept
-        (output_dir() / output).unlink(missing_ok=True)
     receipts.failed(fill_id, sentence)
+    _discard(output)
     add_event(receipts.SOURCE, "failed", f"The mTool workbook was not filled. {sentence}", run_id=run_id, job_id=job_id,
               data={"fill_id": fill_id})
     raise FillFailed(sentence)
+
+
+def _discard(output: Optional[str]) -> None:
+    """A workbook that could not be checked is not kept."""
+    try:
+        if output is not None:
+            safe_entry_path(output_dir() / output).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not delete the unfinished workbook %s.", output, exc_info=True)
 
 
 def _investigate_if_needed(fill_id: int, run_id: int, report: dict) -> None:

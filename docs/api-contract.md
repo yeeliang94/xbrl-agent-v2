@@ -2758,6 +2758,7 @@ confirm:
 - "The workbook has no last-year column, so it was set up for first financial statements; attach one rolled forward from last year's filing."
 - "The workbook holds no figures for this run's statements, so there is nothing to start from."
 - "The starting workbook changed or is missing since it was attached, so attach it again."
+- 409 "The starting workbook changed while you were confirming. Check it, then confirm again."
 
 A refused confirm keeps nothing: the run stays at setup, and the person can
 correct the setup or remove the workbook. After the confirm, attaching

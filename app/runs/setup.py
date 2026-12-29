@@ -273,13 +273,14 @@ def confirm(conn: sqlite3.Connection, run: sqlite3.Row, body: Any, page_count: i
     from app.checks.runner import run_checks
 
     from app.starting import store as starting
+    from app.starting.workbook import Refused as WorkbookRefused
 
     try:
         starting.import_at_confirm(conn, run_id, ahead)   # a starting workbook's figures, before extraction starts
-    except starting.ChangedMeanwhile as exc:
+    except WorkbookRefused as exc:
         conn.execute("ROLLBACK TO confirm_setup")
         conn.execute("RELEASE confirm_setup")
-        raise SetupRefused(str(exc), 409) from exc
+        raise SetupRefused(str(exc), 409 if isinstance(exc, starting.ChangedMeanwhile) else 422) from exc
     conn.execute("RELEASE confirm_setup")
     run_checks(conn, run_family(conn, run_id))   # "not assessed" until figures arrive
     extraction.start_extraction(conn, run_id)
