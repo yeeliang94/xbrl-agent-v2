@@ -107,9 +107,7 @@ here blocks step 3 except the owner's go-ahead.
 
 1. **Anthropic key.** Add `ANTHROPIC_API_KEY=...` to `.env`. Then run
    `venv/bin/python scripts/smoke_models.py` to finish step 0's own test.
-2. **A run on the enterprise machine.** `start.bat`, then
-   `venv\Scripts\python.exe scripts\check_gateway.py`. Send back its whole
-   output. It prints PASS or FAIL per step and no document data.
+2. **A run on the enterprise machine.** Follow `gateway-check.md` before pull request 13 is merged.
 3. ~~Genuine mTool template~~ Decided: the ten `templates/mTool_*.xlsx`
    workbooks are genuine and usable. `MBRS_test.xlsx` is no longer needed.
 4. **A workbook a person filled, with its document.** Without one there is

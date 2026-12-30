@@ -205,7 +205,6 @@ def test_a_genuine_mtool_file_the_app_filled_reads_back_as_the_same_fields(tmp_p
     _place(run_id, PPE, f["ppe"].field_id)
     _place(run_id, RECEIVABLES, f["receivables"].field_id)
     out = tmp_path / "filled.xlsx"
-    field_text._KEPT.clear()   # prepared texts are kept across tests; one test keeps them with a small limit
     fill_workbook(run_id, GENUINE[0], out)
 
     notes = _attach(run_id, out)
