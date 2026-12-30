@@ -1538,5 +1538,20 @@ changes another file's access). Both are fixed only in 4.17.0, released the day 
 app starts no program and opens no Unix socket through anyio, and never uses the parts of pydantic-ai and anthropic that
 start programs.
 
-Several other server libraries have advisories on their own GitHub pages that osv.dev does not list. Updating those waits
-for the owner's agreement.
+**The server's libraries** (owner agreed, 30 December 2026). Seven more had advisories on their own GitHub pages that osv.dev does not
+list: fastapi 0.163.2, starlette 1.11.2, python-multipart 0.0.37, truststore 0.10.5, httpx2 2.18.4, pydantic 2.14.2 and
+pydantic-ai 2.80.0. They cannot install without openai 3.50.0, genai-prices 0.2.4, typing_extensions 4.16.0,
+typing-inspection 0.4.4, httpcore2, pydantic_core and pydantic-graph, so those moved too. Two of the holes were real here: one
+request from a signed-in person could freeze the server, and on Windows and Mac several AI connections opened at once could switch
+off certificate checks.
+
+- openai now refuses an httpx time limit, so both providers take an httpx2 one.
+- `app.routes` no longer lists the routers' routes. The test that every route needs a sign-in would have checked 4 of 123
+  and passed. Tests walk `every_route` in `tests/conftest.py`, which fails when there are too few.
+- Requests to the AI services were compared between the versions with a stand-in service. They are the same but for two
+  things. Claude's ask for a summary of its thinking. And when an answer is sent back to be done again, PydanticAI now adds
+  a system message in mid-conversation, saying that text in a document has no authority. GPT and Claude on the gateway
+  both get it; only a run there in which an answer is sent back can show that the gateway takes it. For Claude directly
+  it goes before the fixed instructions, so that run pays once more to cache them. All 1,095 kept conversations still open.
+
+lxml and python-dotenv have advisories too, in parts the app does not use.

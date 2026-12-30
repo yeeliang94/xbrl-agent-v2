@@ -15,7 +15,7 @@ from app import body_limit, db, uploads
 from app.records import server_log
 from app.utils.masking import mask
 from app.utils.paths import output_dir
-from tests.conftest import login, make_user
+from tests.conftest import every_route, login, make_user
 
 LOGIN = "/api/auth/login/password"
 
@@ -93,12 +93,19 @@ def test_each_route_has_a_limit_that_fits_it(client):
 
 def test_every_route_that_takes_a_file_has_a_file_limit(client):
     """A new upload route must be added to the table in app/uploads.py, or it gets the small limit."""
-    takes_file = [r for r in client.app.routes
-                  if any("UploadFile" in str(f.field_info.annotation) for f in getattr(r, "dependant", None) and r.dependant.body_params or ())]
+    takes_file = [r for r in every_route(client.app)
+                  if any("UploadFile" in str(f.field_info.annotation) for f in r.route.dependant.body_params)]
     assert len(takes_file) >= 5
     for route in takes_file:
         path = re.sub(r"\{[^}]*\}", "7", route.path)
         assert all(uploads.kind_for(method, path) for method in route.methods), route.path
+
+
+def test_a_form_is_read_as_utf_8_whatever_encoding_the_sender_names(boss):
+    """Some encodings take minutes to read a few hundred KB, and everyone waits."""
+    body = '--X\r\nContent-Disposition: form-data; name="text"\r\n\r\nCafé\r\n--X--\r\n'.encode()
+    answer = boss.post("/api/issues", content=body, headers={"Content-Type": "multipart/form-data; boundary=X; charset=punycode"})
+    assert answer.status_code == 200 and answer.json()["issue"]["text"] == "Café"
 
 
 def test_an_upload_over_the_settings_limit_is_refused_by_name_of_the_limit(boss):

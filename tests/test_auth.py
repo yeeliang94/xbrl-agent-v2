@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from app import db
 from app.auth import middleware, store
-from conftest import PASSWORD, login, make_user
+from conftest import PASSWORD, every_route, login, make_user
 
 
 def test_login_success_sets_cookie_and_returns_user(client):
@@ -83,8 +83,7 @@ def test_only_health_and_login_are_open():
 
 
 def test_every_api_route_is_guarded(client):
-    for route in client.app.routes:
-        path = getattr(route, "path", "")
+    for path in {route.path for route in every_route(client.app)}:
         if path.startswith("/api") and path not in middleware.OPEN_PATHS:
             assert middleware.is_guarded(path.replace("{", "x").replace("}", "")), path
 
