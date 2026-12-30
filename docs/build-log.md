@@ -1555,3 +1555,41 @@ off certificate checks.
   it goes before the fixed instructions, so that run pays once more to cache them. All 1,095 kept conversations still open.
 
 lxml and python-dotenv have advisories too, in parts the app does not use.
+
+## Five faults from the evaluation round of 30 December 2026 (branch `eval-findings`, cut from `security-hardening`)
+
+A report on the round named its causes. Each was checked against 90 saved runs and the code before anything was
+changed. Two faults it had missed were found on the way (the first two below). The owner asked for all five.
+
+1. **Definitions for share capital and related-party fields.** The notes agent's lookups knew only the note fields, so
+   every question about a figure field was answered "no official definition matches": 49 times in six saved Haiku runs.
+   They now answer, and each save gives the field's definition once. SSM's MFRS list has the texts of two related-party
+   fields the wrong way round (sale of goods, rendering of services); `app/catalog/definitions.py` puts them right and
+   leaves the copied data alone.
+2. **Several entries for one field in one save.** Share classes given one by one were each reported saved, and only the
+   last was kept. The answer now says which was not kept, and that lines which belong together go in one entry. A changed
+   amount says what it took the place of. A later entry that is refused does not cost the earlier one.
+3. **An amount filed whole that its note splits** (`app/extraction/splits.py`). The advice names the column headings and
+   the template's lines that may fit, sees parts listed down the page, and reads a badly scanned comma. The agent is
+   asked once more when it finishes, then let through, and a person is asked about what is still whole. Amounts that add
+   up count as a split only when a heading speaks of another line of the template in the same group: movements,
+   maturities, allowances, and Group beside Company add up too.
+4. **A second reading that did not happen** is now in For review, one comment for each statement. The wait stays at 120 seconds.
+5. **A stray "ABC"** in front of a person's note no longer counts as missing text in the evaluation kit. It is removed
+   only where it cannot be a name.
+
+Also: the page reader and the closer look are told that a faint thousands comma can look like a full stop. On two badly
+scanned pages, readings with that mistake went from 15 of 20 to 8 of 20. Every page is read afresh once, because the
+instructions are part of a reading's key.
+
+**Measured** with Haiku: six live runs on two filings, about $1.00. The amount kept whole in both earlier runs of one filing was
+split in all four new ones, and no lookup went unanswered. Which line one of its parts belongs on still varies
+from run to run. In one run both readings chose the same line, so nothing flagged it. That is a filing convention for the owner to
+settle, as is whether "outstanding" shares are filled in. On 19 sets of saved runs the split check flags the one real
+case each time it happened and nothing else.
+
+**Review** (six specialists and Codex, then a checker). Fixed: the comma repair turned true decimals into thousands
+everywhere, so only the split check uses it; one comment covered several statements and closed for all of them; the
+split question could hold up a finish for good; a figure a person had confirmed was questioned again; the false splits
+above; and a doubt about the setup hid that nothing was compared. Not taken: showing the agent's own reason beside the
+question (its reasoning stays in the run's records).

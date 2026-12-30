@@ -21,7 +21,9 @@ from app import db
 from app.catalog import definitions
 from app.catalog.note_fields import NoteField
 from app.catalog.statements import NOTE_TEMPLATES
+from app.extraction import outline_text
 from app.extraction.instructions import UNSURE
+from app.extraction.outline import HEADING, Field as FigureField
 from app.extraction.tools import _match as match_score
 from app.notes import coverage, source, store
 from app.notes.state import NotesDeps
@@ -138,6 +140,14 @@ def show_note_source(ctx: RunContext[NotesDeps], notes: list[str]) -> str:
 
 # Fields --------------------------------------------------------------------------
 
+def _figure_fields(deps: NotesDeps) -> list[FigureField]:
+    """The share capital and related-party fields that hold figures, for the session whose work they are. The Reviewer
+    shares these tools and has no session."""
+    if getattr(deps, "session", "") != "numeric":
+        return []
+    return [f for f in deps.outline.fields.values() if f.kind != HEADING]
+
+
 def find_note_fields(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
     """Find note fields by label or meaning (their official definitions count too), up to 12 queries at
     a time. Each match gives the field id, its template and its place under its headings, and whether it is
@@ -150,15 +160,18 @@ def find_note_fields(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
     standard = deps.family.standard
     candidates = [(f, definition(standard, f.taxonomy_element_id)) for f in deps.outline.notes.values()
                   if not f.heading]
+    lines = [(field_line(deps, f), f.label, " ".join(f.path), meaning) for f, meaning in candidates]
+    lines += [(outline_text.line_of(f) + f" ({f.where})", f.name, " ".join(f.path),
+               definitions.definition_of(standard, f.primary_concept)) for f in _figure_fields(deps)]
     parts = []
     for query in queries:
-        scored = sorted(((s, f) for f, meaning in candidates
-                         if (s := match_score(query, f.label, " ".join(f.path), meaning)) > 0.6),
+        scored = sorted(((s, line) for line, label, where, meaning in lines
+                         if (s := match_score(query, label, where, meaning)) > 0.6),
                         key=lambda pair: -pair[0])[:MAX_MATCHES]
         if not scored:
             parts.append(f"{query!r}: no field matches; try other words, or use the template's catch-all.")
             continue
-        parts.append(f"{query!r}:\n" + "\n".join(f"- {field_line(deps, f)}" for _, f in scored))
+        parts.append(f"{query!r}:\n" + "\n".join(f"- {line}" for _, line in scored))
     return "\n".join(parts)
 
 
@@ -175,6 +188,13 @@ def show_note_fields(ctx: RunContext[NotesDeps], fields: list[str]) -> str:
     out = []
     for fid in fields:
         f = deps.outline.note_field(fid)
+        figure = deps.outline.get(fid) if f is None else None
+        if figure is not None:
+            deps.defined.add(figure.id)
+            meaning = definitions.definition_of(deps.family.standard, figure.primary_concept)
+            out.append(f"{outline_text.line_of(figure)} ({figure.where})\nIt holds a figure, not a note.\n"
+                       f"Definition: {meaning or 'none is recorded.'}")
+            continue
         if f is None:
             out.append(unknown_field(fid))
             continue
@@ -192,8 +212,8 @@ def show_note_fields(ctx: RunContext[NotesDeps], fields: list[str]) -> str:
 
 
 def lookup_definitions(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
-    """The official SSM definitions, up to 12 at a time. A query is a note field id (that field's
-    definition) or words (the best-matching definitions, with the note fields that carry each)."""
+    """The official SSM definitions, up to 12 at a time. A query is a field id (that field's
+    definition) or words (the best-matching definitions, with the fields that carry each)."""
     deps = ctx.deps
     if not queries:
         return "Give at least one field id or term."
@@ -204,8 +224,15 @@ def lookup_definitions(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
     for fid, f in deps.outline.notes.items():
         if f.taxonomy_element_id and not f.heading:
             carriers.setdefault(f.taxonomy_element_id.split("_", 1)[-1], []).append(fid)
+    for figure in _figure_fields(deps):
+        carriers.setdefault((figure.primary_concept or "").split("_", 1)[-1], []).append(figure.id)
     out = []
     for query in queries:
+        figure = deps.outline.get(query)
+        if figure is not None:
+            deps.defined.add(figure.id)
+            out.append(f"{figure.id} {figure.name}: {definitions.definition_of(standard, figure.primary_concept) or 'no official definition is recorded for this field.'}")
+            continue
         f = deps.outline.note_field(query)
         if f is not None:
             out.append(f"{query} {f.label}: {definition(standard, f.taxonomy_element_id) or 'no official definition is recorded for this field.'}")

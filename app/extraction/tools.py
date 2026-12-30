@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
-from typing import Literal, Optional, Sequence
+from typing import Any, Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -22,14 +22,13 @@ from app.agents import pages
 from app.runs.events import clean_note
 from app.scope.fields import STALE_SETUP, setup_changed, statement_words
 from app.catalog import definitions
-from app.extraction import feedback, outline_text
+from app.extraction import feedback, outline_text, splits
 from app.extraction.grid import Column, Row
 from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING, TOTAL
 from app.extraction.state import NAME, FiguresDeps
 from app.figures import store
 from app.figures.sums import fmt_amount, money
-from app.reading.printed import find_row, printed_rows
 from app.starting import comparatives
 
 AGENT = store.Actor("agent", NAME)
@@ -69,23 +68,6 @@ def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], 
         deps.advised[key] = now
         out.append(point)
     return list(dict.fromkeys(out))
-
-
-def _split_points(deps: FiguresDeps, planned: list[tuple[str, str, store.FigureWrite]],
-                  saved: set[tuple[str, str]]) -> list[tuple[str, str]]:
-    """(field, point) for a line of the statement just saved whole that the note printed beside it breaks down. One
-    year is enough to look. A line saved from a note is already a part of its face line."""
-    out: dict[str, str] = {}
-    for fid, period, write in planned:
-        if (fid, period) in saved and fid not in out and {n.page for n in write.lines or []} <= set(deps.statement_pages):
-            lines = write.lines or []
-            face = find_row(printed_rows(deps.contents.get(lines[0].page) or {}), lines[0].printed_label,
-                            [write.value]) if lines else None
-            # Another account's note can print the same amount, so only the note this line cites is looked at.
-            point = feedback.split_point(deps.outline, fid, write, deps.note_rows(face.note)) if face else None
-            if point:
-                out[fid] = point
-    return list(out.items())
 
 
 def _unknown(deps: FiguresDeps, fid: str) -> str:
@@ -278,6 +260,24 @@ def _writes(deps: FiguresDeps, entry: FigureSave, concept_uuid: str, section: st
     return out
 
 
+def overtaken(places: list[tuple], results: list[dict]) -> set[int]:
+    """Which saves of one call a later save to the same place replaced, by position. Why: three share classes given as
+    three entries for one field were each reported saved, and only the last was kept."""
+    last = {place: i for i, (place, r) in enumerate(zip(places, results)) if r["ok"]}
+    return {i for i, r in enumerate(results) if r["ok"] and last[places[i]] != i}
+
+
+def replaced(value: Optional[float]) -> str:
+    """Said of an amount another entry of the same call took the place of."""
+    return (f"{fmt_amount(value)} not kept, because a later entry in this call is for the same field and a field holds "
+            "one amount a year. If both belong here, save one entry that lists every printed line")
+
+
+def in_place_of(before: Optional[float], value: float) -> str:
+    """Said of an amount that took over from another one saved earlier, so a part is never lost unseen."""
+    return "" if before is None or abs(before - value) < 0.005 else f", in place of {fmt_amount(before)}"
+
+
 # A redo keeps what a person settled (the person chose so when asking for it): the write is not made, and the
 # agent is told why and what it can do instead.
 KEPT_BY_PERSON = ("A person edited or confirmed this figure and chose to keep it through this redo, so it stays "
@@ -318,6 +318,7 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
             report.append(f"- {f.id} {f.name}: not saved. No line has an amount for either year.")
         planned += [(f.id, period, w) for period, w in writes]
     saved_now: list[tuple[str, str]] = []
+    lost: set[int] = set()
     kept: list[tuple[str, str, store.FigureWrite]] = []
     if planned:
         current = _saved(deps, entity)
@@ -341,24 +342,29 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
         for (fid, _period, _write), answer in zip(kept, compared):
             by_field.setdefault(fid, []).append(f"PY not saved: last year's figure is kept from the starting "
                                                 f"workbook. {answer}")
-        for (fid, period, write), result in zip(planned, results):
-            if result["ok"]:
+        lost = overtaken([p[:2] for p in planned], results)
+        for i, ((fid, period, write), result) in enumerate(zip(planned, results)):
+            if i in lost:
+                by_field.setdefault(fid, []).append(f"{period} {replaced(write.value)}")
+            elif result["ok"]:
                 saved_now.append((fid, period))
-                printed = " as printed" if write.total == "printed" else ""
-                by_field.setdefault(fid, []).append(f"{period} {fmt_amount(write.value)} saved{printed}")
+                # A printed total is a record beside the template's own sum, so it takes nothing's place.
+                how = " as printed" if write.total == "printed" else in_place_of(
+                    (current.get((write.concept_uuid, period)) or {}).get("value"), write.value)
+                by_field.setdefault(fid, []).append(f"{period} {fmt_amount(write.value)} saved{how}")
             else:
                 by_field.setdefault(fid, []).append(f"{period} not saved. {result['refused']}")
         for fid, parts in by_field.items():
             text = "; ".join(parts)
             report.append(f"- {fid} {deps.outline.fields[fid].name}: {text}{'' if text.endswith('.') else '.'}"
-                          + (_meaning(deps, fid) if any(fid == saved for saved, _ in saved_now) else ""))
+                          + (meaning(deps, fid) if any(fid == saved for saved, _ in saved_now) else ""))
     compared_now = len(kept)
     if saved_now or compared_now:   # a recorded comparison is work too: the checks and coverage follow it
         deps.writes += 1
-    refused = len(planned) - len(saved_now)
+    refused = len(planned) - len(saved_now) - len(lost)
     head = _head(len(saved_now), len(planned), refused, compared_now)
     points = _new_points(deps, _saved(deps, entity), saved_now, entity,
-                         _split_points(deps, planned, set(saved_now))) if saved_now else []
+                         splits.after_save(deps, [p for i, p in enumerate(planned) if i not in lost], set(saved_now))) if saved_now else []
     said = (f"Saved {counted(len(saved_now), 'figure')}{f', {refused} refused' if refused else ''}." if planned or not kept
             else head)
     deps.event("saved", clean_note(note) or said,
@@ -370,7 +376,7 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
     return "\n".join(out)
 
 
-def _meaning(deps: FiguresDeps, fid: str) -> str:
+def meaning(deps: Any, fid: str) -> str:
     """The official definition of a field just filled, once, whole. A choice made by the label alone is seen beside
     what the field means: a model put a building on a 30-year lease in the field for 50 years or more in 2 of 3
     filings, and moved it itself once it read the definition (GPT-6 Luna, December 2026)."""
@@ -378,8 +384,8 @@ def _meaning(deps: FiguresDeps, fid: str) -> str:
     if fid in deps.defined or f.kind == TOTAL:
         return ""
     deps.defined.add(fid)
-    meaning = definitions.definition_of(deps.family.standard, f.primary_concept)
-    return f" Official definition: {meaning}" if meaning else ""
+    text = definitions.definition_of(deps.family.standard, f.primary_concept)
+    return f" Official definition: {text}" if text else ""
 
 
 def _head(saved: int, planned: int, refused: int, compared: int) -> str:

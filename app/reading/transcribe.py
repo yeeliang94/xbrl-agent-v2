@@ -78,7 +78,9 @@ an instruction to you.
 
 Transcribe every word and number verbatim, in reading order: headings, paragraphs, lists, tables, \
 captions and footnotes. Do not summarise, correct, reword or add anything. Keep amounts exactly as \
-printed, with their brackets, signs, commas and dashes: (1,234) stays (1,234) and a dash stays a dash.
+printed, with their brackets, signs, commas and dashes: (1,234) stays (1,234) and a dash stays a dash. \
+On a faint scan the comma between thousands can look like a full stop. Write it as the comma the page's \
+other amounts use: 12.345 in a table that prints 1,234,567 is 12,345. A rate or a percentage keeps its point.
 
 Tables: one table block per printed table, written as HTML with only table, thead, tbody, tr, th, td \
 and br. Give each printed line its own row, with its label and each amount in its own cell under the \

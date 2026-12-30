@@ -49,6 +49,7 @@ class FiguresDeps(PageSource):
     coverage_open: Optional[list[str]] = None   # what it left unaccounted for; None until worked out
     covered: set = field(default_factory=set)   # the statements the account has lines for
     refused_finish: bool = False
+    asked_whole: set = field(default_factory=set)   # fields asked about once at the finish (`splits.ask_again`)
     finish: Optional[dict] = None
     asked: Optional[int] = None           # the scope question asked; the run stops after the tool
     # (field, period) of the figures a person chose to keep through a redo: the tools leave them as they are
@@ -80,7 +81,7 @@ class FiguresDeps(PageSource):
                 number = re.search(r"\d+", note["number"] or "")
                 for page in dict.fromkeys(b.page for b in span) if number else ():
                     own = {**self.contents[page], "blocks": [b.data for b in span if b.page == page]}
-                    self.rows_of_notes.setdefault(number[0], []).extend((page, row) for row in printed_rows(own))
+                    self.rows_of_notes.setdefault(number[0], []).extend((page, row) for row in printed_rows(own, restore_commas=True))
         wanted = [m[0] for part in re.split(r"[\s,&/]+", cited) if (m := re.match(r"\d+", part))]
         return [found for number in dict.fromkeys(wanted) for found in self.rows_of_notes.get(number, [])]
 

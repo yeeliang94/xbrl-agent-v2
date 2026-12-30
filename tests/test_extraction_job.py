@@ -201,6 +201,7 @@ def test_the_finish_check_names_every_reason_at_once(monkeypatch):
     from types import SimpleNamespace
 
     monkeypatch.setattr(checking, "account", lambda deps, **_k: [])
+    monkeypatch.setattr(checking.splits, "still_whole", lambda deps: {})
     deps = SimpleNamespace(writes=1, checked_at=0, coverage_open=["'Cash' (page 2)"], checks_open=[],
                            refused_finish=False,
                            max_steps=60, finish=None, event=lambda *a, **k: None)

@@ -240,7 +240,10 @@ def report_missing_field(ctx: RunContext[NotesDeps], fields: list[MissingField])
     out = []
     for m in fields:
         f = deps.outline.note_field(m.field)
-        if f is None:
+        if f is None and deps.outline.get(m.field):
+            out.append(f"- {m.field} holds a figure, not a note, so leave it blank; a blank needs no report. If a person "
+                       "should look at it, leave_comment asks them.")
+        elif f is None:
             out.append(f"- {m.field} is not a note field id; find the field with find_note_fields.")
         elif not f.mandatory:
             out.append(f"- {m.field} is not a required field, so leaving it empty needs no report.")

@@ -84,6 +84,7 @@ def test_a_header_row_of_years_is_not_a_printed_line():
 def _accounted(monkeypatch):
     """The account of the printed lines is taken as given on the deps."""
     monkeypatch.setattr(checking, "account", lambda deps, **_k: [])
+    monkeypatch.setattr(checking.splits, "still_whole", lambda deps: {})
 
 
 def _finish_deps(**state) -> SimpleNamespace:

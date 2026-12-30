@@ -37,6 +37,7 @@ class PrintedRow:
     years: tuple[str, ...] = ()     # the years its table's columns are headed with, left to right
     entities: tuple[str, ...] = ()  # "group" and "company" as its table's columns are headed, left to right
     note: str = ""                  # what its note column prints, such as "3" or "3(a)"
+    columns: tuple[tuple[int, str], ...] = ()   # its table's column headings, by table column
 
 
 def normalise(label: str) -> str:
@@ -77,10 +78,25 @@ def _signed(text: str) -> float:
     return -_value(text) if text.strip()[:1] in ("(", "-", "–", "−") else _value(text)
 
 
-def printed_rows(content: dict) -> list[PrintedRow]:
+_GROUPED = re.compile(r"\d,\d{3}(?!\d)")
+_POINTED = re.compile(r"[(\s-]*[1-9]\d{0,2}(?:[.,]\d{3})+[\s)]*")
+
+
+def _commas(rows: list[list[tuple[int, str]]]) -> list[list[tuple[int, str]]]:
+    """The table with its thousands commas put back where a scan shows a full stop: 480.120 in a table that prints
+    1,204,300. Read as 480 and a bit, such an amount matched nothing, and its note was taken for one with no split
+    (30 December 2026)."""
+    if not any(_GROUPED.search(c) for row in rows for _i, c in row[1:]):
+        return rows
+    return [[(i, c.replace(".", ",") if at and _POINTED.fullmatch(c) else c) for at, (i, c) in enumerate(row)]
+            for row in rows]
+
+
+def printed_rows(content: dict, restore_commas: bool = False) -> list[PrintedRow]:
     """Each table row of the page with at least one amount, top first, with the heading above it: the
     nearest label-only row of its table, else (off a statement page) the nearest heading block above the
-    table, else the page's title."""
+    table, else the page's title. `restore_commas` is for a caller that then proves the amounts add up: a true
+    decimal, such as earnings per share of 1.250, looks the same as a badly scanned comma."""
     out: list[PrintedRow] = []
     table = -1
     # A statement page's title names the statement, not a section of it: its sections are its own rows.
@@ -91,11 +107,14 @@ def printed_rows(content: dict) -> list[PrintedRow]:
             block_heading = "" if statement else block.get("text", "")
             continue
         rows = table_cells(block)
+        rows = _commas(rows) if restore_commas else rows
         table += 1
         years: tuple[str, ...] = ()
         entities: tuple[str, ...] = ()
         notes = {i for row in rows for i, cell in row if cell.strip().lower().startswith("note")}
         heading = block_heading
+        columns: dict[int, str] = {}
+        first = len(out)
         for row in rows:
             if not row:
                 continue
@@ -103,6 +122,8 @@ def printed_rows(content: dict) -> list[PrintedRow]:
             found = [(i, c) for i, c in row[1:] if i not in notes and is_amount(c)]
             amounts = [c for _i, c in found]
             if not amounts:
+                for i, c in row[1:] if len(out) == first else ():   # a heading can take several rows
+                    columns[i] = " ".join(f"{columns.get(i, '')} {c}".split())
                 named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
                 years = named if len(named) > len(years) else years
                 whose = tuple(m[0].lower() for _i, c in row[1:] if len(m := _ENTITY.findall(c)) == 1)
@@ -114,7 +135,8 @@ def printed_rows(content: dict) -> list[PrintedRow]:
                 continue
             out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts),
                                   tuple((i, _signed(c) or 0.0) for i, c in found), table, years, entities,
-                                  " ".join(c.strip() for i, c in row[1:] if i in notes)))
+                                  " ".join(c.strip() for i, c in row[1:] if i in notes),
+                                  tuple((i, c) for i, c in columns.items() if c)))
     return out
 
 

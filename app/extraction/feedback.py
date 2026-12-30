@@ -5,8 +5,8 @@ that looks wrong, a likely double booking, a catch-all filled beside empty
 dedicated fields. v1 judged signs from phrase lists; here a sign is judged
 from the template alone, through the outline's coefficients. Added in v2: a
 face row fed by the sub-sheet whose lines are all empty, and one whose lines
-add up to less or more than the report prints, and a statement line saved
-whole that a note's table splits.
+add up to less or more than the report prints. A line its note splits is in
+`splits.py`.
 """
 from __future__ import annotations
 
@@ -14,9 +14,7 @@ from typing import Mapping, Optional
 
 from app.catalog import lookup
 from app.extraction.outline import LINE, TOTAL, Outline
-from app.figures.store import FigureWrite
 from app.figures.sums import fmt_amount
-from app.reading.printed import PrintedRow
 
 PERIOD_WORDS = {"CY": "this year", "PY": "last year"}
 MAX_NAMED = 8
@@ -141,7 +139,7 @@ def face_row_point(outline: Outline, saved: Saved, fid: str, period: str) -> Opt
             f"{PERIOD_WORDS[period]}, so the face row stays blank.{kept} Save the lines nested under it.")
 
 
-def _face_row_of(outline: Outline, fid: str) -> Optional[str]:
+def face_row_of(outline: Outline, fid: str) -> Optional[str]:
     """The face row a field is nested under, or the field itself when it is one."""
     seen: set[str] = set()
     while fid and fid not in seen:
@@ -176,28 +174,6 @@ def short_face_row_point(outline: Outline, saved: Saved, fid: str, period: str) 
             "best and say why in the reason.")
 
 
-def split_point(outline: Outline, fid: str, write: FigureWrite, note_rows: list[tuple[int, PrintedRow]]
-                ) -> Optional[str]:
-    """A line of the statement saved whole on one detail line, when a table of its note (`note_rows`) prints the
-    parts that make it up side by side. Why: in a live run (29 December 2026) nearly all of an amount was filed
-    under the class that made up RM1 of it, because "no split on the face", with the note's two columns already
-    read. No check sees it: the total agrees."""
-    f, value = outline.fields[fid], abs(write.value or 0)
-    if f.kind != LINE or not value or len(write.lines or []) != 1 or _face_row_of(outline, fid) is None:
-        return None
-    for page, row in note_rows:
-        *parts, last = [a for _column, a in row.cells] or [0]
-        parts = [p for p in parts if p]
-        if len(parts) > 1 and abs(abs(last) - value) < 0.005 and abs(sum(parts) - last) < 0.005:
-            return (f"{fid} {f.name} holds the whole {fmt_amount(value)} of {write.lines[0].printed_label!r}, but "
-                    f"page {page} prints what makes it up: {row.label or 'a total'}, "
-                    f"{' + '.join(fmt_amount(p) for p in parts)}. Read that table's column headings and save each "
-                    "part, for both years, on the line that covers it. A part no line is named for goes on the "
-                    "group's 'other' line, not on a line named for something else. Keep the amount whole only when "
-                    "one line's name covers every part.")
-    return None
-
-
 def advice(outline: Outline, saved: Saved, written: list[tuple[str, str]],
            periods: tuple[str, ...]) -> list[tuple[str, str]]:
     """Points to check after a save, each with the field it is about. `written`
@@ -211,7 +187,7 @@ def advice(outline: Outline, saved: Saved, written: list[tuple[str, str]],
                 out += [(fid, p) for p in [sign_point(outline, fid, period, typed)] if p]
             out += [(fid, p) for p in double_points(outline, saved, fid, period, typed)]
         out += [(fid, p) for p in [face_row_point(outline, saved, fid, period)] if p]
-        face = _face_row_of(outline, fid)
+        face = face_row_of(outline, fid)
         if face:
             out += [(face, p) for p in [short_face_row_point(outline, saved, face, period)] if p]
     for fid in dict.fromkeys(fid for fid, _ in written):

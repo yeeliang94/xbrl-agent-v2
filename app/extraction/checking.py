@@ -21,6 +21,7 @@ from app import db
 from app.checks.comparatives_check import comparisons, open_differences
 from app.checks.framework import DEFAULT_TOLERANCE
 from app.checks.runner import all_checks, read_checks
+from app.extraction import splits
 from app.extraction.accounting import _current, account
 from app.extraction.outline import LINE
 from app.extraction.state import FiguresDeps
@@ -156,10 +157,11 @@ def finish(ctx: RunContext[FiguresDeps], report: FinishReport) -> FinishReport:
     last_step = ctx.run_step >= deps.max_steps
     only_checks = _only_checks_open(deps)
     honest = bool(report.unresolved) and (deps.refused_finish or only_checks)
-    if reasons and not honest and not last_step:
-        deps.refused_finish = True
-        deps.event("notice", "The finish was sent back: " + reasons[0])
-        raise ModelRetry("Not finished yet:\n" + "\n".join(f"- {r}" for r in reasons) + "\nFix these. If one "
+    open_now = [] if last_step else ([] if honest else reasons) + splits.ask_again(deps, report.unresolved)
+    if open_now:
+        deps.refused_finish = deps.refused_finish or bool(reasons)
+        deps.event("notice", "The finish was sent back: " + open_now[0])
+        raise ModelRetry("Not finished yet:\n" + "\n".join(f"- {r}" for r in open_now) + "\nFix these. If one "
                          "cannot be fixed because of what the report shows, finish again and list each open point "
                          "in unresolved with its reason.")
     deps.finish = {**report.model_dump(), "open_when_finished": reasons, "at_last_step": last_step and bool(reasons)}

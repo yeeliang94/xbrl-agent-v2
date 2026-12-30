@@ -22,7 +22,7 @@ from app.catalog import lookup
 from app.catalog.dimensions import CATEGORY_SHEETS, DimensionError, instance_key, numeric_category_catalog
 from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING
-from app.extraction.tools import PrintedLine
+from app.extraction.tools import PrintedLine, in_place_of, meaning, overtaken, replaced
 from app.figures import store
 from app.figures.sums import fmt_amount, money
 from app.scope.fields import STALE_SETUP, setup_changed
@@ -65,7 +65,9 @@ class NoteFigure(BaseModel):
     field: str = Field(description="The field id, such as SC-12 or RP-9.")
     category: Optional[str] = Field(default=None, description="The share class or related-party category, by its "
                                                               "member name as listed; leave it out for the total.")
-    lines: list[PrintedLine] = Field(description="The printed line or lines this figure comes from.")
+    lines: list[PrintedLine] = Field(description="The printed line or lines this figure comes from. For each year the figure is "
+                                                 "the sum of their amounts, so printed lines that share this field and "
+                                                 "category go in one entry.")
     certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field and category, and any sum.")
 
@@ -93,6 +95,17 @@ def _dimensions(deps: NotesDeps, f, category: Optional[str]) -> tuple[Optional[d
         return None, (f"{category} is not a category of this sheet; use one of "
                       + ", ".join(m.split("_", 1)[-1] for m in members) + ".")
     return {axis: member}, None
+
+
+def _held(conn, deps: NotesDeps, write: store.FigureWrite) -> Optional[float]:
+    """The amount saved now where this write goes. A category the field does not take is the store's to refuse."""
+    try:
+        key = instance_key(conn, write.concept_uuid, write.dimensions)
+    except DimensionError:
+        return None
+    row = conn.execute("SELECT value FROM figures WHERE run_id = ? AND concept_uuid = ? AND period = ? AND entity_scope = ? "
+                       "AND dimension_key = ?", (deps.run_id, write.concept_uuid, write.period, write.entity_scope, key)).fetchone()
+    return row["value"] if row else None
 
 
 def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Optional[str] = None) -> str:
@@ -133,12 +146,17 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
         with db.connect(immediate=True) as conn:
             if setup_changed(conn, deps.run_id, deps.setup_version):
                 return STALE_SETUP
+            before = [_held(conn, deps, write) for *_, write in planned]
             results = store.save_figures(conn, deps.run_id, [w for *_, w in planned], actor(deps))
-        for (f, category, period, write), result in zip(planned, results):
+        lost = overtaken([(w.concept_uuid, period, str(w.dimensions)) for *_, period, w in planned], results)
+        for i, ((f, category, period, write), old, result) in enumerate(zip(planned, before, results)):
             where = f"{f.id} {f.name}" + (f" ({category})" if category else "")
-            if result["ok"]:
+            if i in lost:
+                report.append(f"- {where}: {period} {replaced(write.value)}.")
+            elif result["ok"]:
                 saved += 1
-                report.append(f"- {where}: {period} {fmt_amount(write.value)} saved.")
+                report.append(f"- {where}: {period} {fmt_amount(write.value)} saved"
+                              f"{in_place_of(old, write.value)}.{meaning(deps, f.id)}")
             else:
                 report.append(f"- {where}: {period} not saved. {result['refused']}")
     if saved:

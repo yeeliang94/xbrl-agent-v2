@@ -124,8 +124,9 @@ TOOLS = {
              "ask_scope asks about the run's scope."),
     "numeric": ("save_figures and clear_figures save the share capital and related-party figures by field id and "
                 "category through the figure store. show_note_source, find_note_fields, show_note_fields and "
-                "lookup_definitions find a note's source and the fields' meanings. report_gap and "
-                "report_missing_field report what the report does not show. leave_comment asks a person to decide "
+                "lookup_definitions find a note's source and the fields' meanings. report_gap "
+                "reports a capture problem, and report_missing_field a required note the report does not give; a figure it "
+                "does not print stays blank. leave_comment asks a person to decide "
                 "something; ask_scope asks about the run's scope."),
 }
 

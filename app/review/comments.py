@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Optional, Sequence
 
 from app.catalog import lookup
 from app.catalog.statements import StatementType
@@ -295,6 +295,15 @@ def mark_done(conn: sqlite3.Connection, run_id: int, comment_id: int, email: str
         raise CommentRefused("Only an agent's comment is marked done.", 409)
     _set(conn, comment_id, status="done", closed_by=email)
     return get(conn, run_id, comment_id)
+
+
+def close_own(conn: sqlite3.Connection, run_id: int, agent: str, entity: str, statements: Sequence[str]) -> None:
+    """Close what `agent` left open on these statements, before it says how they stand now."""
+    marks = ", ".join("?" * len(statements))
+    for r in conn.execute(f"SELECT id FROM comments WHERE run_id = ? AND author_kind = 'agent' AND author_name = ? "
+                          f"AND status = 'open' AND COALESCE(entity_scope, ?) = ? AND statement IN ({marks})",
+                          (run_id, agent, entity, entity, *statements)).fetchall():
+        mark_done(conn, run_id, r["id"], agent)
 
 
 def mark_undone(conn: sqlite3.Connection, comment_ids: Iterable[int], email: str) -> None:

@@ -98,6 +98,7 @@ class NotesDeps(PageSource):
     asked: Optional[int] = None
     resume: Any = None                                      # how the session is taken up after an interruption
     warned: set = field(default_factory=set)
+    defined: set = field(default_factory=set)               # the figure fields whose official definition was given
     statement: str = PROSE_STATEMENT                       # leave_comment's whole-statement target
     stage: str = "notes"                                    # ask_scope's stage
     actor_name: str = NAME
