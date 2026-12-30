@@ -364,7 +364,8 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
     refused = len(planned) - len(saved_now) - len(lost)
     head = _head(len(saved_now), len(planned), refused, compared_now)
     points = _new_points(deps, _saved(deps, entity), saved_now, entity,
-                         splits.after_save(deps, [p for i, p in enumerate(planned) if i not in lost], set(saved_now))) if saved_now else []
+                         splits.after_save(deps, [p for i, p in enumerate(planned) if results[i]["ok"] and i not in lost],
+                                           set(saved_now))) if saved_now else []
     said = (f"Saved {counted(len(saved_now), 'figure')}{f', {refused} refused' if refused else ''}." if planned or not kept
             else head)
     deps.event("saved", clean_note(note) or said,

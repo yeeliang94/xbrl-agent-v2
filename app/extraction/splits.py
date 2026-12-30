@@ -45,8 +45,13 @@ def _own_lines(outline: Outline, fid: str, printed: str, parts: list[tuple[str, 
             if f.kind == LINE and face_row_of(outline, f.id) == face and spoken & _words(f.name)}
 
 
+# Words that join a heading together and name no line: "Transferred from" is not "Amount due from a director".
+_JOINING = {"amount", "from", "into", "less", "other", "over", "than", "total", "under", "with", "year"}
+
+
 def _words(text: str) -> set[str]:
-    return {w.rstrip("s") for w in re.findall(r"[a-z]{4,}", text.lower())} - {"other", "total", "less"}
+    return {w[:-1] if w.endswith("s") and not w.endswith("ss") else w
+            for w in re.findall(r"[a-z]{4,}", text.lower())} - _JOINING
 
 
 def _split(outline: Outline, fid: str, printed: str, page: int, row: str, parts: list[tuple[str, float]]) -> Optional[Split]:
@@ -72,7 +77,8 @@ def _side_by_side(outline: Outline, fid: str, printed: str, value: float, rows: 
 
 def _down_the_page(outline: Outline, fid: str, printed: str, value: float, rows: list[tuple[int, PrintedRow]]
                    ) -> Optional[Split]:
-    """Rows above a total of the value that add up to it."""
+    """Rows above a total of the value that add up to it. The column's heading goes with them: another year, or the
+    Group beside the Company, can print the same total."""
     for at, (page, total) in enumerate(rows):
         for column, amount in total.cells:
             if abs(abs(amount) - value) >= 0.005:
@@ -85,7 +91,7 @@ def _down_the_page(outline: Outline, fid: str, printed: str, value: float, rows:
                     parts.insert(0, (row.label, here))
                     summed += here
                 if len(parts) > 1 and abs(summed - amount) < 0.005:
-                    if found := _split(outline, fid, printed, page, "", parts):
+                    if found := _split(outline, fid, printed, page, dict(total.columns).get(column, ""), parts):
                         return found
                     break
     return None
@@ -167,8 +173,12 @@ def ask_again(deps: FiguresDeps, unresolved: Sequence[str]) -> list[str]:
     """The advice once more, at the finish, on each line still whole that the agent has not explained. Once only: it
     may be right to keep it whole, so this never holds a filing up."""
     out = []
+    said = " ".join(unresolved).lower()
     for fid, (write, found) in still_whole(deps).items():
-        if fid not in deps.asked_whole and not any(re.search(rf"\b{re.escape(fid)}\b", u) for u in unresolved):
+        f = deps.outline.fields[fid]   # the agent is asked to name a field to people by its label, not its id
+        explained = any(re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", said)
+                        for n in (fid, f.name, deps.outline.person_name(f)))
+        if fid not in deps.asked_whole and not explained:
             deps.asked_whole.add(fid)
             out.append(point(deps.outline, fid, write, found) + " If one line does cover every part, finish again "
                        "as it is.")

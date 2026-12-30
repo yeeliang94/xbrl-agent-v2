@@ -117,6 +117,30 @@ async def test_a_second_reading_that_cannot_start_asks_a_person_to_check(run_id,
     assert "could not start" in _unchecked(run_id) and "not compared" in _notice(run_id)
 
 
+async def test_a_restart_still_tells_of_a_reading_that_could_not_start(run_id, monkeypatch):
+    async def killed(self, *_):
+        raise asyncio.CancelledError()
+    def full(*_):
+        raise OSError("no space left")
+    monkeypatch.setattr(second, "_make_copy", full)
+    monkeypatch.setattr(second.SecondReading, "compare_with", killed)
+    with pytest.raises(asyncio.CancelledError):
+        await _run(run_id, _saves("FP-s404"), [], monkeypatch)
+    await job.run_extraction(run_id, model=script([], []))
+    assert "the server stopped" in _unchecked(run_id)
+
+
+def test_a_group_filing_says_whose_figures_were_read_only_once(run_id, monkeypatch):
+    family = second.agent.run_family
+    monkeypatch.setattr(second.agent, "run_family", lambda conn, run: SimpleNamespace(
+        entity_scopes=("Group", "Company"), variants=family(conn, run).variants))
+    with db.connect(immediate=True) as conn:
+        for entity in ("Group", "Company"):
+            second.not_compared(conn, run_id, entity, ["SOFP"], "it did not finish in time")
+    said = [c["text"] for c in _comments(run_id)]
+    assert "(Group figures)" in said[0] and "(Company figures)" in said[1]
+
+
 async def test_a_later_comparison_takes_the_place_of_the_question(run_id, monkeypatch):
     with db.connect(immediate=True) as conn:
         for _ in range(2):   # and a second miss does not ask twice

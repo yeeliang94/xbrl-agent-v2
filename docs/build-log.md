@@ -1593,3 +1593,13 @@ everywhere, so only the split check uses it; one comment covered several stateme
 split question could hold up a finish for good; a figure a person had confirmed was questioned again; the false splits
 above; and a doubt about the setup hid that nothing was compared. Not taken: showing the agent's own reason beside the
 question (its reasoning stays in the run's records).
+
+**A second review** (Codex and Gemini, on the finished change). Fixed: a column heading under a merged first cell was
+lost; "less" and joining words such as "from" counted as naming a line; the split's evidence now says which column it is
+from, since another year or the Group can print the same total; an agent that explained a line by its name was asked
+again; a refused entry could be the one checked for a split; a restart could lose that a second reading never started;
+on a Group filing, For review now says whose figures were not compared; "ABC" in a table's row is kept, as it can be a
+party's name. Not taken: asking about every amount that adds up, whatever its headings say (that is what raised the
+false alarms), and changing the related-party texts only if they are still swapped (the copied list never changes by
+itself, and a test reads both). Known limits: a note that prints both years' totals on one row, and a list with
+subtotals, are not seen as splits.

@@ -197,13 +197,36 @@ def _cash(*rows, label="Cash and bank balances", value=10000.0):
 
 def test_parts_listed_down_the_page_are_seen_when_the_template_has_a_line_for_one():
     found = _cash(["Cash in hand", "500", "400"], ["Cash at bank", "9,500", "8,600"], ["", "10,000", "9,000"])
-    assert found.parts == "Cash in hand 500 + Cash at bank 9,500" and found.fields == "s2 Cash in hand"
+    assert found.parts == "2025, Cash in hand 500 + Cash at bank 9,500" and found.fields == "s2 Cash in hand"
     # An ageing table and a movement add up the same way, but nothing in the template is named for their rows.
     assert _cash(["Not past due", "500", "400"], ["Past due", "9,500", "8,600"], ["", "10,000", "9,000"]) is None
     assert _cash(["At 1 July", "500", "400"], ["Additions", "9,500", "100"], ["At 30 June", "10,000", "500"]) is None
     # The line itself, before an allowance, is not a part of itself.
     assert _cash(["Cash in hand", "10,500", ""], ["Allowance", "(500)", ""], ["", "10,000", ""],
                  label="Cash in hand") is None
+
+
+def test_words_that_only_join_a_heading_together_name_no_line():
+    line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
+    outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Receivables", parent="",
+                                                            face_label="Receivables"),
+                                      "s2": line("s2", "Amount due from a director"), "s3": line("s3", "Balances less than a year")})
+    def split(*heads):
+        note = _page("notes", "x", _table(["", *heads, "Total"], ["2025", "150", "50", "200"]))
+        return splits.find(outline, "s3", FigureWrite("u", "CY", "Company", 200.0, [Line("Debtors", 6, 200.0)]),
+                           [(14, row) for row in printed.printed_rows(note)])
+    assert split("Transferred from stage 1", "Less: allowance for the year") is None
+    assert split("Directors", "Staff").fields == "s2 Amount due from a director"
+
+
+def test_column_headings_under_a_merged_first_cell_are_all_read():
+    page = _page("notes", "x", {"type": "table", "html": (
+        "<table><tr><th rowspan='2'></th><th colspan='3'>Carrying amounts</th></tr>"
+        "<tr><th>Machinery</th><th>Office equipment</th><th>Total</th></tr>"
+        "<tr><td>At 31 December 2021</td><td>1.200</td><td>300</td><td>1,500</td></tr></table>")})
+    [row] = printed.printed_rows(page, restore_commas=True)
+    assert dict(row.columns) == {1: "Carrying amounts Machinery", 2: "Office equipment", 3: "Total"}
+    assert row.amounts == (1200, 300, 1500)
 
 
 def test_a_comma_the_scan_shows_as_a_full_stop_is_restored_only_where_the_split_check_asks():

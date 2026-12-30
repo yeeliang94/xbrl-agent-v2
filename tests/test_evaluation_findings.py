@@ -115,6 +115,18 @@ def test_the_figures_agent_is_told_the_same_of_two_entries_for_one_field(run_id)
     assert "Saved 1 of 2" in out and "CY 1,200 not kept" in out and "CY 50 saved" in out
 
 
+def test_an_entry_that_was_refused_is_not_the_one_checked_for_a_split(run_id, monkeypatch):
+    seen = []
+    monkeypatch.setattr(tools.splits, "after_save", lambda deps, planned, saved: seen.extend(w.value for *_, w in planned) or [])
+    real = tools.store.save_figures
+    monkeypatch.setattr(tools.store, "save_figures", lambda conn, run, writes, actor: [
+        {"ok": False, "refused": "No."}, *real(conn, run, writes[1:], actor)])
+    ctx = SimpleNamespace(deps=figures_agent.build_deps(run_id, "SOFP")[0], run_step=1)
+    tools.save_figures(ctx, [FigureSave(**WHOLE), FigureSave(field="FP-s28", lines=[
+        PrintedLine(label="Machinery", page=3, cy=200)])])
+    assert seen == [200]
+
+
 # A split the agent keeps whole ----------------------------------------------------------
 
 def _saved_whole(run_id):
@@ -132,6 +144,9 @@ def test_a_line_kept_whole_is_asked_about_once_at_the_finish_and_never_holds_it_
     assert checking.finish(ctx, checking.FinishReport(summary="Done.")).unresolved == []
     explained = _saved_whole(run_id)   # one that says so by itself is not asked
     checking.finish(explained, checking.FinishReport(summary="Done.", unresolved=["FP-s28 covers both parts."]))
+    named = _saved_whole(run_id)   # people are told of a field by its name
+    name = named.deps.outline.person_name(named.deps.outline.get("FP-s28"))
+    checking.finish(named, checking.FinishReport(summary="Done.", unresolved=[f"{name} covers both parts."]))
 
 
 def test_a_line_split_since_or_settled_by_a_person_is_not_asked_about(run_id):
@@ -164,6 +179,7 @@ async def test_a_line_still_whole_when_the_agent_is_done_waits_for_a_person(run_
     ("<p>ABC Holdings Berhad is the holding company.</p>", "Kilat Sdn. Bhd.",
      ["ABC Holdings Berhad is the holding company."]),
     ("<p>ABCD Bank lends to ABC.</p>", "Kilat Sdn. Bhd.", ["ABCD Bank lends to ABC."]),
+    ("<table><tr><td>ABC</td><td>1,200</td></tr></table>", "Kilat Sdn. Bhd.", ["ABC 1,200"]),
 ])
 def test_a_stray_abc_before_a_persons_note_is_not_part_of_it(text, company, expected):
     assert [u.text for u in reference.note_units(text, company)] == expected

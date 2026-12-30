@@ -36,14 +36,14 @@ MISSING_FACT = {"standard": "The workbook does not say whether it is MFRS or MPE
 
 # "ABC" typed or left at the start of a note's text, before the note itself (round of 30 December 2026). It is no part
 # of any report, so a note that leaves it out is still complete. Only where it cannot be a name: alone in its
-# paragraph, before the note's number, or run into the first word.
+# paragraph, before the note's number, or run into the first word. In a table's row it can be a party's name.
 _STRAY = re.compile(r"\s*ABC(?=\s*$|\s*\d|[A-Z][a-z])\s*")
 
 
 def note_units(text: str, company: str) -> list[Unit]:
     """The passages of a note's text in the workbook, without a stray "ABC" in front."""
     units = html_units(text)
-    if units and not company.strip().upper().startswith("ABC") and (stray := _STRAY.match(units[0].text)):
+    if units and not units[0].row and not company.strip().upper().startswith("ABC") and (stray := _STRAY.match(units[0].text)):
         rest = units[0].text[stray.end():]
         units = [replace(units[0], text=rest), *units[1:]] if rest else units[1:]
     return units

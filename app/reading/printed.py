@@ -86,10 +86,9 @@ def _commas(rows: list[list[tuple[int, str]]]) -> list[list[tuple[int, str]]]:
     """The table with its thousands commas put back where a scan shows a full stop: 480.120 in a table that prints
     1,204,300. Read as 480 and a bit, such an amount matched nothing, and its note was taken for one with no split
     (30 December 2026)."""
-    if not any(_GROUPED.search(c) for row in rows for _i, c in row[1:]):
+    if not any(_GROUPED.search(c) for row in rows for i, c in row if i):
         return rows
-    return [[(i, c.replace(".", ",") if at and _POINTED.fullmatch(c) else c) for at, (i, c) in enumerate(row)]
-            for row in rows]
+    return [[(i, c.replace(".", ",") if i and _POINTED.fullmatch(c) else c) for i, c in row] for row in rows]
 
 
 def printed_rows(content: dict, restore_commas: bool = False) -> list[PrintedRow]:
@@ -122,8 +121,10 @@ def printed_rows(content: dict, restore_commas: bool = False) -> list[PrintedRow
             found = [(i, c) for i, c in row[1:] if i not in notes and is_amount(c)]
             amounts = [c for _i, c in found]
             if not amounts:
-                for i, c in row[1:] if len(out) == first else ():   # a heading can take several rows
-                    columns[i] = " ".join(f"{columns.get(i, '')} {c}".split())
+                # A heading can take several rows; under a merged first cell, a row's first text is a column's.
+                for i, c in row if len(out) == first else ():
+                    if i:
+                        columns[i] = " ".join(f"{columns.get(i, '')} {c}".split())
                 named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
                 years = named if len(named) > len(years) else years
                 whose = tuple(m[0].lower() for _i, c in row[1:] if len(m := _ENTITY.findall(c)) == 1)

@@ -43,6 +43,7 @@ logger = logging.getLogger(__name__)
 WAIT_SECONDS = 120.0   # how long the filing waits for it once the first agent is done
 ACTOR = "second reading"
 NAME = "Second reading"
+STOPPED = "The second reading stopped before it was done."
 
 
 def _folder() -> Path:
@@ -81,12 +82,14 @@ def not_compared(conn, run_id: int, entity: str, statements: Sequence[str], why:
     """Put statements no second reading was compared with in For review: until then only the activity said so, and a
     person took the figures for checked twice. One comment each, so comparing one later leaves the others open."""
     comments.close_own(conn, run_id, ACTOR, entity, statements)
+    family = agent.run_family(conn, run_id)
+    entities, layouts = (family.entity_scopes, family.variants) if family is not None else ((), None)
     for statement in statements:
         comments.add_agent_comment(conn, run_id, ACTOR, {
             "kind": "statement", "statement": statement, "concept_uuid": None, "period": None,
             "entity_scope": entity, "dimension_key": ""},
-            f"No second reading checked the {names_of([statement])}: {why}. The checks cannot see an amount in the wrong "
-            "field, so check which field each amount is in.")
+            f"No second reading checked the {progress.what([statement], entity, entities, layouts)}: {why}. The checks "
+            "cannot see an amount in the wrong field, so check which field each amount is in.")
 
 
 def _make_copy(run_id: int, statements: Sequence[str], version: Optional[int]) -> Path:
@@ -128,17 +131,20 @@ class SecondReading:
     async def start(self, model_id: str, model: Any, filled: Sequence[str]) -> None:
         """Take the copy, before the first agent saves anything, and start reading. Never raises: a second
         reading that cannot start is one that is not there to compare."""
+        # "statement" opens this reading's own entry in the activity, and "completed" or "stopped" ends it. It comes
+        # before the copy, so `say_interrupted` also knows of a reading that could not start.
+        await self._say("statement", f"Reading the {names_of(self.statements)} a second time, independently.",
+                        statements=list(self.statements))
         try:
             self.path = await asyncio.to_thread(_make_copy, self.run_id, self.statements, self.version)
-        except agent.StaleSetup:
-            return   # the first agent meets the same change and says so
+        except agent.StaleSetup:   # the first agent meets the same change and says so
+            await self._say("stopped", STOPPED)
+            return
         except Exception:  # noqa: BLE001
             logger.warning("Run %s: the second reading could not start.", self.run_id, exc_info=True)
             self.missed = "it could not start"
+            await self._say("stopped", "The second reading could not start.")
             return
-        # "statement" opens this reading's own entry in the activity, and "completed" or "stopped" ends it.
-        await self._say("statement", f"Reading the {names_of(self.statements)} a second time, independently.",
-                        statements=list(self.statements))
         self.task = asyncio.create_task(self._read_to_end(model_id, model, filled))
 
     async def _say(self, kind: str, message: str, **data: Any) -> None:
@@ -155,8 +161,7 @@ class SecondReading:
             ended = "completed" if outcome.status == loop.COMPLETED else ended
             return outcome
         finally:   # when it is dropped too, so its entry never looks as if it were still at work
-            await self._say(ended, "The second reading is done." if ended == "completed" else
-                            "The second reading stopped before it was done.")
+            await self._say(ended, "The second reading is done." if ended == "completed" else STOPPED)
 
     async def _read(self, model_id: str, model: Any, filled: Sequence[str]) -> loop.AgentOutcome:
         with db.on_copy(self.path):
