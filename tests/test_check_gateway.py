@@ -1,4 +1,5 @@
-"""scripts/check_gateway.py, step 3: it must send what the app sends when an answer goes back to be done again."""
+"""scripts/check_gateway.py: step 3 must send what the app sends when an answer goes back to be done again, and the
+result must be a pass only when every step the app depends on passed."""
 from __future__ import annotations
 
 import json
@@ -65,3 +66,38 @@ def test_a_busy_gateway_is_tried_again_and_an_error_never_shows_the_key_or_addre
     (_, busy, _), (_, refused, detail) = check_gateway.RESULTS
     assert busy is True and refused is False
     assert "is not known at" in detail and "a-made-up-key" not in detail and "gateway.test" not in detail
+
+
+@pytest.mark.parametrize("step", ["1", "1b", "2", "3", "3b"])
+@pytest.mark.parametrize("ok", [False, None])
+def test_the_result_fails_when_a_step_the_app_needs_did_not_pass(capsys, step, ok):
+    for name in ("1", "1b", "2", "3", "3b"):
+        check_gateway.record(name, ok if name == step else True)
+    assert check_gateway.summary() == 1
+    assert f"Result: FAIL, see step {step}\n" in capsys.readouterr().out
+
+
+def test_the_result_passes_without_the_sandbox_and_cache_steps(capsys):
+    for name in ("1", "1b", "2", "3", "3b"):
+        check_gateway.record(name, True)
+    for name in ("1c", "A1", "B1"):
+        check_gateway.record(name, False)
+    assert check_gateway.summary() == 0
+    assert "Result: PASS\n" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("claude, result", [(True, "PASS"), (False, "FAIL, see step 2")])
+def test_a_copy_without_the_app_says_which_steps_were_left_out(capsys, monkeypatch, tmp_path, claude, result):
+    monkeypatch.setattr(check_gateway, "PROJECT_ROOT", tmp_path)
+    for name, ok in (("1", True), ("1b", True), ("2", claude), ("3", None), ("3b", None)):
+        check_gateway.record(name, ok)
+    assert check_gateway.summary() == (0 if claude else 1)
+    assert f"Result: {result} (steps 3 and 3b were left out" in capsys.readouterr().out
+
+
+def test_a_step_that_was_tried_counts_wherever_the_script_sits(monkeypatch, tmp_path):
+    monkeypatch.setattr(check_gateway, "PROJECT_ROOT", tmp_path)
+    for name in ("1", "1b", "2", "3b"):
+        check_gateway.record(name, True)
+    check_gateway.record("3", False)
+    assert check_gateway.summary() == 1
