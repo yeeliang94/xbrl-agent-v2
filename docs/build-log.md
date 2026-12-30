@@ -1556,6 +1556,11 @@ off certificate checks.
 
 lxml and python-dotenv have advisories too, in parts the app does not use.
 
+**Checking the gateway** (30 December 2026). `scripts/check_gateway.py` has a step 3: the app's own agent on the gateway, with its
+first answer sent back. It fails when the gateway refuses a system message in mid-conversation. The steps for the company
+machine are in `docs/gateway-check.md`. If the answer sent back is what fails, set `supports_inline_system_prompts`
+to False in the model's profile (`app/models/factory.py`): PydanticAI then sends that text with the opening system messages.
+
 ## Five faults from the evaluation round of 30 December 2026 (branch `eval-findings`, cut from `security-hardening`)
 
 A report on the round named its causes. Each was checked against 90 saved runs and the code before anything was
