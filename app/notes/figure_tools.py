@@ -20,6 +20,7 @@ from app.utils.words import counted
 from app.agents import pages
 from app.catalog import lookup
 from app.catalog.dimensions import CATEGORY_SHEETS, DimensionError, instance_key, numeric_category_catalog
+from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING
 from app.extraction.tools import PrintedLine
 from app.figures import store
@@ -33,13 +34,21 @@ NUMERIC = ("ISSUED_CAPITAL", "RELATED_PARTY")
 
 
 def categories(standard: str, sheet: str) -> tuple[Optional[str], list[str]]:
-    """(the axis, its members) for a numeric note sheet; (None, []) for a sheet without categories."""
+    """(the axis, its members) for a numeric note sheet; (None, []) for a sheet without categories. The taxonomy's
+    own member for all of them together is left out: the sheet has no column for it, only a Total, which is the
+    figure with no category. Listed, it was chosen, and mTool got none of those amounts (GPT-6 Luna, 29 December
+    2026)."""
     suffix = CATEGORY_SHEETS.get(sheet)
     if not suffix:
         return None, []
     catalog = numeric_category_catalog(standard)
     axis = next((a for a in catalog if a.endswith(suffix)), None)
-    return axis, (catalog.get(axis, []) if axis else [])
+    return axis, ([m for m in catalog[axis] if m not in _whole(standard, axis)] if axis else [])
+
+
+def _whole(standard: str, axis: str) -> list[str]:
+    """The member that stands for every category together."""
+    return numeric_category_catalog(standard, roots_only=True).get(axis, [])
 
 
 def category_lines(standard: str) -> list[str]:
@@ -57,7 +66,7 @@ class NoteFigure(BaseModel):
     category: Optional[str] = Field(default=None, description="The share class or related-party category, by its "
                                                               "member name as listed; leave it out for the total.")
     lines: list[PrintedLine] = Field(description="The printed line or lines this figure comes from.")
-    certainty: Literal["sure", "unsure"] = "sure"
+    certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field and category, and any sum.")
 
 
@@ -77,6 +86,8 @@ def _dimensions(deps: NotesDeps, f, category: Optional[str]) -> tuple[Optional[d
     if axis is None:
         return None, f"{f.id} takes no category; leave category out."
     wanted = category.strip().split("_", 1)[-1].lower()
+    if wanted in {m.split("_", 1)[-1].lower() for m in _whole(deps.family.standard, axis)}:
+        return None, None   # every category together is the total, for a save and for a clear
     member = next((m for m in members if m.split("_", 1)[-1].lower() == wanted), None)
     if member is None:
         return None, (f"{category} is not a category of this sheet; use one of "
@@ -99,6 +110,7 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
                 problem = f"{f.id} is the note's text field, which holds words, not a figure."
             dims, bad = _dimensions(deps, f, entry.category) if f else (None, None)
             problem = problem or bad
+            category = entry.category if dims or not entry.category else "the total, which has no category"
             if problem is None and not entry.lines:
                 problem = f"{f.id}: give the printed line or lines it comes from."
             if problem is None:
@@ -113,7 +125,7 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
                     continue
                 lines = [store.Line(" ".join(line.label.split()), line.page, a, i, 1.0, f.statement)
                          for i, (line, a) in enumerate(zip(entry.lines, amounts)) if a is not None]
-                planned.append((f, entry.category, period, store.FigureWrite(
+                planned.append((f, category, period, store.FigureWrite(
                     f.concept_uuid, period, deps.entity, money(sum(a for a in amounts if a is not None)), lines,
                     dimensions=dims, certainty=entry.certainty, reason=deps.outline.readable(entry.reason))))
     saved = 0

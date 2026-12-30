@@ -140,7 +140,14 @@ export const hasValue = (row: StatementRow) => Object.values(row.cells).some((c)
  * Read from the printed wording because the figures carry no "printed as a total" mark: the agent saves which
  * template field a line goes to, and a template total (such as "Total cash and cash equivalents") often holds
  * a plain printed line ("Cash and bank balances"). It only decides the drawn weight and rule, never a figure. */
-const PRINTED_TOTAL = /^(total|net|gross|profit|loss)\b/i;
+const PRINTED_TOTAL = /^(total|net|gross|profit|loss)\b(?! (on|impairment|gains?)\b)/i;
+/** The kind a report line is drawn as. A printed line with no figure has only its wording to go by, and an amount
+ * printed with no name under a column of figures is a total. */
+const reportKind = (row: StatementRow): StatementRow["kind"] => {
+  const total = PRINTED_TOTAL.test(row.label.trim());
+  if (row.printed_only) return total || !row.label.trim() ? "total" : "line";
+  return row.kind === "total" && !total ? "line" : row.kind;
+};
 
 /** The rows as the grid draws them. Report order: the report's own section names, said once, and a line is
  * a total only where the report prints one (a template total such as "Total cash and cash equivalents" can
@@ -158,7 +165,7 @@ export function gridRows(rows: StatementRow[], order: "report" | "template", emp
         if (name && name !== section) out.push({ ...row, label: name });
         section = name || section;
       } else {
-        out.push(row.kind === "total" && !PRINTED_TOTAL.test(row.label.trim()) ? { ...row, kind: "line" } : row);
+        out.push({ ...row, kind: reportKind(row) });
       }
     }
     return out;

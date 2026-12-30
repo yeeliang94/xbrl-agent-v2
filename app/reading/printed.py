@@ -17,10 +17,13 @@ from difflib import SequenceMatcher
 from typing import Iterable, Optional
 
 from app.reading.amounts import amount_key
-from app.reading.content import table_rows
+from app.reading.content import table_cells
 
 _DASH = {"-", "–", "—", "nil"}
 _YEAR = re.compile(r"^(19\d\d|20\d\d|2100)$")   # a column heading such as 2021, not an amount
+
+_YEARS = re.compile(r"\b(?:19|20)\d\d\b")      # the year in a column heading such as "2025 RM"
+_ENTITY = re.compile(r"\b(?:group|company)\b", re.I)   # whose column a heading such as "The Group" says it is
 
 
 @dataclass(frozen=True)
@@ -29,6 +32,11 @@ class PrintedRow:
     order: int                      # its position on the page, top first
     heading: str                    # the report's heading the row sits under, or ""
     amounts: tuple[float, ...]      # the amounts printed on the row; a dash is 0
+    cells: tuple[tuple[int, float], ...] = ()   # the same amounts by table column, with the sign printed
+    table: int = 0                  # which table of the page it is in; two tables can have different columns
+    years: tuple[str, ...] = ()     # the years its table's columns are headed with, left to right
+    entities: tuple[str, ...] = ()  # "group" and "company" as its table's columns are headed, left to right
+    note: str = ""                  # what its note column prints, such as "3" or "3(a)"
 
 
 def normalise(label: str) -> str:
@@ -64,11 +72,17 @@ def _value(text: str) -> float:
     return float(key) if key else 0.0
 
 
+def _signed(text: str) -> float:
+    """The amount with the sign the page prints: brackets or a leading minus."""
+    return -_value(text) if text.strip()[:1] in ("(", "-", "–", "−") else _value(text)
+
+
 def printed_rows(content: dict) -> list[PrintedRow]:
     """Each table row of the page with at least one amount, top first, with the heading above it: the
     nearest label-only row of its table, else (off a statement page) the nearest heading block above the
     table, else the page's title."""
     out: list[PrintedRow] = []
+    table = -1
     # A statement page's title names the statement, not a section of it: its sections are its own rows.
     statement = (content or {}).get("kind") == "statement"
     block_heading = "" if statement else (content or {}).get("title", "")
@@ -76,25 +90,44 @@ def printed_rows(content: dict) -> list[PrintedRow]:
         if block.get("type") == "heading":
             block_heading = "" if statement else block.get("text", "")
             continue
-        rows = table_rows(block)
-        notes = {i for row in rows for i, cell in enumerate(row) if cell.strip().lower().startswith("note")}
+        rows = table_cells(block)
+        table += 1
+        years: tuple[str, ...] = ()
+        entities: tuple[str, ...] = ()
+        notes = {i for row in rows for i, cell in row if cell.strip().lower().startswith("note")}
         heading = block_heading
         for row in rows:
             if not row:
                 continue
-            label = " ".join(row[0].split())
-            amounts = [c for i, c in enumerate(row[1:], start=1) if i not in notes and is_amount(c)]
+            label = " ".join(row[0][1].split())
+            found = [(i, c) for i, c in row[1:] if i not in notes and is_amount(c)]
+            amounts = [c for _i, c in found]
             if not amounts:
+                named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
+                years = named if len(named) > len(years) else years
+                whose = tuple(m[0].lower() for _i, c in row[1:] if len(m := _ENTITY.findall(c)) == 1)
+                # "Group 2025 | Group 2024 | Company 2025 | ..." is the order "Group | Company" of a merged heading.
+                whose = tuple(w for i, w in enumerate(whose) if not i or w != whose[i - 1])
+                entities = whose if len(whose) > len(entities) else entities
                 if label:
                     heading = label
                 continue
-            out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts)))
+            out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts),
+                                  tuple((i, _signed(c) or 0.0) for i, c in found), table, years, entities,
+                                  " ".join(c.strip() for i, c in row[1:] if i in notes)))
     return out
 
 
 def holds(row: PrintedRow, amount: Optional[float]) -> bool:
     """Whether the row prints this amount, either sign."""
     return amount is not None and any(abs(abs(p) - abs(amount)) < 0.005 for p in row.amounts)
+
+
+def only_row_holding(rows: Iterable[PrintedRow], amounts: Iterable[Optional[float]]) -> Optional[PrintedRow]:
+    """The one row that prints every one of these amounts, nil left out; None when no row or several do."""
+    wanted = [a for a in amounts if a]
+    found = [row for row in rows if wanted and all(holds(row, a) for a in wanted)]
+    return found[0] if len(found) == 1 else None
 
 
 def find_row(rows: Iterable[PrintedRow], label: str, amounts: Iterable[Optional[float]]) -> Optional[PrintedRow]:
@@ -119,3 +152,20 @@ def find_row(rows: Iterable[PrintedRow], label: str, amounts: Iterable[Optional[
         if best_score is None or score > best_score:
             best, best_score = row, score
     return best
+
+
+def locate(rows_of: dict[int, list[PrintedRow]], page: int, label: str, amounts: Iterable[Optional[float]]
+           ) -> Optional[tuple[int, PrintedRow]]:
+    """The page and printed row a saved line stands for on a statement's pages: by its wording on its own page,
+    else by amounts only one row there prints (an equity balance is often named after its column), else on
+    another of the pages by both. One answer for coverage and for As printed, so they agree on what is left."""
+    amounts = list(amounts)
+    here = rows_of.get(page, [])
+    row = find_row(here, label, amounts) or only_row_holding(here, amounts)
+    if row is not None:
+        return page, row
+    for other, rows in rows_of.items():
+        row = find_row(rows, label, amounts) if other != page else None
+        if row is not None and any(holds(row, a) for a in amounts if a):
+            return other, row
+    return None

@@ -158,7 +158,7 @@ export const FigureRow = memo(
     return (
       <tr className={rowClass || undefined}>
         <th scope="row" className={labClass}>
-          {hasLine ? (
+          {hasLine && !row.printed_only ? (
             <button type="button" className="lab-btn" onClick={() => actions.current.onLine?.(row)}>
               {text}
             </button>
@@ -169,6 +169,14 @@ export const FigureRow = memo(
         {cells.map((cell) => {
           const hintId = `${hintPrefix}-${index}-${cell.key}`;
           const typing = editing?.key === cell.key;
+          if (row.printed_only)
+            return (
+              <td key={cell.key} className={cell.className}>
+                <div className="cell-btn cell-text">
+                  <span>{hang(cell.text)}</span>
+                </div>
+              </td>
+            );
           return (
             <td key={cell.key} className={cell.className} data-at={`${index}|${cell.key}`}>
               {typing && (

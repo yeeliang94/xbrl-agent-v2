@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import type { Statement } from "../../api";
 import { entityHeads } from "./FigureTable";
@@ -35,6 +35,20 @@ describe("Statement table", () => {
     expect(cols).toHaveLength(5);
     expect(cols[0].style.width).toBe("");
     expect(cols.slice(1).map((c) => c.style.width)).toEqual(["9%", "9%", "9%", "9%"]);
+  });
+
+  it("shows a printed line with no figure of its own as text, and the arrow keys pass over it", () => {
+    const [first, ...rest] = sofp.rows.filter((r) => r.kind !== "heading");
+    const cell = { ...Object.values(first.cells)[0], figure_id: null, value: 52416903, part: null };
+    const printed = { ...first, concept_uuid: null as unknown as string, printed_only: true, status: null, label: "Trade and other receivables", cells: Object.fromEntries(sofp.columns.map((c) => [c.key, cell])) };
+    grid({ ...sofp, rows: [first, printed, ...rest] });
+    const row = screen.getByRole("rowheader", { name: "Trade and other receivables" }).closest("tr") as HTMLElement;
+    expect(within(row).getAllByText("52,416,903")).toHaveLength(sofp.columns.length);
+    expect(within(row).queryByRole("button")).toBeNull();
+    const above = (row.previousElementSibling as HTMLElement).querySelectorAll<HTMLButtonElement>("td button")[0];
+    above.focus();
+    fireEvent.keyDown(above, { key: "ArrowDown" });
+    expect((row.nextElementSibling as HTMLElement).contains(document.activeElement)).toBe(true);
   });
 
   it("names the statement's table and makes each line's name its row's header", () => {

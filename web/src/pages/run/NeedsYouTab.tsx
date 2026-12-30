@@ -2,7 +2,7 @@ import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { slideRows } from "../../swap";
 import { Skeleton } from "../../components/Skeleton";
 import { Hint, hintFor } from "../../components/Hint";
-import { errorMessage, type FigurePlace, type NeedsYou, type NeedsYouItem } from "../../api";
+import { errorMessage, type AlikeLine, type FigurePlace, type NeedsYou, type NeedsYouItem } from "../../api";
 import { Button } from "../../components/Button";
 import { Status } from "../../components/Status";
 
@@ -55,22 +55,30 @@ export interface NeedsYouTabProps {
   busy: boolean;
   /** Opens the item's figure. */
   onOpen: (place: FigurePlace, options?: OpenOptions) => void;
-  onAcceptAlike: () => Promise<void>;
+  /** Accepts the alike lines on screen. */
+  onAcceptAlike: (lines: AlikeLine[]) => Promise<void>;
   /** Escape: nothing selected. */
   onClear?: () => void;
   /** Some items are shown elsewhere on screen (the failed checks, on the Checks page). */
   others?: boolean;
 }
 
-function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boolean; onOpen: NeedsYouTabProps["onOpen"]; onAccept: () => Promise<void> }) {
-  const [open, setOpen] = useState(false);
+/** The lines filed under another name, each beside its field, so what Accept all accepts is always in view. Why
+ * the agent chose the field shows on hover or keyboard focus. */
+function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boolean; onOpen: NeedsYouTabProps["onOpen"]; onAccept: NeedsYouTabProps["onAcceptAlike"] }) {
+  const hints = useId();
+  const lines = item.lines ?? [];
   const [error, setError] = useState("");
+  const [accepting, setAccepting] = useState(false);
   async function accept() {
     setError("");
+    setAccepting(true);
     try {
-      await onAccept();
+      await onAccept(lines);
     } catch (failure) {
       setError(errorMessage(failure));
+    } finally {
+      setAccepting(false);
     }
   }
   return (
@@ -79,15 +87,25 @@ function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boo
         <span className="nyi-title">{item.title}</span>
         <Status kind="neutral">{reason(item)}</Status>
       </div>
-      {open && (
-        <div className="alike">
-          {item.lines?.map((line) => (
-            <button key={line.figure_id} type="button" className="alike-line" onClick={() => onOpen(line)}>
-              <span>{line.printed_label}</span>
-            </button>
-          ))}
+      <div className="alike">
+        <div className="alike-head">
+          <span>Line in report</span>
+          <span>Filed as</span>
         </div>
-      )}
+        {lines.map((line, i) => (
+          <div key={line.figure_id}>
+            <button type="button" className="alike-line" onClick={() => onOpen(line)} {...(line.reason ? hintFor(`${hints}-${i}`) : {})}>
+              <span>{line.printed_label}</span>
+              <span>{line.field_label}</span>
+            </button>
+            {line.reason && (
+              <Hint id={`${hints}-${i}`} kind="card">
+                <span>{line.reason}</span>
+              </Hint>
+            )}
+          </div>
+        ))}
+      </div>
       <div className="bar">
         {error && (
           <span className="error" role="alert">
@@ -95,11 +113,8 @@ function Alike({ item, busy, onOpen, onAccept }: { item: NeedsYouItem; busy: boo
           </span>
         )}
         <span className="spacer" />
-        <Button variant="quiet" aria-expanded={open} onClick={() => setOpen(!open)}>
-          {open ? "Hide" : "Show each"}
-        </Button>
         {!busy && (
-          <Button onClick={accept}>
+          <Button disabled={accepting} onClick={accept}>
             Accept all
           </Button>
         )}

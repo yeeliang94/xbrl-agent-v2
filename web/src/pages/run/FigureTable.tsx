@@ -61,7 +61,8 @@ function move(event: KeyboardEvent<HTMLTableSectionElement>, onClear?: () => voi
   else if (event.key === "ArrowRight") target = cell.nextElementSibling;
   else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
     let next = (event.key === "ArrowUp" ? row.previousElementSibling : row.nextElementSibling) as HTMLTableRowElement | null;
-    while (next?.classList.contains("hd")) next = (event.key === "ArrowUp" ? next.previousElementSibling : next.nextElementSibling) as HTMLTableRowElement | null;
+    // Headings and printed lines with no figure of their own hold nothing to choose.
+    while (next && !next.querySelector("button")) next = (event.key === "ArrowUp" ? next.previousElementSibling : next.nextElementSibling) as HTMLTableRowElement | null;
     target = next?.cells[(cell as HTMLTableCellElement).cellIndex];
   } else return;
   const button = target?.querySelector<HTMLButtonElement>("button");
@@ -183,7 +184,7 @@ export function FigureTable({ columns, rows, first, caption, labels, ruled, fina
     const now = latestRows.current;
     const index = now.findIndex((r) => lineOf(r) === lineOf(edit.row));
     let next = index + 1;
-    while (then === "down" && index >= 0 && next < now.length && now[next].kind === "heading") next += 1;
+    while (then === "down" && index >= 0 && next < now.length && (now[next].kind === "heading" || now[next].printed_only)) next += 1;
     const target = then === "down" && index >= 0 && next < now.length ? buttonAt(next, column.key) : null;
     requestAnimationFrame(() => {
       if (current.current !== null) return;

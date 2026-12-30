@@ -42,6 +42,10 @@ def candidate_lines(deps: NotesDeps) -> list[str]:
                          if (s := match_score(n["title"], f.label, " ".join(f.path), meaning)) > MIN_SCORE),
                         key=lambda x: -x[0])[:CANDIDATES]
         out.append(f"- Note {n['number'] or '(no number)'} {n['title']}:")
+        if n.get("opening"):
+            out.append("    not on the list a person confirmed: the report prints these words before the first note, with "
+                       "no heading. Choose by what they say, and give the note a title that says it.")
+            continue
         for _, fid, f, meaning in scored:
             short = meaning if len(meaning) <= tools.MAX_MEANING else meaning[:tools.MAX_MEANING - 1] + "…"
             out.append(f"    {fid} ({NOTE_TEMPLATES[f.template]}) {f.label}" + (f": {short}" if short else ""))

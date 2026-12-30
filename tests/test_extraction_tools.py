@@ -40,6 +40,15 @@ def test_advice_is_given_once_per_field_until_its_value_changes(deps):
     assert point in _save(deps, "FP-s147", 31)           # the value changed: said again
 
 
+def test_a_filled_field_is_answered_with_its_whole_official_definition_once(deps):
+    first = _save(deps, "FP-s17", 1200)
+    assert "FP-s17 Building on short term leasehold land: CY 1,200 saved. Official definition: Report the value" in first
+    assert "an unexpired period of less than fifty years." in first      # the deciding words stand at the very end
+    assert "Official definition" not in _save(deps, "FP-s17", 1300)
+    tools.lookup_definitions(SimpleNamespace(deps=deps), ["FP-s16"])
+    assert "Official definition" not in _save(deps, "FP-s16", 5)         # it was looked up already
+
+
 def test_only_the_lines_no_saved_figure_stands_for_are_left_to_explain(deps):
     ctx = SimpleNamespace(deps=deps, run_step=1)
     tools.save_figures(ctx, [FigureSave(field="FP-s28", lines=[PrintedLine(label="Plant and equipment", page=2,

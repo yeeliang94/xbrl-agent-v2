@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { api, errorMessage, type Fill, type StartingWorkbook } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
+import { Count } from "../../components/Count";
 import { Status } from "../../components/Status";
 import { PlacementsCheck } from "./PlacementsCheck";
 import { POLL_MS } from "./useRunData";
@@ -33,7 +34,7 @@ const LOOKING_POLL_MS = 3000;
  * from which another template can be chosen. A run with a starting workbook fills that workbook, so
  * nothing is chosen (step 10g).
  */
-export function FillDialog({ runId, open, onClose }: { runId: number; open: boolean; onClose: () => void }) {
+export function FillDialog({ runId, open, waiting: forReview = 0, empty = 0, onClose }: { runId: number; open: boolean; waiting?: number | null; empty?: number | null; onClose: () => void }) {
   const [file, setFile] = useState<File | null>(null);
   const [fill, setFill] = useState<Fill | null>(null);
   const [sending, setSending] = useState(false);
@@ -149,6 +150,25 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
       {error}
     </p>
   );
+  // What a person has not settled yet: a workbook can be filled as a draft, but never without saying so.
+  const left = (forReview !== 0 || empty !== 0) && (
+    <dl className="fill-counts">
+      {forReview !== 0 && (
+        <>
+          <dt>For review</dt>
+          <dd>{forReview === null ? "Loading" : <Count value={forReview} attention />}</dd>
+        </>
+      )}
+      {empty !== 0 && (
+        <>
+          <dt>Required fields left empty</dt>
+          <dd>
+            {empty === null ? "Loading" : <Count value={empty} attention />}
+          </dd>
+        </>
+      )}
+    </dl>
+  );
   const picker = (
     <input ref={input} type="file" hidden accept=".xlsx,.xlsm" aria-label="mTool template" onChange={(e) => choose(e.target.files?.[0])} />
   );
@@ -233,6 +253,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
             </>
           )}
         </dl>
+        {left}
         {looking(fill) && <Status kind="working">Looking for places in the template</Status>}
         {fill.investigation === "failed" && (
           <div className="fill-failure" role="alert">
@@ -309,6 +330,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
           <span>{starting.filename}</span>
           {filling ? <Status kind="working">Filling</Status> : <span className="meta">Starting workbook</span>}
         </div>
+        {left}
         {fill?.job_status === "failed" && (
           <div className="fill-failure" role="alert">
             <Status kind="failure">Fill failed</Status>
@@ -346,6 +368,7 @@ export function FillDialog({ runId, open, onClose }: { runId: number; open: bool
           </Button>
         )}
       </div>
+      {left}
       {picker}
       {fill?.job_status === "failed" && (
         <div className="fill-failure" role="alert">

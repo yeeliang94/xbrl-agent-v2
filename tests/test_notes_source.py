@@ -289,3 +289,11 @@ async def test_a_note_neither_placed_nor_reported_waits_for_a_person_until_it_is
     assert len(_waiting(run_id, "unplaced_note")) == 1
     _place(run_id, ["p23b0-p23b2"])
     assert _waiting(run_id, "unplaced_note") == [] and _waiting(run_id) == []
+
+
+def test_text_shown_in_part_says_so_and_short_text_is_shown_whole():
+    long = "The Company leases offices. " * 40
+    [shown] = source.describe(source.Block(1, 0, words(long)))
+    assert f"[the first 400 of {len(long.strip())} characters]" in shown
+    assert "…" not in shown
+    assert source.describe(source.Block(1, 1, words("Offices."))) == ["p1b1 paragraph: Offices."]

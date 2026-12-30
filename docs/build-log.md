@@ -1291,3 +1291,158 @@ Seven comments, all checked against the code. In the app:
   can be wrong, and the full heading is the better evidence.
 
 The kit's part is in section 15 of `docs/evaluation-plan.md`.
+
+## Review safety (29 December 2026)
+
+A live run on Haiku showed four ways a person could miss something. The app held the right information each time and
+did not pass it on.
+
+- **Accept all approved a wrong figure.** The list now shows each line beside the field it was filed in, with the
+  agent's reason on hover. Accept all settles only the lines on screen, as they were
+  when read (by revision), and the toast has Undo. An agent that wants a
+  person to confirm a figure is told to mark it unsure, because a doubt written only in the reason was missed.
+- **A line whose note splits it was filed whole.** When a statement line is saved whole on one detail line, and a
+  note's table prints parts that add up to it, the save now names the page and the parts. It is advice, not a refusal.
+- **As printed left lines out.** It was built from saved figures alone. It now also shows the statement's other printed
+  lines from the page's transcription, as printed and not editable (`app/figures/printed_only.py`). The statement's own
+  pages come first, then the notes. A closing balance in changes in equity shows under its printed name.
+- **Company information printed above note 1 was reported missing.** The notes list is made from headings, and those
+  words had none. They now lead the list, so they are shown, placed and accounted for like any note.
+- **The fill window** says how many items are still for review and how many required fields are empty,
+  reported or not. It does not stop the fill.
+- **Known limits:** a saved line still shows the template's sign, which can differ from the printed one. A printed row
+  of the changes in equity that no figure was saved for is still not shown.
+
+**Live check on Haiku.** Six runs on the near-final agent code: Doc 2 four times (the last two after the split advice was
+reworded) and Doc 1 twice. Profit or loss, comprehensive income, cash flows and changes in equity matched the answer keys on
+all six, and so did both Doc 1 balance sheets. Doc 2's balance sheet matched on two of four: the other two filed renovation
+under office equipment, fixture and fittings. Both times it had its own item in For review and was not in Accept all.
+Company information was placed on every run. After the pages are read, a run
+cost $0.12 to $0.15, against $0.15 before, so the fixes made no real difference to cost.
+
+- **The split advice helps but does not settle it.** One agent followed it, one ignored it, and one split the line by
+  itself and still chose office fittings for renovation. That is a judgement about the field, so it stays with the reviewer.
+- **For review is not shorter:** 17 to 25 items a run, against 15 before on Doc 2. The first wording of when to be unsure
+  made agents flag far too much. It now asks for doubt only when another field or amount is as likely.
+- **Filled workbooks** for one run of each document had no problems in the Mac checker. Not opened in mTool on Windows.
+
+**Review:** big tier, with five specialists, Codex and an independent checker. 19 findings, none false. Fixed, apart from
+the limits above; split advice reading only side-by-side tables; and undo recalculating once per figure (about 0.17 seconds).
+
+## GPT-6 Luna against Haiku (29 December 2026)
+
+The same code and two documents, with every agent on GPT-6 Luna: Doc 1 twice and Doc 2 twice, no failed calls.
+
+| | Haiku (6 runs) | Luna (4 runs) |
+|---|---|---|
+| Doc 2 balance sheet matches the key | 2 of 4 | 2 of 2 |
+| Doc 1 balance sheet matches the key | 2 of 2 | 0 of 2 |
+| Doc 1 profit or loss matches the key | 2 of 2 | 1 of 2 |
+| Other statements | all match | all match |
+| Items for review | 17 to 25 | 22 to 31 |
+| Extraction time | 2:06 to 3:24 | 3:54 to 4:30 |
+| Cost after the pages are read | $0.12 to $0.15 | $0.09 to $0.11 |
+
+- **Amounts were right; the misses are the field chosen.** Two of the three on Doc 1 had an item in For review. The third, a
+  building filed as long term leasehold though the land note prints a 30-year lease, was marked sure and flagged nowhere.
+- **Related parties on Doc 1:** both runs saved the amounts under the total for all related parties. The template has no cell
+  for that member, so in the run that was filled four current-year amounts did not reach the workbook. The fill receipt says so; For review does not.
+- **False "cut off" items:** two on each Doc 2 run and seven on each Doc 1 run. `source._short` shows long blocks as 400
+  characters and "…", without saying the whole block is copied. Luna took that for missing text. The notes are complete.
+- **A line break inside a paragraph** came through from the page reading as a literal `<br>` in one Doc 1 note.
+- **Better than Haiku:** Luna placed the three notes to the cash flow statement on Doc 1, which Haiku left out.
+
+One filled workbook for each document had no problems in the Mac checker. None of these are fixed yet.
+
+## Adversarial review by Codex and Gemini (29 December 2026)
+
+Both reviewed the branch and, separately, diagnosed the Luna misses from the facts alone. Both said "Fix first". Each
+finding was checked against the code, and against the saved filings where the data could show it.
+
+**Fixed, with tests:**
+- **As printed:** a merged cell, or a table whose headings give the years in another order, could put an amount under the
+  wrong year. Columns now count merged cells, two years never share a column, and differing year headings stop the guess.
+  Neither layout occurs on a saved statement page. A printed line holding only dashes is now shown.
+- **Words before note 1** were dropped when the page had no title and a table or list stood among them. 370 of 1,484
+  saved notes pages have no title.
+- **Split advice** now looks only at lines saved from a statement page, and adds the note's amounts with their signs.
+- **Accept all** takes a printed line whole or not at all. Undo is refused once someone has confirmed a line since.
+- **Fill window** says "Loading" until the count of empty required fields is known.
+
+**Not changed:** fields a person chose to leave empty are not counted as empty, on purpose. With notes switched off, the
+required note fields are still counted, because the workbook does lack them. A printed line such as "Loss allowance" is
+drawn in a total's weight; no figure changes. On a page two statements share, a line between them can be left out of both:
+2 lines on 91 saved shared pages. As printed still works out its rows from saved figures, not from the report's own tables.
+
+**On Luna:** both agree that it is mainly the app, not the prompt. New from Gemini and confirmed: `Outline.catch_all` only
+matches names that begin with "Other", so "Revenue from sale of other goods" never gets the "check for a dedicated field"
+advice. Not fixed yet, with the rest of the Luna list.
+
+All 469 saved statement views are the same before and after.
+
+## The five causes behind the Luna misses (30 December 2026)
+
+Owner: "Fix the five causes. Fix them, rerun all three reports on both models; add no new hints."
+
+| Cause | Fix |
+|---|---|
+| Lease field chosen by its label | The softer line in the figures instructions ("when torn") is gone. A field just filled is answered once with its official definition, as `place_note` already does. |
+| Related-party total with no cell | The member for all categories together is no longer listed. If an agent names it, the figure is saved, and cleared, as the total. |
+| False "cut off" reports | Shortened text says "[the first 400 of N characters]", for the notes agent, the reports agent and the Reviewer. |
+| A typed `<br>` in a note | Turned into a line break where a block is copied into a note, so pages already read need no new reading. |
+| "Other goods" advice skipped | The advice and the review list share one rule, `lookup.is_catch_all`: "other" anywhere in the name, except where it ends a list ("Wages, salaries and others"). |
+
+**The definition is new text, so it was tried both ways.** With only the instruction changed, Luna still filed the
+30-year lease as long term (1 run). Its second reading looked the definition up and corrected itself. With the definition
+in the save result, both Doc 1 filings are right, and three of the four readings behind them ended in the right field. It
+is the official wording with no advice, about 3,000 to 4,000 tokens a reading.
+
+Twelve final runs, each report twice on each model, no failed calls, $1.59 in all:
+
+| | Haiku | Luna |
+|---|---|---|
+| Doc 1 balance sheet matches the key | 2 of 2 | 1 of 2 |
+| Doc 2 balance sheet | 0 of 2 | 0 of 2 |
+| Doc 3 balance sheet | 0 of 2 | 0 of 2 |
+| Doc 1 profit or loss | 2 of 2 | 1 of 2 |
+| Every other statement | all match | all match |
+| Items for review | 10 to 24 | 18 to 30 |
+| Extraction time | 1:55 to 2:30 | 3:35 to 5:14 |
+| Cost, pages read in the run | $0.17 to $0.19 | $0.10 to $0.12 |
+
+- **All five causes are gone from the twelve runs:** no building in the wrong lease field, no current-year related-party
+  amount left out of a workbook, no "cut off" report, no `<br>`, and the "other goods" advice fires.
+- **What still differs is the field, never the amount.** Doc 3: the amount due from a related company is filed as other, not
+  trade, in all four runs. Doc 2: Haiku keeps renovation with office equipment; Luna files an RM1 computer line under
+  software and hardware. Doc 1 on Luna: plant and machinery in one run, and in the other the revenue under other goods
+  after one of its two readings ignored the advice.
+- **Shown for review:** all of these except Luna's RM1 line on Doc 2 in one run.
+- **Doc 2 scored lower than before** (Haiku 2 of 4, Luna 2 of 2 on 29 December). Haiku chose the field on its first save,
+  before any definition was shown, and kept it after. In one Luna run the RM1 line was split out after definitions had
+  been shown, so an effect there cannot be ruled out. Two runs a model are too few to tell this from chance.
+- All twelve filled workbooks had no problems in the Mac checker. Not opened in mTool on Windows.
+
+**Review:** big tier: three reviewers covering six briefs, Codex and an independent checker. Fixed: clearing the related-party
+total, the "other" rule catching named fields and dropping dedicated ones from the advice, a `<br>`-only paragraph failing its page, and wording that
+claimed the source was complete. **Left:** a definition repeats across the cells of one equity row; a figure saved under the
+old member in an earlier run cannot be cleared by an agent (none in the owner's data); names ending "and other X" are no
+longer listed for review by the catch-all rule (1 line in the saved filings).
+
+## Greptile and Codex on the review safety pull request (30 December 2026)
+
+Four findings, all valid and fixed.
+
+| Finding | Fix |
+|---|---|
+| A page of cells each claiming 100 rows by 100 columns held the server for a minute on every opening | Merged cells are followed as stretches of columns, not position by position: 0.05 seconds. Same result on 1,776 saved tables and 20,000 random ones. |
+| Accept all could confirm this year's figure alone when last year's was cleared or marked unsure since the person looked | A line with any figure that changed or left the list since is not accepted, not even in part. |
+| "As printed" could show Company amounts under Group when a second table swaps the two | In a filing with both, a table takes another's column order only when both name the Group and the Company in the same order. Otherwise its unsaved lines are left out. |
+| The "a note splits this" advice could come from another account's note with the same amount | Only the tables of the note whose number is printed beside the line are looked at. A line that cites no note gets no such advice. |
+
+All 573 saved statement screens are unchanged. On saved filings the advice still comes for every line whose cited note
+splits it, and no longer for uncited lines and totals, or for one line whose match was in another account's note. No
+Group filing has been read live.
+
+**Review:** one independent reviewer on the fixes, before the push. Three required findings, all fixed: the note was
+first found by its pages, which two notes often share; the Reviewer had lost the advice; and a table with no headings
+still took the first table's order.

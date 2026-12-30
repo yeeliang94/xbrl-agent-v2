@@ -196,7 +196,7 @@ describe("Run screen", () => {
   it("leaves the arrow keys alone inside an alike group", async () => {
     mockFetch(routes());
     render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show each" }));
+    await screen.findByRole("button", { name: "Accept all" });
     fireEvent.keyDown(within(document.querySelector(".alike") as HTMLElement).getByRole("button", { name: /Cash and bank balances/ }), { key: "ArrowDown" });
     expect(tab("For review")).toHaveAttribute("aria-selected", "true");
     expect(screen.queryAllByRole("button", { pressed: true })).toHaveLength(0);
@@ -279,13 +279,22 @@ describe("Run screen", () => {
     slot.remove();
   });
 
-  it("shows each alike line and accepts them all at once", async () => {
-    const fetch = mockFetch(routes({}, { "POST /api/runs/1/needs-you/alike/accept": { body: { items: needs.items.slice(0, 2), passed: 215 } } }));
-    render(<RunPage runId={1} user={admin} />);
-    fireEvent.click(await screen.findByRole("button", { name: "Show each" }));
-    expect(within(document.querySelector(".alike") as HTMLElement).getByRole("button", { name: /Cash and bank balances/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Accept all" }));
-    await waitFor(() => expect(posts(fetch, "/api/runs/1/needs-you/alike/accept")).toHaveLength(1));
+  it("shows each alike line beside its field, accepts what is shown and takes it back with Undo", async () => {
+    const left = { items: needs.items.slice(0, 2), passed: 215 };
+    const fetch = mockFetch(routes({}, {
+      "POST /api/runs/1/needs-you/alike/accept": { body: { ...left, accepted: { 7: 901 } } },
+      "POST /api/runs/1/needs-you/alike/undo": { body: needs },
+    }));
+    render(<ToastProvider><RunPage runId={1} user={admin} /></ToastProvider>);
+    const accept = await screen.findByRole("button", { name: "Accept all" });
+    const line = within(document.querySelector(".alike") as HTMLElement).getByRole("button", { name: /Cash and bank balances/ });
+    expect(line).toHaveTextContent("Cash and cash equivalents");
+    expect(document.getElementById(line.getAttribute("interestfor")!)).toHaveTextContent("The note calls it cash.");
+    fireEvent.click(accept);
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/needs-you/alike/accept")).toEqual([{ seen: { 7: 3 } }]));
+    expect(await screen.findByText("1 line accepted.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(posts(fetch, "/api/runs/1/needs-you/alike/undo")).toEqual([{ accepted: [901] }]));
   });
 
   it("says nothing needs you while the agent extracts", async () => {

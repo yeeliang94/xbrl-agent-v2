@@ -344,6 +344,9 @@ export interface StatementRow {
   certainty: "sure" | "unsure";
   reason: string;
   edited: boolean;
+  /** As printed: a line of the page that no saved figure stands for, shown as printed with nothing to edit. Its
+   * fields (`concept_uuid`, `sheet`, `row`) are null. */
+  printed_only?: boolean;
   /** As printed: the other fields this printed line fills, shown once under the first. */
   other_fields?: { concept_uuid: string | null; field_label: string; places?: Record<string, string> }[];
   entity_scope?: EntityScope | null;
@@ -552,6 +555,10 @@ export interface AlikeLine extends FigurePlace {
   figure_ids: number[];
   printed_label: string;
   field_label: string;
+  /** The agent's one line on why this field, each year's when they differ. */
+  reason: string;
+  /** Each figure's revision as listed, by its id: what the person has seen. */
+  revisions: Record<string, number>;
 }
 
 export type NeedsYouItem = FigurePlace & {

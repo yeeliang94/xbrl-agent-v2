@@ -41,6 +41,13 @@ def _reviewer_ctx(round_id: int):
     return SimpleNamespace(deps=deps)
 
 
+def test_the_reviewer_reads_the_notes_the_figures_agent_does(signed_in):
+    run_id = reviewed_run(signed_in)
+    comment_on(signed_in, run_id, "FP-s28")
+    reviewer = _reviewer_ctx(_round(signed_in, run_id)["id"]).deps
+    assert reviewer.notes and reviewer.notes == figures_agent.build_deps(run_id, "SOFP")[0].notes
+
+
 def test_a_move_refused_for_its_second_year_saves_nothing(signed_in):
     run_id = reviewed_run(signed_in)
     save(run_id, "FP-s28", "PY", 1000, "Plant and equipment")

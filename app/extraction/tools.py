@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 from difflib import SequenceMatcher
-from typing import Literal, Optional
+from typing import Literal, Optional, Sequence
 
 from pydantic import BaseModel, Field
 from pydantic_ai import RunContext
@@ -24,10 +24,12 @@ from app.scope.fields import STALE_SETUP, setup_changed, statement_words
 from app.catalog import definitions
 from app.extraction import feedback, outline_text
 from app.extraction.grid import Column, Row
+from app.extraction.instructions import UNSURE
 from app.extraction.outline import HEADING, TOTAL
 from app.extraction.state import NAME, FiguresDeps
 from app.figures import store
 from app.figures.sums import fmt_amount, money
+from app.reading.printed import find_row, printed_rows
 from app.starting import comparatives
 
 AGENT = store.Actor("agent", NAME)
@@ -52,10 +54,12 @@ def _saved(deps: FiguresDeps, entity: Optional[str] = None) -> dict[tuple[str, s
         return store.current_figures(conn, deps.run_id, entity or deps.entity)
 
 
-def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], entity: str = "") -> list[str]:
-    """The advice after a save, each point once per field and entity until that field's value changes."""
+def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], entity: str = "",
+                more: Sequence[tuple[str, str]] = ()) -> list[str]:
+    """The advice after a save and `more` (field, point), each point once per field and entity until that field's
+    value changes."""
     out = []
-    for fid, point in feedback.advice(deps.outline, saved, written, deps.periods):
+    for fid, point in [*feedback.advice(deps.outline, saved, written, deps.periods), *more]:
         uuid = deps.outline.fields[fid].concept_uuid
         now = tuple(((saved.get((uuid, p)) or {}).get("value"), (saved.get((uuid, p)) or {}).get("stated_value"))
                     for p in deps.periods)
@@ -65,6 +69,23 @@ def _new_points(deps: FiguresDeps, saved: dict, written: list[tuple[str, str]], 
         deps.advised[key] = now
         out.append(point)
     return list(dict.fromkeys(out))
+
+
+def _split_points(deps: FiguresDeps, planned: list[tuple[str, str, store.FigureWrite]],
+                  saved: set[tuple[str, str]]) -> list[tuple[str, str]]:
+    """(field, point) for a line of the statement just saved whole that the note printed beside it breaks down. One
+    year is enough to look. A line saved from a note is already a part of its face line."""
+    out: dict[str, str] = {}
+    for fid, period, write in planned:
+        if (fid, period) in saved and fid not in out and {n.page for n in write.lines or []} <= set(deps.statement_pages):
+            lines = write.lines or []
+            face = find_row(printed_rows(deps.contents.get(lines[0].page) or {}), lines[0].printed_label,
+                            [write.value]) if lines else None
+            # Another account's note can print the same amount, so only the note this line cites is looked at.
+            point = feedback.split_point(deps.outline, fid, write, deps.note_rows(face.note)) if face else None
+            if point:
+                out[fid] = point
+    return list(out.items())
 
 
 def _unknown(deps: FiguresDeps, fid: str) -> str:
@@ -202,6 +223,7 @@ def lookup_definitions(ctx: RunContext[FiguresDeps], queries: list[str]) -> str:
         f = deps.outline.get(query) or deps.outline.get(query.split(" ", 1)[0])   # "FP-s139 Trade ..." too
         if f is not None:
             text = definitions.definition_of(standard, f.primary_concept)
+            deps.defined.add(f.id)
             out.append(f"{f.id} {f.name}: {text or 'no official definition is recorded for this field.'}")
             continue
         found = definitions.search(standard, query)
@@ -236,7 +258,7 @@ class FigureSave(BaseModel):
                                   "checks compare it with the template's own sum. It is a record only: "
                                   "mTool works every total out with its formula, so a total's amount is "
                                   "filed only through the lines under it.")
-    certainty: Literal["sure", "unsure"] = "sure"
+    certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field, and the arithmetic of any sum.")
 
 
@@ -328,13 +350,15 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
                 by_field.setdefault(fid, []).append(f"{period} not saved. {result['refused']}")
         for fid, parts in by_field.items():
             text = "; ".join(parts)
-            report.append(f"- {fid} {deps.outline.fields[fid].name}: {text}{'' if text.endswith('.') else '.'}")
+            report.append(f"- {fid} {deps.outline.fields[fid].name}: {text}{'' if text.endswith('.') else '.'}"
+                          + (_meaning(deps, fid) if any(fid == saved for saved, _ in saved_now) else ""))
     compared_now = len(kept)
     if saved_now or compared_now:   # a recorded comparison is work too: the checks and coverage follow it
         deps.writes += 1
     refused = len(planned) - len(saved_now)
     head = _head(len(saved_now), len(planned), refused, compared_now)
-    points = _new_points(deps, _saved(deps, entity), saved_now, entity) if saved_now else []
+    points = _new_points(deps, _saved(deps, entity), saved_now, entity,
+                         _split_points(deps, planned, set(saved_now))) if saved_now else []
     said = (f"Saved {counted(len(saved_now), 'figure')}{f', {refused} refused' if refused else ''}." if planned or not kept
             else head)
     deps.event("saved", clean_note(note) or said,
@@ -344,6 +368,18 @@ def save_for(deps: FiguresDeps, figures: list[FigureSave], note: Optional[str] =
     if points:
         out += ["Points to check (advice, not refusals):"] + [f"- {p}" for p in points]
     return "\n".join(out)
+
+
+def _meaning(deps: FiguresDeps, fid: str) -> str:
+    """The official definition of a field just filled, once, whole. A choice made by the label alone is seen beside
+    what the field means: a model put a building on a 30-year lease in the field for 50 years or more in 2 of 3
+    filings, and moved it itself once it read the definition (GPT-6 Luna, December 2026)."""
+    f = deps.outline.fields[fid]
+    if fid in deps.defined or f.kind == TOTAL:
+        return ""
+    deps.defined.add(fid)
+    meaning = definitions.definition_of(deps.family.standard, f.primary_concept)
+    return f" Official definition: {meaning}" if meaning else ""
 
 
 def _head(saved: int, planned: int, refused: int, compared: int) -> str:

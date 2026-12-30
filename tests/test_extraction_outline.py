@@ -254,3 +254,25 @@ def test_a_saved_amount_the_page_does_not_print_accounts_for_nothing():
     printed = coverage.printed_lines({6: PAGE}, [6])
     written, left = coverage.from_figures(printed, [coverage.SavedLine("CE-9-R", "Dividends payable", 6, 999)])
     assert left == printed and written[0].label == "Dividends payable"
+
+
+@pytest.mark.parametrize("label, expected", [
+    ("Other current trade receivables", True), ("*Revenue from sale of other goods", True),
+    ("Miscellaneous payables due to non-controlling interests", True), ("Sundry debtors", True),
+    ("Trade and other receivables", False), ("Other comprehensive income, net of tax", False),
+    ("Expenses other than finance costs", False), ("Wages, salaries and others", False),
+    ("Dividend, other income", False), ("Long term leasehold land", False)])
+def test_a_catch_all_is_known_by_other_anywhere_in_its_name(label, expected):
+    assert lookup.is_catch_all(label) is expected
+
+
+def test_the_catch_all_advice_reads_the_whole_name_and_still_names_every_dedicated_field():
+    run_id = make_run((("SOPL", "Function"),))
+    with db.connect() as conn:
+        outline = ol.build(conn, lookup.run_family(conn, run_id))
+
+    def advice(fid):
+        return "\n".join(feedback.points(outline, _saved(outline, {(fid, "CY"): 5.0}), [(fid, "CY")], ("CY", "PY")))
+    assert "PL-s15 Revenue from sale of other goods is filled while the dedicated fields beside it" in advice("PL-s15")
+    assert "PL-s111 Wages, salaries and others" in advice("PL-s120")      # the likeliest right field is still named
+    assert "is filled while the dedicated fields" not in advice("PL-s111")

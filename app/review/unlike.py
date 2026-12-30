@@ -17,16 +17,9 @@ from typing import Optional
 from app.catalog import lookup
 from app.figures import views
 
-# "Other" inside these names a real thing, not a catch-all.
-_NAMES = re.compile(r"\b(?:other comprehensive|trade and other|other than)\b")
-
 
 def plain(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", " ", (text or "").lower()).strip()
-
-
-def _other(label: str) -> bool:
-    return re.search(r"\bothers?\b", _NAMES.sub(" ", plain(label))) is not None
 
 
 class Lines:
@@ -46,6 +39,6 @@ class Lines:
     def to_check(self, concept: lookup.Concept, printed_label: str, page: int) -> bool:
         if plain(printed_label) == plain(concept.plain_label):
             return False
-        if _other(concept.plain_label) and not _other(printed_label):
+        if lookup.is_catch_all(concept.plain_label) and not lookup.is_catch_all(printed_label):
             return True
         return page in self.pages.get(concept.template_id, ()) and concept.sheet != self.main.get(concept.template_id)

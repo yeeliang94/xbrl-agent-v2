@@ -21,6 +21,7 @@ from app import db
 from app.catalog import definitions
 from app.catalog.note_fields import NoteField
 from app.catalog.statements import NOTE_TEMPLATES
+from app.extraction.instructions import UNSURE
 from app.extraction.tools import _match as match_score
 from app.notes import coverage, source, store
 from app.notes.state import NotesDeps
@@ -238,7 +239,7 @@ class Placement(BaseModel):
                                                      "the issued capital text field. Code refuses it elsewhere. A "
                                                      "split note's opening paragraph at the start of each part needs "
                                                      "no double.")
-    certainty: Literal["sure", "unsure"] = "sure"
+    certainty: Literal["sure", "unsure"] = Field(default="sure", description=UNSURE)
     reason: str = Field(default="", description="One line: why this field.")
 
 

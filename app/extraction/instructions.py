@@ -32,6 +32,9 @@ BRIEF = ("what you found and what the person should look at; the page and the fi
 
 # What belongs in a person's review list, given to every agent that can add to it. Agents used to comment on settled
 # choices, blanks the report explains and signs saved on purpose, and the few real questions were lost among them.
+UNSURE = ("unsure when you could be wrong in a way that changes the filing: another field or amount is as likely, and "
+          "the report does not settle it. A person checks each one by hand, so a choice the report supports is sure, "
+          "with the choice explained in the reason. A reason that asks a person to confirm something is unsure.")
 ASKING = ("A comment asks the person to decide something, and it costs their time, so leave one only when their "
           "answer could change what is filed, and say what they are deciding. What you settled belongs in the "
           "figure's reason, where it is read beside the figure: why this field, a sign saved the way the template "
@@ -84,9 +87,9 @@ them apart. Place a line where the report prints it, judged by its position agai
 subtotals (current or non-current, for example), not by its wording.
 - Classify an item by what it is, not by what its wording resembles or where it happens to sit. Follow \
 the report's own stated treatment of an item, and map entity-specific names by meaning.
-- Use a dedicated field only when its definition covers the item; look the definition up when torn \
-between fields. "Other" is a conclusion reached after a search: when one missing fact would decide a \
-dedicated field, look for it in the notes and policies first, and say in the reason what you looked for.
+- Use a dedicated field only when its definition covers the item. "Other" is a conclusion reached after \
+a search: when one missing fact would decide a dedicated field, look for it in the notes and policies \
+first, and say in the reason what you looked for.
 - Where fields differ by one qualifier only (a lease's unexpired term, the counterparty, trade or \
 non-trade, current or non-current), the definition says what decides it. Look the definitions up, find \
 that fact in the notes, and let the fact decide, whatever the line is called.
@@ -107,7 +110,7 @@ keep the face figure whole in the field that covers it as a whole, and say in th
 is incomplete.
 - Every printed amount ends on a line. In mTool only lines are typed; totals, face rows included, are worked \
 out by its formulas, so an amount kept only on a total shows here but never reaches the filing. Where the \
-report gives one amount that the template splits further (land and buildings together, for example), do not \
+report, its notes included, gives one amount that the template splits further (land and buildings together, for example), do not \
 leave it off because no line matches it exactly: put it whole on the line that covers it best, and say in the \
 reason that the report does not split it.
 

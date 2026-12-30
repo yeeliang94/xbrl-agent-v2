@@ -282,7 +282,7 @@ def test_needs_you_lists_checks_unsure_figures_agent_comments_and_alike_lines_in
     with db.connect() as conn:
         conn.execute("UPDATE figures SET sign_question = 0 WHERE id = ?", (alike["lines"][0]["figure_id"],))
 
-    after = signed_in.post(f"/api/runs/{run_id}/needs-you/alike/accept").json()
+    after = signed_in.post(f"/api/runs/{run_id}/needs-you/alike/accept", json={"seen": alike["lines"][0]["revisions"]}).json()
     assert "alike" not in [i["kind"] for i in after["items"]]
     assert next(i for i in after["items"] if i["kind"] == "unsure")["figure_id"] == unsure["figure_id"]
     with db.connect() as conn:
@@ -434,7 +434,8 @@ def test_a_comment_naming_no_category_is_answered_once_every_category_is(signed_
 
 
 def test_one_line_in_two_categories_is_two_questions():
-    line = {"concept_uuid": "u", "entity_scope": "Company", "printed_label": "Management fee"}
+    line = {"concept_uuid": "u", "entity_scope": "Company", "printed_label": "Management fee", "reason": "",
+            "revision": 1}
     found = needs_you._by_line([{**line, "figure_id": 1, "period": "CY", "dimension_key": "a"},
                                 {**line, "figure_id": 2, "period": "CY", "dimension_key": "b"},
                                 {**line, "figure_id": 3, "period": "PY", "dimension_key": "a"}])

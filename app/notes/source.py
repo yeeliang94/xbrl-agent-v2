@@ -97,6 +97,9 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
              if b.data.get("type") in ("heading", "paragraph") and not _continued(b.data)]
     out: list[Optional[tuple[int, int]]] = []
     for note in notes:
+        if note.get("opening"):   # found by where it stands, not by a heading
+            out.append(tuple(note["opening"]))
+            continue
         best = title = None
         for b in lines:
             named = _named(b.data, note)
@@ -110,6 +113,36 @@ def starts(contents: dict[int, dict], notes: list[dict]) -> list[Optional[tuple[
             best = min(best or rank, rank)
         out.append(title if title and best[2] > note["first_page"] else best[2:] if best else None)
     return out
+
+
+OPENING_TITLE = "Text before the first note"
+
+
+def with_opening(contents: dict[int, dict], notes: list[dict]) -> list[dict]:
+    """The notes list, led by the words the notes print before the first listed note, when there are any.
+
+    A report often opens its notes with a paragraph on the company itself, with no number or heading. The list is
+    made from headings, so those words were in no note: nothing asked where they belong, and the required
+    corporate information field was reported missing in 17 of 30 saved Haiku filings of one report (29 December
+    2026). As an entry of the list they are shown, placed and accounted for like any note."""
+    at = starts(contents, notes)
+    first = min((a for a in at if a), default=None)
+    # A listed note whose heading was not found may hold these words itself.
+    if first is None or any(a is None and n["first_page"] <= first[0] for a, n in zip(at, notes)):
+        return notes
+    headers, before = page_headers(contents), []
+    for page in range(first[0], 0, -1):
+        if (contents.get(page) or {}).get("kind") != "notes":
+            break
+        before[:0] = [b for b in reading_order(contents, page, page) if (page, b.index) < first and b.id not in headers]
+    named = _words((contents[before[0].page] or {}).get("title", "")) if before else ""
+    title = [i for i, b in enumerate(before) if named and b.page == before[0].page
+             and _words(b.data.get("text", "")) == named]
+    before = before[max(title, default=-1) + 1:]   # the letterhead and the page's own title stand above the words
+    if not any(b.data.get("type") != "heading" for b in before):
+        return notes
+    return [{"number": "", "title": OPENING_TITLE, "first_page": before[0].page, "last_page": before[-1].page,
+             "opening": (before[0].page, before[0].index)}, *notes]
 
 
 def note_spans(contents: dict[int, dict], notes: list[dict], page_count: int) -> list[list[Block]]:
@@ -135,9 +168,11 @@ def shown(span: list[Block], note: dict) -> list[Block]:
     return [b for i, b in enumerate(span) if i < MAX_BLOCKS or b.page <= note["last_page"]]
 
 
-def _short(text: str) -> str:
+def short(text: str, limit: int = MAX_TEXT) -> str:
+    """The words, or their start with a plain statement that the rest is there. A bare "…" was reported to people
+    as text cut off in the filing, on 9 paragraphs of two complete reports (GPT-6 Luna, 29 December 2026)."""
     text = " ".join((text or "").split())
-    return text if len(text) <= MAX_TEXT else text[:MAX_TEXT - 1] + "…"
+    return text if len(text) <= limit else f"{text[:limit]} [the first {limit} of {len(text)} characters]"
 
 
 def describe(block: Block) -> list[str]:
@@ -145,16 +180,16 @@ def describe(block: Block) -> list[str]:
     data = block.data
     kind = data.get("type")
     if kind in ("heading", "paragraph"):
-        return [f"{block.id} {kind}: {_short(data.get('text', ''))}"]
+        return [f"{block.id} {kind}: {short(data.get('text', ''))}"]
     if kind == "list":
         items = data.get("items", [])
-        return [f"{block.id} list of {len(items)} item(s):"] + [f"    - {_short(i)}" for i in items]
+        return [f"{block.id} list of {len(items)} item(s):"] + [f"    - {short(i)}" for i in items]
     if kind == "table":
         grid = table_grid(data.get("html", ""))
         width = len(grid.rows[0]) if grid.rows else 0
         lines = [f"{block.id} table, {len(grid.rows)} rows x {width} columns:"]
         for n, row in enumerate(grid.rows, 1):
-            lines.append(f"    row {n}: " + " | ".join(_short(c) or "·" for c in row))
+            lines.append(f"    row {n}: " + " | ".join(short(c) or "·" for c in row))
         return lines
     return [f"{block.id} {kind}"]
 

@@ -153,17 +153,26 @@ def _table(block: dict, source: Source) -> Table:
 
 # Blocks ----------------------------------------------------------------------
 
+_BREAK_TAG = re.compile(r"[ \t]*<br\s*/?>[ \t]*", re.I)
+
+
+def _words(text: str) -> str:
+    """A block's plain words. A line break the Reader typed as a tag is a real one, or it is filed as "<br>"."""
+    return _BREAK_TAG.sub("\n", text)
+
+
 def copy_block(block: dict, page: int, index: int) -> NoteBlock:
     """One block of a page's content as a note block, with the plain look."""
     source = Source(page=page, block=index)
     bid = block_id(page, index)
     kind = block.get("type")
     if kind == "heading":
-        return Heading(id=bid, source=source, level=min(3, max(1, int(block.get("level") or 2))), text=block["text"])
+        return Heading(id=bid, source=source, level=min(3, max(1, int(block.get("level") or 2))),
+                       text=_words(block["text"]))
     if kind == "paragraph":
-        return Paragraph(id=bid, source=source, text=block["text"])
+        return Paragraph(id=bid, source=source, text=_words(block["text"]))
     if kind == "list":
-        return ListBlock(id=bid, source=source, items=[ListItem(text=item) for item in block.get("items", [])])
+        return ListBlock(id=bid, source=source, items=[ListItem(text=_words(item)) for item in block.get("items", [])])
     if kind == "table":
         return _table(block, source)
     raise ValueError(f"Block {index} on page {page} is of an unknown kind.")

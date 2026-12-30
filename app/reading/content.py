@@ -45,6 +45,11 @@ def clean_text(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
+def _span(value: Optional[str]) -> int:
+    """How many rows or columns a cell covers. No statement or note is 100 wide, so a wild number stops there."""
+    return min(int(value), 100) if (value or "").isdigit() and int(value) else 1
+
+
 class _TableReader(HTMLParser):
     """Checks table HTML and rebuilds it with only table structure. Collects
     each row's cell texts as it goes."""
@@ -55,6 +60,8 @@ class _TableReader(HTMLParser):
         self.stack: list[str] = []
         self.problems: list[str] = []
         self.rows: list[list[str]] = []
+        self.spans: list[list[tuple[int, int]]] = []   # each kept cell's (rowspan, colspan), as `rows`
+        self._span = (1, 1)
         self._cell: Optional[list[str]] = None
         self.tables = 0
 
@@ -74,10 +81,12 @@ class _TableReader(HTMLParser):
             self.tables += 1
         if tag == "tr":
             self.rows.append([])
+            self.spans.append([])
         if tag in ("td", "th"):
             if not self.stack or self.stack[-1] != "tr":
                 self.problems.append(f"Each <{tag}> must sit directly inside a <tr>.")
             self._cell = []
+            self._span = tuple(_span(dict(attrs).get(name)) for name in ("rowspan", "colspan"))
         kept = []
         for name, value in attrs:
             if name in _CELL_ATTRS and tag in ("td", "th"):
@@ -98,6 +107,7 @@ class _TableReader(HTMLParser):
         if tag in ("td", "th") and self._cell is not None:
             if self.rows:
                 self.rows[-1].append(clean_text("".join(self._cell)))
+                self.spans[-1].append(self._span)
             self._cell = None
         self.out.append(f"</{tag}>")
 
@@ -262,6 +272,33 @@ def blank_page() -> dict:
 
 def table_rows(block: dict) -> list[list[str]]:
     return read_table(block.get("html", ""))[1] if block.get("type") == "table" else []
+
+
+def table_cells(block: dict) -> list[list[tuple[int, str]]]:
+    """Each row's cells as (column, text), counting the columns that merged cells cover."""
+    if block.get("type") != "table":
+        return []
+    reader = _TableReader()
+    reader.feed(block.get("html", ""))
+    reader.close()
+    # Merged cells still running are kept as whole stretches of columns, (first, end, last row), never position by
+    # position: a page of cells each claiming 100 rows by 100 columns held the server for a minute.
+    out: list[list[tuple[int, str]]] = []
+    running: list[tuple[int, int, int]] = []
+    for r, (row, spans) in enumerate(zip(reader.rows, reader.spans)):
+        running = sorted(m for m in running if m[2] >= r)
+        at, passed, cells, started = 0, 0, [], []
+        for text, (down, across) in zip(row, spans):
+            while passed < len(running) and running[passed][0] <= at:
+                at = max(at, running[passed][1])
+                passed += 1
+            cells.append((at, text))
+            if down > 1:
+                started.append((at, at + across, r + down - 1))
+            at += across
+        running += started
+        out.append(cells)
+    return out
 
 
 def plain_text(content: dict) -> str:

@@ -14,13 +14,14 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from typing import Optional
+from types import SimpleNamespace
+from typing import Optional, Sequence
 
 from app.catalog import lookup
 from app.catalog.statements import StatementType
 from app.checks.framework import DEFAULT_TOLERANCE
 from app.checks.runner import read_checks
-from app.figures import store
+from app.figures import printed_only, store
 from app.documents.store import NoDocument
 from app.figures.sums import add_up
 from app.reading import printed, store as reading_store
@@ -153,19 +154,33 @@ def statement_view(conn: sqlite3.Connection, run_id: int, statement: str, order:
     failing = {c["target_concept_uuid"] for c in read_checks(conn, run_id)
                if c["status"] == "failed" and c["target_concept_uuid"]}
     matrix = any(c.matrix_col for c in concepts.values())
+    pages, shared = _own_pages(conn, run_id, stmt)
+    rows_of = _printed_rows(conn, run_id, figures, pages) if order == "report" else {}
     if matrix:
-        columns, rows = _matrix(family, concepts, figures, failing, order)
+        columns, rows = _matrix(family, concepts, figures, failing, order, rows_of, pages)
     elif order == "template":
         columns, rows = _columns(family), _template_rows(conn, family, template_id, concepts, figures, failing)
     else:
-        columns, rows = _columns(family), _report_rows(family, concepts, figures, failing,
-                                                       _printed_rows(conn, run_id, figures))
-    saved = conn.execute("SELECT pages_json FROM run_statements WHERE run_id = ? AND statement = ?",
-                         (run_id, stmt.value)).fetchone()
-    pages = json.loads(saved["pages_json"]) if saved and saved["pages_json"] else []
+        columns, rows = _columns(family), _report_rows(family, concepts, figures, failing, rows_of, pages, shared)
     return {"run_id": run_id, "statement": stmt.value, "variant": family.variants.get(stmt),
             "template_id": template_id, "order": order, "columns": columns, "rows": rows, "pages": pages,
             "sheets": _sheets(conn, template_id, concepts)}
+
+
+def _own_pages(conn: sqlite3.Connection, run_id: int, stmt: StatementType
+               ) -> tuple[list[int], dict[int, tuple[bool, bool]]]:
+    """The pages setup recorded for the statement and, for those another statement is printed on too, whether one
+    comes before and after this one there, in the order a report prints its statements."""
+    pages = {r["statement"]: json.loads(r["pages_json"] or "[]") for r in conn.execute(
+        "SELECT statement, pages_json FROM run_statements WHERE run_id = ?", (run_id,))}
+    order = [s.value for s in StatementType]
+    shared = {}
+    for page in pages.get(stmt.value, []):
+        others = [order.index(s) for s, own in pages.items() if s != stmt.value and page in own]
+        if others:
+            here = order.index(stmt.value)
+            shared[page] = (min(others) < here, max(others) > here)
+    return pages.get(stmt.value, []), shared
 
 
 def main_sheet(conn, template_id: str) -> Optional[str]:
@@ -217,10 +232,11 @@ def _template_rows(conn, family, template_id, concepts, figures, failing) -> lis
     return rows
 
 
-def _printed_rows(conn: sqlite3.Connection, run_id: int, figures: dict) -> dict[int, list[printed.PrintedRow]]:
-    """The printed rows of every page the figures cite, from the page transcriptions. A run with no
-    transcription (an Excel or Word source, or one not read yet) has none, and the saved order is used."""
-    pages = {line["page"] for figure in figures.values() for line in figure["lines"]}
+def _printed_rows(conn: sqlite3.Connection, run_id: int, figures: dict, own: list[int]
+                  ) -> dict[int, list[printed.PrintedRow]]:
+    """The printed rows of the statement's own pages and every page the figures cite, from the page
+    transcriptions. A run with no transcription (an Excel or Word source, or one not read yet) has none, and the saved order is used."""
+    pages = {line["page"] for figure in figures.values() for line in figure["lines"]} | set(own)
     try:
         contents = reading_store.page_contents(conn, run_id, pages)
     except NoDocument:
@@ -228,8 +244,11 @@ def _printed_rows(conn: sqlite3.Connection, run_id: int, figures: dict) -> dict[
     return {page: printed.printed_rows(content) for page, content in contents.items()}
 
 
-def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | None = None) -> list[dict]:
-    """One row per printed line, in the order the report prints them, under the report's own headings.
+def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | None = None, own: Sequence[int] = (),
+                 shared: Optional[dict[int, tuple[bool, bool]]] = None) -> list[dict]:
+    """One row per printed line, in the order the report prints them, under the report's own headings: the
+    statement's `own` pages first, then the note pages its figures cite. A line of its own pages that no figure
+    stands for is shown too, marked `printed_only` (`app/figures/printed_only.py`).
 
     Each saved line is placed back on its row of the page's transcription, matched by its label and its
     amounts: the row's position orders it, the row's own wording labels it, and the heading printed above
@@ -260,9 +279,16 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
             entry["cells"][f"{scope}:{period}"] = cell
             entry["amounts"].append(line["amount"])
     lines: dict[tuple, dict] = {}
+    matches: list[printed_only.Match] = []
+    statement_rows = {p: rows_of.get(p, []) for p in own}
     for (page, print_order, printed_label, uuid), entry in grouped.items():
-        found = printed.find_row(rows_of.get(page, []), printed_label, entry["amounts"])
+        if page in own:
+            at = printed.locate(statement_rows, page, printed_label, entry["amounts"])
+            page, found = at or (page, None)
+        else:
+            found = printed.find_row(rows_of.get(page, []), printed_label, entry["amounts"])
         if found is not None:
+            matches += [(page, found, key, cell["printed"]) for key, cell in entry["cells"].items()]
             # A total printed with no label is shown by the field it fills; its source label stays the saved
             # one, never words the report lacks.
             place = (page, 0, found.order)
@@ -275,8 +301,15 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
         slot = lines.setdefault(place, {**shown, "page": page, "print_order": print_order, "entries": []})
         slot["entries"].append(entry)
     columns = _columns(family)
+    layout = printed_only.table_columns(statement_rows, matches, [c["key"] for c in columns])
+    for page, row in printed_only.left_over(rows_of, own, shared or {}, matches):
+        shown = printed_only.amounts(row, layout.get((page, row.table), {}))
+        if any(v is not None for v in shown.values()):   # the years of a table's columns can stay unknown
+            lines[(page, 0, row.order)] = {"label": row.label, "source": row.label, "heading": row.heading,
+                                           "page": page, "entries": [], "row": row, "shown": shown}
     rows, section = [], None
-    for place, slot in sorted(lines.items(), key=lambda kv: (*kv[0][:3], min(e["seen"] for e in kv[1]["entries"]))):
+    for place, slot in sorted(lines.items(), key=lambda kv: (
+            bool(own) and kv[0][0] not in own, *kv[0][:3], min((e["seen"] for e in kv[1]["entries"]), default=0))):
         entries = sorted(slot["entries"], key=lambda e: (
             _sheet_rank(e["concept"].sheet)[0], -e.get("held", 0),
             printed.normalise(e["concept"].plain_label) != printed.normalise(slot["source"]),
@@ -286,6 +319,9 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
             section = heading
             rows.append(_row("heading", heading, heading, {}, failing, concept_uuid=None, sheet=None, row=None,
                              page=page, print_order=None, printed_label=heading))
+        if not entries:
+            rows.append(_printed_row(slot, columns, failing))
+            continue
 
         def row_of(entry: dict) -> dict:
             c = entry["concept"]
@@ -305,6 +341,16 @@ def _report_rows(family, concepts, figures, failing, rows_of: dict[int, list] | 
 
         rows.extend(_one_row_per_line([row_of(e) for e in entries], failing))
     return rows
+
+
+def _printed_row(slot: dict, columns: list[dict], failing: set[str]) -> dict:
+    """A printed line with no figure of its own: its amounts as the page prints them, and nothing to edit."""
+    no_field = SimpleNamespace(concept_uuid=None, writable=False, is_total=False)
+    cells = {c["key"]: {**_cell(None, no_field), "value": slot["shown"].get(c["key"]),
+                        "printed": slot["shown"].get(c["key"])} for c in columns}
+    return _row("line", slot["label"], slot["label"], cells, failing,
+                concept_uuid=None, sheet=None, row=None, page=slot["page"], print_order=slot["row"].order,
+                printed_label=slot["label"], other_fields=[], printed_only=True)
 
 
 def _grid_row_label(saved: list[tuple[str, str]], template_label: str) -> Optional[str]:
@@ -367,7 +413,8 @@ def _one_row_per_line(rows: list[dict], failing: set[str]) -> list[dict]:
     return shown
 
 
-def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list[dict]]:
+def _matrix(family, concepts, figures, failing, order, rows_of: dict[int, list] | None = None,
+            own: Sequence[int] = ()) -> tuple[list[dict], list[dict]]:
     """The equity statement: one block of rows per entity and period, a column per component."""
     cols = sorted({(c.matrix_col, c.matrix_col_label) for c in concepts.values() if c.matrix_col},
                   key=lambda c: (len(c[0]), c[0]))
@@ -383,7 +430,8 @@ def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list
     for scope in family.entity_scopes:
         for period in family.periods:
             title = f"{scope}, {_PERIOD_WORDS[period].lower()}" if family.level == "group" else _PERIOD_WORDS[period]
-            block = []
+            located = (0, -1)   # the furthest printed row this block has reached
+            block, added_up = [], []   # added_up: rows found by their amounts, with no line saved
             for row_number in sorted(by_row):
                 members = {c.matrix_col: c for c in by_row[row_number]}
                 first = by_row[row_number][0]
@@ -405,17 +453,35 @@ def _matrix(family, concepts, figures, failing, order) -> tuple[list[dict], list
                         saved.append((line["printed_label"], col["label"]))
                         if page is None:
                             page, print_order = line["page"], line["print_order"]
-                as_printed = _grid_row_label(saved, first.plain_label)
-                if order == "report" and as_printed is None:
-                    continue
                 # A grid row is a total when its first component is added up (the Total
                 # column is a formula on every row).
                 leading = members[min(members, key=lambda col: (len(col), col))]
-                block.append(_row("total" if leading.is_total else "line",
-                                  as_printed if order == "report" else first.plain_label, first.plain_label, cells,
-                                  failing, concept_uuid=None, sheet=first.sheet, row=row_number, page=page,
-                                  print_order=print_order, entity_scope=scope, period=period,
-                                  printed_label=as_printed))
+                as_printed = _grid_row_label(saved, first.plain_label)
+                found = None
+                if order == "report" and (saved or leading.is_total):
+                    found = printed_only.grid_row(rows_of or {}, own, (c["value"] for c in cells.values()), as_printed,
+                                                  located if row_number == max(by_row) else (0, -1))
+                if found is not None:
+                    located = max(located, (found[0], found[1].order))
+                    as_printed = found[1].label
+                    if page is None:
+                        page, print_order = found[0], found[1].order
+                if rows_of and as_printed is None and row_number == max(by_row) and any(
+                        c["value"] for c in cells.values()):
+                    as_printed = first.plain_label   # a person's edit moved the closing balance off the printed one
+                if order == "report" and as_printed is None:
+                    continue
+                (added_up if found is not None and not saved else block).append(_row(
+                    "total" if leading.is_total else "line",
+                    as_printed if order == "report" else first.plain_label, first.plain_label, cells,
+                    failing, concept_uuid=None, sheet=first.sheet, row=row_number, page=page,
+                    print_order=print_order, entity_scope=scope, period=period, printed_label=as_printed))
+            # Several of the template's subtotals can hold one printed line's amounts: the line shows once.
+            names = {printed.normalise(r["printed_label"] or "") for r in block}
+            for r in added_up:
+                if printed.normalise(r["printed_label"]) not in names:
+                    names.add(printed.normalise(r["printed_label"]))
+                    block.append(r)
             if order == "report":
                 if not block:
                     continue
