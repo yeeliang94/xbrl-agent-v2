@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Optional
 
 from app.agents.budget import WARN_AT, budget_note, budgeted  # noqa: F401 - the agents import them from here
@@ -35,6 +35,7 @@ class FiguresDeps(PageSource):
     statement_pages: list[int] = field(default_factory=list)   # every page they are printed on
     pages_of: dict[str, list[int]] = field(default_factory=dict)   # statement -> its printed pages
     entity: str = COMPANY                 # the columns it fills: Group or Company
+    year: Optional[int] = None            # the year its CY figures end in
     filled: tuple[str, ...] = ()          # statements finished before this run, for the checks across them
     max_steps: int = 60
     job_id: Optional[int] = None
@@ -74,14 +75,17 @@ class FiguresDeps(PageSource):
 
     def note_rows(self, cited: str) -> list[tuple[int, PrintedRow]]:
         """Every row with amounts that the notes `cited`, such as "3" or "4, 5(a)", print in their own tables, with
-        its page: two notes often share a page. The notes are read once."""
+        its page: two notes often share a page. No two tables have one number, so that rows of one note are never
+        added to another's. The notes are read once."""
         if self.rows_of_notes is None:
-            self.rows_of_notes = {}
+            self.rows_of_notes, before = {}, 0
             for note, span in zip(self.notes, note_spans(self.contents, self.notes, self.page_count)):
                 number = re.search(r"\d+", note["number"] or "")
                 for page in dict.fromkeys(b.page for b in span) if number else ():
                     own = {**self.contents[page], "blocks": [b.data for b in span if b.page == page]}
-                    self.rows_of_notes.setdefault(number[0], []).extend((page, row) for row in printed_rows(own, restore_commas=True))
+                    self.rows_of_notes.setdefault(number[0], []).extend(
+                        (page, replace(row, table=before + row.table)) for row in printed_rows(own, restore_commas=True))
+                    before += len(own["blocks"])
         wanted = [m[0] for part in re.split(r"[\s,&/]+", cited) if (m := re.match(r"\d+", part))]
         return [found for number in dict.fromkeys(wanted) for found in self.rows_of_notes.get(number, [])]
 

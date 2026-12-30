@@ -1608,3 +1608,12 @@ party's name. Not taken: asking about every amount that adds up, whatever its he
 false alarms), and changing the related-party texts only if they are still swapped (the copied list never changes by
 itself, and a test reads both). Known limits: a note that prints both years' totals on one row, and a list with
 subtotals, are not seen as splits.
+
+**The review on GitHub** (Codex found nothing; Greptile found two faults in the split check, both reproduced and fixed).
+Rows of two notes on one page could be added up together when a line cites both: no two tables now have one number. A
+breakdown of the Group, or of another year, with the same total was taken for this amount's: one whose headings say so
+is passed over. A further reviewer found that the first version of this hid real splits, because any year in any heading
+counted. Now a heading counts only when it says nothing but whose or when (`stated` in `app/reading/printed.py`), a
+balance at 1 January is the year before's, and a heading inside a table starts again. Where no heading says, the check
+works as before. Its answers on 19 sets of saved runs did not change. Known limit: an opening balance of two years ago
+with last year's total is taken for last year's.

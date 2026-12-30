@@ -19,7 +19,7 @@ from app.extraction.state import FiguresDeps
 from app.figures import store
 from app.figures.store import FigureWrite, Line
 from app.figures.sums import fmt_amount
-from app.reading.printed import PrintedRow, find_row, printed_rows
+from app.reading.printed import PrintedRow, find_row, printed_rows, stated
 from app.review import comments
 
 ACTOR = "note split"
@@ -62,30 +62,43 @@ def _split(outline: Outline, fid: str, printed: str, page: int, row: str, parts:
     return Split(page, f"{row}, {said}" if row else said, ", ".join(f"{i} {n}" for i, n in list(named.items())[:MAX_NAMED]))
 
 
-def _side_by_side(outline: Outline, fid: str, printed: str, value: float, rows: list[tuple[int, PrintedRow]]
-                  ) -> Optional[Split]:
+def _anothers(row: PrintedRow, column: int, write: FigureWrite, year: Optional[int]) -> bool:
+    """Whether the headings say an amount is the other entity's, or another year's: the Group can print the same
+    total as the Company, and one year the same as the next. A merged heading stands over the columns after it. What
+    no heading says is not guessed at. The year before is any other than this one: a year end can have changed."""
+    whose = [names for at, names in row.whose if at <= column]
+    if whose and write.entity_scope.lower() not in whose[-1].split():
+        return True
+    dated = stated(row.label)[1] or next((y for at, y in reversed(row.dated) if at <= column), 0)
+    return bool(year and dated) and (dated == year) != (write.period == "CY")
+
+
+def _side_by_side(outline: Outline, fid: str, write: FigureWrite, rows: list[tuple[int, PrintedRow]],
+                  year: Optional[int]) -> Optional[Split]:
     """A row whose last amount is the value and whose other amounts add up to it."""
+    printed, value = write.lines[0].printed_label, abs(write.value)
     for page, row in rows:
         *cells, last = row.cells or [(0, 0.0)]
         heads = dict(row.columns)
         parts = [(heads.get(column, ""), a) for column, a in cells if a]
-        if len(parts) > 1 and abs(abs(last[1]) - value) < 0.005 and abs(sum(a for _h, a in parts) - last[1]) < 0.005:
+        if (len(parts) > 1 and abs(abs(last[1]) - value) < 0.005 and abs(sum(a for _h, a in parts) - last[1]) < 0.005
+                and not _anothers(row, last[0], write, year)):
             if found := _split(outline, fid, printed, page, row.label or "a total", parts):
                 return found
     return None
 
 
-def _down_the_page(outline: Outline, fid: str, printed: str, value: float, rows: list[tuple[int, PrintedRow]]
-                   ) -> Optional[Split]:
-    """Rows above a total of the value that add up to it. The column's heading goes with them: another year, or the
-    Group beside the Company, can print the same total."""
+def _down_the_page(outline: Outline, fid: str, write: FigureWrite, rows: list[tuple[int, PrintedRow]],
+                   year: Optional[int]) -> Optional[Split]:
+    """Rows above a total of the value that add up to it. The column's heading goes with them, for whoever reads it."""
+    printed, value = write.lines[0].printed_label, abs(write.value)
     for at, (page, total) in enumerate(rows):
         for column, amount in total.cells:
-            if abs(abs(amount) - value) >= 0.005:
+            if abs(abs(amount) - value) >= 0.005 or _anothers(total, column, write, year):
                 continue
             parts, summed = [], 0.0
             for other, row in reversed(rows[:at]):
-                if (other, row.table) != (page, total.table):
+                if (other, row.table, row.whose, row.dated) != (page, total.table, total.whose, total.dated):
                     break
                 if here := dict(row.cells).get(column):
                     parts.insert(0, (row.label, here))
@@ -97,18 +110,15 @@ def _down_the_page(outline: Outline, fid: str, printed: str, value: float, rows:
     return None
 
 
-def find(outline: Outline, fid: str, write: FigureWrite, note_rows: list[tuple[int, PrintedRow]]
-         ) -> Optional[Split]:
+def find(outline: Outline, fid: str, write: FigureWrite, note_rows: list[tuple[int, PrintedRow]],
+         year: Optional[int] = None) -> Optional[Split]:
     """A line of the statement saved whole on one detail line, when a table of its note (`note_rows`) prints the
     parts that make it up. Why: in a live run (29 December 2026) nearly all of an amount was filed under the class
     that made up RM1 of it, because "no split on the face", with the note's two columns already read. No check sees
-    it: the total agrees."""
-    f, value = outline.fields[fid], abs(write.value or 0)
-    if f.kind != LINE or not value or len(write.lines or []) != 1 or face_row_of(outline, fid) is None:
+    it: the total agrees. `year` is the one the CY figures end in."""
+    if outline.fields[fid].kind != LINE or not write.value or len(write.lines or []) != 1 or face_row_of(outline, fid) is None:
         return None
-    printed = write.lines[0].printed_label
-    return (_side_by_side(outline, fid, printed, value, note_rows)
-            or _down_the_page(outline, fid, printed, value, note_rows))
+    return _side_by_side(outline, fid, write, note_rows, year) or _down_the_page(outline, fid, write, note_rows, year)
 
 
 def point(outline: Outline, fid: str, write: FigureWrite, found: Split) -> str:
@@ -137,7 +147,7 @@ def _cited(deps: FiguresDeps, fid: str, write: FigureWrite, faces: dict[int, lis
     if page not in faces:
         faces[page] = printed_rows(deps.contents.get(page) or {}, restore_commas=True)
     face = find_row(faces[page], lines[0].printed_label, [write.value])
-    return find(deps.outline, fid, write, deps.note_rows(face.note)) if face else None
+    return find(deps.outline, fid, write, deps.note_rows(face.note), deps.year) if face else None
 
 
 def after_save(deps: FiguresDeps, planned: list[tuple[str, str, FigureWrite]], saved: set[tuple[str, str]]

@@ -206,6 +206,62 @@ def test_parts_listed_down_the_page_are_seen_when_the_template_has_a_line_for_on
                  label="Cash in hand") is None
 
 
+def test_a_breakdown_headed_with_the_other_entity_or_another_year_is_not_this_amounts():
+    line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
+    outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Cash", parent="",
+                                                            face_label="Cash"),
+                                      "s2": line("s2", "Cash in hand"), "s3": line("s3", "Other cash")})
+
+    def split(entity, period, *blocks):
+        write = FigureWrite("u", period, entity, 1200.0, [Line("Cash", 6, 1200.0)])
+        rows = [(14, row) for row in printed.printed_rows(_page("notes", "Notes", *blocks))]
+        return splits.find(outline, "s3", write, rows, 2025) is not None
+
+    down = [["Cash in hand", "200", "1,200"], ["Cash at bank", "1,000", "-"], ["Total", "1,200", "1,200"]]
+    across = ["", "Cash in hand", "Cash at bank", "Total"]
+    assert split("Group", "CY", _table(["", "Group", "Company"], *down))
+    assert not split("Company", "CY", _table(["", "Group", "Company"], *down))
+    assert split("Company", "CY", _table(["", "2025", "2024"], *down))
+    assert not split("Company", "PY", _table(["", "2025", "2024"], *down))
+    # A heading merged over two years stands for both of its columns.
+    merged = {"type": "table", "html": (
+        "<table><tr><th></th><th colspan='2'>The Group</th><th colspan='2'>The Company</th></tr>"
+        "<tr><th></th><th>2025</th><th>2024</th><th>2025</th><th>2024</th></tr>"
+        "<tr><td>Cash in hand</td><td>5</td><td>200</td><td>5</td><td>1,200</td></tr>"
+        "<tr><td>Cash at bank</td><td>4</td><td>1,000</td><td>4</td><td>-</td></tr>"
+        "<tr><td>Total</td><td>9</td><td>1,200</td><td>9</td><td>1,200</td></tr></table>")}
+    assert split("Group", "PY", merged) and not split("Company", "PY", merged) and not split("Group", "CY", merged)
+    # Said above the table, or at the start of its heading row, it holds through the headings inside the table.
+    dated = [["Carrying amount", "", "", ""], ["At 31 December 2025", "200", "1,000", "1,200"]]
+    for blocks in ([_heading("The Group"), _table(across, *dated)], [_table(["Group", *across[1:]], *dated)]):
+        assert split("Group", "CY", *blocks) and not split("Company", "CY", *blocks)
+        assert not split("Group", "PY", *blocks)
+    for said in ("(a) The Group", "Group 31 December 2025 RM", "The Group - 31.12.2025"):
+        assert split("Group", "CY", _heading(said), _table(across, ["Total", "200", "1,000", "1,200"]))
+        assert not split("Company", "CY", _heading(said), _table(across, ["Total", "200", "1,000", "1,200"]))
+    # Plain text between two tables says so too, and a heading row that lacks its first cell says nothing.
+    other = _table(across, ["Total", "300", "1,000", "1,300"])
+    assert split("Company", "CY", _heading("The Group"), other, _text("The Company"),
+                 _table(across, ["Total", "200", "1,000", "1,200"]))
+    assert split("Group", "PY", {**merged, "html": merged["html"].replace("<tr><th></th><th colspan", "<tr><th colspan")})
+    # A second heading inside the table starts another year, whose rows are its own.
+    halves = _table(["", "2025"], ["Cash in hand", "700"], ["", "2024"], *(r[:2] for r in down))
+    assert split("Company", "PY", halves) and not split("Company", "CY", halves)
+    # An opening balance at 1 January is last year's, and last year may have ended two calendar years ago.
+    for label, period in (("At 1 January 2025", "PY"), ("At 1.1.2025", "PY"), ("At 31 December 2023", "PY"),
+                          ("Balance at 31 December 2025", "CY")):
+        assert split("Company", period, _table(across, [label, "200", "1,000", "1,200"]))
+        assert not split("Company", "CY" if period == "PY" else "PY", _table(across, [label, "200", "1,000", "1,200"]))
+    # A year in a heading that says more is not the amounts' year.
+    maturing = ["", "Cash in hand", "Deposits maturing 2027", "Total"]
+    assert split("Company", "CY", _table(maturing, ["At 31 December 2025", "200", "1,000", "1,200"]))
+    running = _heading("Notes to the financial statements - 31 December 2025")
+    assert split("Company", "PY", running, _table(across, ["Total", "200", "1,000", "1,200"]))
+    # "Group companies" is a kind of balance, and a heading for both is for each.
+    assert split("Company", "CY", _table(["", "Group companies", "Cash in hand", "Total"], ["2025", "200", "1,000", "1,200"]))
+    assert split("Company", "CY", _heading("Group and Company"), _table(across, *dated))
+
+
 def test_words_that_only_join_a_heading_together_name_no_line():
     line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
     outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Receivables", parent="",
@@ -278,6 +334,8 @@ def test_only_the_tables_of_the_note_a_line_cites_can_split_it():
     assert "Office equipment 1 + Renovation 480,120" in said("Equipment", 480121.0)[0][1]
     assert said("Deposits", 100.0) == [] == said("Loans", 100.0)
     assert {row.label for _page_no, row in deps.note_rows("4(a), 5")} == {"Deposits", "2025"}
+    # Rows of two notes on one page are never added up together, though one line cites both.
+    assert len({row.table for _page_no, row in deps.note_rows("4, 5")}) == 2
 
 
 # The words before the first note ---------------------------------------------------
