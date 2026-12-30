@@ -131,9 +131,27 @@ class UnpacksTooLarge(ValueError):
 
 
 # A name that stands for other text, and an attribute every element is given: a few MB can become gigabytes when a parser
-# writes them out. No parser here is given an .svg, and drawing programs do define entities in theirs.
+# writes them out.
 _MULTIPLIES = tuple(word.encode(encoding) for word in ("<!ENTITY", "<!ATTLIST")
                     for encoding in ("utf-8", "utf-16-le", "utf-16-be"))
+# The one kind drawing programs put in an .svg: a name for plain text, with no other name or element inside it.
+_PLAIN_NAME = re.compile(rb"""<!ENTITY\s+[^\s"'%&<>]+\s+(?:"[^"&%<]*"|'[^'&%<]*')\s*>""")
+
+
+def _written_out(filename: str, payload: bytes) -> int:
+    """How many bytes, at most, the names a member defines add to it once a parser writes them out. Only an .svg may
+    define any, and its name proves nothing: a workbook can call one a sheet. So they count as unpacked bytes too."""
+    defined = sum(payload.count(word) for word in _MULTIPLIES)
+    if not defined:
+        return 0
+    plain = longest = 0
+    if filename.lower().endswith(".svg"):
+        for found in _PLAIN_NAME.finditer(payload):   # one at a time: there can be millions
+            plain += 1
+            longest = max(longest, found.end() - found.start())
+    if plain != defined:
+        raise zipfile.BadZipFile(f"{filename!r} defines XML entities or attributes, which Office files never do")
+    return longest * payload.count(b"&")
 
 
 def unpack(zf: zipfile.ZipFile, limit: int = MAX_UNPACKED_BYTES):
@@ -163,10 +181,10 @@ def unpack(zf: zipfile.ZipFile, limit: int = MAX_UNPACKED_BYTES):
             raise UnpacksTooLarge("This file is too large to read once unpacked.")
         if size != info.file_size:
             raise zipfile.BadZipFile(f"{info.filename!r} is not the size it says")
-        left -= size
         payload = b"".join(chunks)
-        if any(word in payload for word in _MULTIPLIES) and not info.filename.lower().endswith(".svg"):
-            raise zipfile.BadZipFile(f"{info.filename!r} defines XML entities or attributes, which Office files never do")
+        left -= size + _written_out(info.filename, payload)
+        if left < 0:
+            raise UnpacksTooLarge("This file is too large to read once unpacked.")
         yield info, payload
 
 

@@ -1525,8 +1525,10 @@ Not taken: a budget for a machine of 1 GB. The app needs 1.75 GB or more, the sm
 **From the pull request's reviews** (Greptile and Codex). Planning a fill's report fields, and finding what a workbook locks for
 the investigating agent, still went through the uploaded file's XML in the server's own process. Both now happen in a worker, and a
 test fails when anything in a fill parses the file in the server. Word and Excel files whose XML defines entities or
-default attributes are refused, because a few MB of them can become gigabytes. Not taken: treating hidden Word styles
-that are based on each other as cancelling out. Word 16.115 was asked for each case and does what the app does.
+default attributes are refused, because a few MB of them can become gigabytes. A drawing (.svg) may name plain text, as drawing
+programs do, but what the names become counts toward the size limit, because a workbook can call an .svg a sheet. A drawing that
+gives default attributes, as some very old ones do, is still refused: a known limit. Not taken: treating hidden Word styles that
+are based on each other as cancelling out. Word 16.115 was asked for each case and does what the app does.
 
 **Libraries with published security holes** (owner agreed, 30 December 2026). These seven now differ from v1's versions: anyio 4.14.2,
 urllib3 2.8.1, soupsieve 4.1.6, pytest 9.0.3, vite 6.4.6, vitest 4.1.12 and jsdom 27.0.1 (for parse5 8.1.1). Check a library's own

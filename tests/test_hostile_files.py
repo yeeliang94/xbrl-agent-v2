@@ -417,7 +417,40 @@ def test_a_file_whose_xml_multiplies_text_is_refused_before_it_is_parsed(tmp_pat
         read_workbook(str(path))
     with pytest.raises(Refused, match="could not be read as a Word file"):
         source_file.check_unpacked("report.docx", _zip({"word/document.xml": bomb}), source_file.WORD)
-    source_file.check_unpacked("report.docx", _zip({"word/media/logo.svg": bomb}), source_file.WORD)
+
+
+def _drawing(defines: str, body: str = "<svg/>", encoding: str = "utf-8") -> bytes:
+    return f"<!DOCTYPE svg [{defines}]>{body}".encode(encoding)
+
+
+def test_a_drawing_may_name_plain_text_as_drawing_programs_do():
+    logo = _drawing("""<!ENTITY ns_svg "http://www.w3.org/2000/svg">\n<!ENTITY ns_xlink 'http://www.w3.org/1999/xlink'>""",
+                    '<svg xmlns="&ns_svg;" xmlns:xlink="&ns_xlink;"/>')
+    source_file.check_unpacked("report.docx", _zip({"word/media/logo.svg": logo}), source_file.WORD)
+
+
+@pytest.mark.parametrize("bomb", [
+    _drawing('<!ENTITY a "AAAA"><!ENTITY b "&a;&a;">'), _drawing('<!ENTITY a "AAAA"><!ENTITY b "&#38;a;">'),
+    _drawing("""<!ENTITY % a "<!ENTITY b 'AAAA'>">%a;"""), _drawing('<!ENTITY a SYSTEM "more.txt">'),
+    _drawing('<!ENTITY a "<e/><e/>">'),
+    _drawing('<!ATTLIST e z CDATA "AAAA">'), _drawing('<!ENTITY a "AAAA">', encoding="utf-16")])
+def test_a_drawing_whose_names_stand_for_more_than_plain_text_is_refused(bomb):
+    with pytest.raises(Refused, match="could not be read as a Word file"):
+        source_file.check_unpacked("report.docx", _zip({"word/media/logo.svg": bomb}), source_file.WORD)
+
+
+def test_a_sheet_that_calls_itself_a_drawing_still_counts_what_its_names_become(tmp_path):
+    data = load_entries(str(GENUINE[0]))
+    sheet = next(iter(sheet_paths(data).values())).rsplit("/", 1)[1].encode()
+    rels = data["xl/_rels/workbook.xml.rels"]
+    assert sheet in rels
+    path = tmp_path / "template.xlsx"
+    path.write_bytes(_zip({**data, "xl/_rels/workbook.xml.rels": rels.replace(sheet, b"x.svg"), "xl/worksheets/x.svg":
+                           _drawing(f'<!ENTITY a "{"A" * 2_000_000}">', f"<worksheet>{'&a;' * 90}</worksheet>")}))
+    with pytest.raises(WorkbookUnreadable, match="too large to read once unpacked"):
+        read_workbook(str(path))
+    with pytest.raises(offline_fill.UnpacksTooLarge):
+        offline_fill.load_workbook_entries(str(path))
 
 
 def test_the_receipt_says_a_template_held_macros(tmp_path):
