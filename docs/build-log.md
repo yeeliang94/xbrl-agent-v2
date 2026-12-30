@@ -1527,3 +1527,12 @@ the investigating agent, still went through the uploaded file's XML in the serve
 test fails when anything in a fill parses the file in the server. Word and Excel files whose XML defines entities or
 default attributes are refused, because a few MB of them can become gigabytes. Not taken: treating hidden Word styles
 that are based on each other as cancelling out. Word 16.115 was asked for each case and does what the app does.
+
+**Libraries with published security holes** (owner agreed, 30 December 2026). These six now differ from v1's versions: anyio 4.14.2,
+urllib3 2.8.1, soupsieve 4.1.6, pytest 9.0.3, vite 6.4.6 and jsdom 27.0.1 (for parse5 8.1.1). Check a library's own
+GitHub advisories as well as osv.dev, which had not yet listed nine of soupsieve's. The newer jsdom hides every popover but
+cannot open one, so the test setup shows an opened one.
+
+Two libraries still have known holes. anyio's GHSA-g36m-r6gw-cj73 (a program path run through the shell) is fixed only in 4.17.0, released the day
+before and changing worker threads. The app starts no program through anyio, and never uses the parts of pydantic-ai and
+anthropic that do. vitest 4.1.5 has two, fixed in 4.1.12; it only runs the browser tests and was not in the six.
