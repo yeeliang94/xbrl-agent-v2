@@ -249,7 +249,8 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 
 - `GET /api/auth/methods` tells the login page whether firm account log in is on, and nothing else.
 - `GET /api/auth/sso/start` opens an attempt and sends the browser to the firm's service, asking it to show its
-  account picker, so a shared computer does not log in the last person unasked.
+  account picker, so a shared computer does not log in the last person unasked. *IT:* whether the service has one. When
+  its description says it has not, the app does not ask, so try it on a shared computer in the pilot.
 - `GET /api/auth/sso/callback` finishes it. The answer must come back as a `GET` with a query: the app refuses
   a `POST` from another site. A refusal returns to the login page with a code from a fixed list, never with
   free text in the address.
@@ -281,7 +282,9 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - An admin account that has a password asks for it once, at the first firm log in. Email alone never links it.
 - Before turning it on, an admin goes through the user list and disables anyone who has left. Until a person
   first logs in, their account is known by email only.
-- A move to another issuer, such as from the test set-up to the live one, clears the saved pairs.
+- A move to another issuer or client ID, such as from the test set-up to the live one, clears the saved pairs: some
+  services give each client ID its own ids. Enabling someone who was disabled clears theirs, for a person who comes
+  back to the firm with a new account.
 - **Leavers:** closing the firm account stops new firm log ins. It does not end an open session, which lasts
   until it is idle or for seven days, and it does not stop an admin's password. So a leaver is also disabled
   here, which ends both at once.

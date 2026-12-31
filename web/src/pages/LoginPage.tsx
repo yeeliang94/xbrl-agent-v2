@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, errorMessage, type User } from "../api";
-import { leaveToLogIn, logInResult, useCameBack } from "../away";
+import { api, ApiError, errorMessage, type User } from "../api";
+import { leaveToLogIn, logInResult, reasonFor, useCameBack } from "../away";
 import { Button } from "../components/Button";
 import { Spinner } from "../components/Spinner";
 import { TextInput } from "../components/TextInput";
@@ -9,18 +9,6 @@ import { AuthLayout } from "./AuthLayout";
 
 type Props = { onSignedIn: (user: User) => void };
 
-/** Why a firm account log in was sent back, by the server's code (app/auth/sso). */
-const REASONS: Record<string, string> = {
-  "no-account": "There is no account here for that email. Ask an admin to add it.",
-  disabled: "This account is disabled. Ask an admin.",
-  "other-account": "This account is connected to another firm account. Ask an admin to disable it and enable it again.",
-  "not-firm": "That is not a firm account. Choose your work account.",
-  "not-verified": "The firm's service has not verified that email. Ask IT.",
-  "no-email": "The firm's service did not give your email. Ask IT.",
-  unfinished: "That log in was not finished. Start again.",
-  unavailable: "The firm's sign-in service cannot be used right now. Try again in a few minutes.",
-};
-
 export function LoginPage({ onSignedIn }: Props) {
   const firmOn = useFirmAccountOn();
   const [result, setResult] = useState(logInResult);
@@ -28,8 +16,8 @@ export function LoginPage({ onSignedIn }: Props) {
   // An admin may have turned it on or off since this page was opened.
   useEffect(() => void loadFirmAccount(), []);
 
-  if (result === "connect") return <ConnectForm onSignedIn={onSignedIn} onCancel={() => setResult("")} />;
-  const reason = REASONS[result] ?? "";
+  if (result === "connect") return <ConnectForm onSignedIn={onSignedIn} onEnd={setResult} />;
+  const reason = reasonFor(result);
   if (!firmOn) return <PasswordForm title="Log in" reason={reason} onSignedIn={onSignedIn} />;
   if (usePassword) return <PasswordForm title="Admin log in" onSignedIn={onSignedIn} onFirmAccount={() => setUsePassword(false)} />;
   return (
@@ -75,9 +63,12 @@ function PasswordForm({ title, reason = "", onSignedIn, onFirmAccount }: Props &
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
+  const sentence = error || (tried ? "" : reason);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    setTried(true);
     setBusy(true);
     setError("");
     try {
@@ -102,9 +93,9 @@ function PasswordForm({ title, reason = "", onSignedIn, onFirmAccount }: Props &
         <span>Password</span>
         <TextInput type="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} aria-invalid={invalid} aria-describedby={describedBy} />
       </label>
-      {(error || reason) && (
+      {sentence && (
         <p className="error" role="alert" id="login-error">
-          {error || reason}
+          {sentence}
         </p>
       )}
       <Button
@@ -125,7 +116,7 @@ function PasswordForm({ title, reason = "", onSignedIn, onFirmAccount }: Props &
 }
 
 /** An admin's first firm account log in: their password here, once. An email address alone can pass to someone new. */
-function ConnectForm({ onSignedIn, onCancel }: Props & { onCancel: () => void }) {
+function ConnectForm({ onSignedIn, onEnd }: Props & { onEnd: (result: string) => void }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -137,6 +128,8 @@ function ConnectForm({ onSignedIn, onCancel }: Props & { onCancel: () => void })
     try {
       onSignedIn(await api.connectFirmAccount(password));
     } catch (failure) {
+      // Too late, or something changed: no password helps, so the log in starts again from the top.
+      if (failure instanceof ApiError && failure.status === 409) return onEnd("unfinished");
       setError(errorMessage(failure));
       setBusy(false);
     }
@@ -157,7 +150,7 @@ function ConnectForm({ onSignedIn, onCancel }: Props & { onCancel: () => void })
       <Button type="submit" variant="primary" disabled={busy || !password} why={!password ? "Enter your password first." : undefined}>
         Connect firm account
       </Button>
-      <Button variant="quiet" disabled={busy} onClick={onCancel}>
+      <Button variant="quiet" disabled={busy} onClick={() => onEnd("")}>
         Cancel
       </Button>
     </AuthLayout>

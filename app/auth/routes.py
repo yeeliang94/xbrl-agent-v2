@@ -67,7 +67,7 @@ def _without_port(address: str) -> str:
     return address
 
 
-def _short_email(email: str) -> str:
+def short_email(email: str) -> str:
     """Enough to recognise a colleague in the server log, not enough to list who has an account."""
     name, _, domain = email.strip().partition("@")
     return f"{name[:2]}…@{domain[:60]}"
@@ -90,10 +90,10 @@ def login_password(request: Request, body: LoginBody):
         with lockout.not_a_guess_on_error(attempt):
             with db.connect() as conn:
                 user = store.fetch_user(conn, body.email)
-                firm_only = firm_account.is_on(conn) and user is not None and not user.is_admin
-            # With firm account log in on, only an admin may use a password. The answer does not say so: it
-            # would tell a stranger who the admins are.
-            if right_password(None if firm_only else user, body.password):
+                allowed = user is not None and firm_account.may_use_password(conn, user)
+            # The answer to someone who may not use a password does not say so: it would tell a stranger who
+            # the admins are.
+            if right_password(user if allowed else None, body.password):
                 return _sign_in(user, body.password, address, attempt)
         return sign_in_failed(body.email, address, attempt, user)
 
@@ -111,7 +111,7 @@ def expired_temporary_password(user: store.User) -> Optional[JSONResponse]:
     if not user.must_change_password or not sessions.older_than(
             user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
         return None
-    logger.warning("Refused an expired temporary password for %s.", _short_email(user.email))
+    logger.warning("Refused an expired temporary password for %s.", short_email(user.email))
     return _error(403, f"This temporary password has expired. {startup.after_expiry(user.email)}")
 
 
@@ -127,10 +127,7 @@ def _sign_in(user: store.User, password: str, address: str, attempt: lockout.Att
             return _error(401, _LOGIN_FAILED)
         if new_hash:
             store.rehash_password(conn, user.email, new_hash)
-        sessions.clear_ended(conn, idle_seconds)
-        cookie_value = sessions.create_session(conn, user.email)
-        store.record_sign_in(conn, user.email)
-        store.add_audit(conn, user.email, "sign_in", user.email, {"address": address, "method": store.PASSWORD})
+        cookie_value = sessions.open_session(conn, user.email, store.PASSWORD, address, idle_seconds)
     response = JSONResponse(content={"user": user.public()})
     sessions.set_session_cookie(response, cookie_value)
     lockout.succeeded(attempt)
@@ -138,16 +135,17 @@ def _sign_in(user: store.User, password: str, address: str, attempt: lockout.Att
 
 
 def unchanged(conn, checked: store.User) -> bool:
-    """The account is still enabled and has the password that was just checked."""
+    """The account is still enabled, has the password that was just checked and may still use it."""
     account = store.fetch_user(conn, checked.email)
-    return account is not None and not account.disabled and account.password_hash == checked.password_hash
+    return (account is not None and not account.disabled and account.password_hash == checked.password_hash
+            and firm_account.may_use_password(conn, account))
 
 
 def sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Optional[store.User],
                    sentence: str = _LOGIN_FAILED) -> JSONResponse:
     """Each failure is a line in the server log. A lockout is one audit row, not one per attempt, so nobody
     can fill the log from outside; an email with no account is not written there at all."""
-    logger.warning("Failed sign-in for %s from %s.", _short_email(email), address)
+    logger.warning("Failed sign-in for %s from %s.", short_email(email), address)
     if "address" in attempt.filled or "site" in attempt.filled:
         locked = address if "address" in attempt.filled else lockout.site(address)
         logger.warning("Sign-in from %s is locked: too many failures.", locked)
@@ -196,10 +194,10 @@ def change_password(request: Request, body: ChangePasswordBody, user: store.User
 def _change_password(body: ChangePasswordBody, user: store.User, method: str) -> Response:
     with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
-        firm_only = firm_account.is_on(conn)
+        allowed = account is not None and firm_account.may_use_password(conn, account)
     if account is None:
         return _error(401, "Please sign in.")
-    if firm_only and not account.is_admin:
+    if not allowed:
         return _error(403, "You log in with your firm account, so there is no password to change.")
     # Not for someone who came in with the firm account: they never gave the temporary password.
     if user.must_change_password and account.must_change_password:

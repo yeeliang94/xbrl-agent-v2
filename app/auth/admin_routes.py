@@ -46,9 +46,14 @@ def _last_admin_refusal(conn, email: str) -> Optional[JSONResponse]:
 
 
 def _last_password_refusal(conn, user: store.User) -> Optional[JSONResponse]:
-    """With firm account log in on, one admin keeps a password they chose: the way in when the firm's service
-    is down. The refusal when this is the last one, else None."""
-    if not firm_account.is_on(conn) or store.has_settled_admin(conn, besides=user.email):
+    """The refusal when losing this account would leave no admin with a password, else None. With firm account log
+    in on it must be one they chose: the way in when the firm's service is down."""
+    if not firm_account.is_on(conn):
+        if not user.has_password or store.has_admin_with_password(conn, besides=user.email):
+            return None
+        return _error(409, f"{user.name or user.email} is the only admin with a password. Set one for another admin "
+                           "first.")
+    if store.has_settled_admin(conn, besides=user.email):
         return None
     if not store.has_settled_admin(conn):
         return None   # there is none to lose
@@ -119,10 +124,10 @@ def reset_password(email: str, admin: store.User = Depends(require_admin)):
             return _error(404, "No account has this email.")
         if user.email == admin.email:
             return _error(409, "Change your own password from your account instead.")
-        if firm_account.is_on(conn) and not user.is_admin:
+        if not firm_account.may_use_password(conn, user):
             return _error(409, f"{user.name or user.email} logs in with the firm account, so there is no password to "
                                "reset.")
-        if user.is_admin and not user.disabled and (refusal := _last_password_refusal(conn, user)) is not None:
+        if firm_account.is_on(conn) and user.is_admin and not user.disabled and (refusal := _last_password_refusal(conn, user)) is not None:
             return refusal
         store.set_password(conn, user.email, password_hash, must_change_password=True)
         store.add_audit(conn, admin.email, "password_reset", user.email)

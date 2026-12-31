@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 
+import httpx
 import pytest
 from joserfc.jwk import RSAKey
 
@@ -272,6 +273,82 @@ def test_the_code_is_in_no_log(on, firm, caplog):
     assert ours and answer["code"] not in ours and answer["state"] not in ours and SECRET not in ours
 
 
+# Changes while a log in is under way ----------------------------------------------------------------------
+
+def change(**fields) -> None:
+    with db.connect() as conn:
+        settings.save_passed(conn, settings.check({**FIELDS, **fields}), ISSUER, BOSS)
+
+
+@pytest.mark.parametrize("fields", [{"client_id": "another"}, {"email_domains": "group.firm.com"}])
+def test_a_log_in_begun_under_settings_since_replaced_does_not_count(on, firm, fields):
+    add(ANA)
+    answer = firm.authorize(on.get("/api/auth/sso/start").headers["location"], ANA)
+    change(**fields)
+    assert where(on.get("/api/auth/sso/callback", params=answer)) == "/#/login/unfinished"
+    assert not signed_in(on)
+    with db.connect() as conn:
+        assert store.fetch_user(conn, ANA).firm_id is None
+
+
+def test_an_admin_cannot_connect_under_settings_since_replaced(on, firm):
+    firm_log_in(on, firm, BOSS)
+    change(client_id="another")
+    assert on.post("/api/auth/sso/connect", json={"password": PASSWORD}).status_code == 409
+
+
+def test_a_log_in_under_way_when_it_is_turned_off_says_so(on, firm):
+    add(ANA)
+    answer = firm.authorize(on.get("/api/auth/sso/start").headers["location"], ANA)
+    with db.connect() as conn:
+        settings.switch(conn, False, BOSS)
+    assert where(on.get("/api/auth/sso/callback", params=answer)) == "/#/login/off"
+
+
+def test_a_late_answer_in_one_tab_leaves_the_log_in_of_another_alone(on, firm):
+    add(ANA)
+    first = firm.authorize(on.get("/api/auth/sso/start").headers["location"], ANA)
+    second = firm.authorize(on.get("/api/auth/sso/start").headers["location"], ANA)
+    assert where(on.get("/api/auth/sso/callback", params=first)) == "/#/login/unfinished"
+    assert where(on.get("/api/auth/sso/callback", params=second)) == "/"
+
+
+def test_someone_choosing_a_password_when_it_is_turned_on_is_not_left_stuck(client, firm):
+    client.follow_redirects = False
+    make_user(BOSS, is_admin=True)
+    make_user(ANA, must_change_password=True)
+    login(client, ANA)
+    change()
+    with db.connect() as conn:
+        settings.switch(conn, True, BOSS)
+    assert client.get("/api/auth/me").status_code == 401
+    assert where(firm_log_in(client, firm, ANA)) == "/"
+
+
+def test_enabling_someone_already_enabled_keeps_their_connection(on, firm):
+    add(ANA)
+    firm_log_in(on, firm, ANA, "ana")
+    with db.connect() as conn:
+        assert store.set_disabled(conn, ANA, False)
+        assert store.fetch_user(conn, ANA).firm_id == "ana"
+
+
+def test_a_service_that_never_finishes_its_answer_is_given_up_on(on, firm, monkeypatch):
+    import asyncio
+
+    class Dripping(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            while True:
+                await asyncio.sleep(0.01)
+                yield b" "
+
+    def client() -> httpx.AsyncClient:
+        return httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, stream=Dripping())))
+    monkeypatch.setattr(service, "_client", client)
+    monkeypatch.setattr(service, "_CALL_SECONDS", 0.05)
+    assert where(on.get("/api/auth/sso/start")) == "/#/login/unavailable"
+
+
 # Passwords while it is on ---------------------------------------------------------------------------------
 
 def test_only_an_admin_can_use_a_password_and_the_refusal_does_not_say_so(on):
@@ -322,6 +399,17 @@ def test_the_last_admin_with_their_own_password_cannot_be_lost(on, firm):
         refused = on.post(f"/api/admin/users/{BOSS}/{path}", json=body)
         assert refused.status_code == 409 and "only admin with their own password" in refused.json()["detail"], path
     make_user("third@firm.com", is_admin=True)
+    assert on.post(f"/api/admin/users/{BOSS}/disable").status_code == 200
+
+
+def test_with_it_off_again_the_last_admin_with_a_password_cannot_be_lost(on):
+    add(ANA, is_admin=True)
+    login(on, BOSS)
+    on.put("/api/admin/firm-account", json={"on": False})
+    for path, body in (("disable", None), ("admin", {"is_admin": False})):
+        refused = on.post(f"/api/admin/users/{BOSS}/{path}", json=body)
+        assert refused.status_code == 409 and "only admin with a password" in refused.json()["detail"], path
+    on.post(f"/api/admin/users/{ANA}/reset-password")
     assert on.post(f"/api/admin/users/{BOSS}/disable").status_code == 200
 
 
@@ -380,7 +468,8 @@ def test_a_test_counts_only_for_the_admin_who_began_it_in_the_same_session(boss,
     boss.post("/api/auth/logout")
     login(boss, BOSS)
     late = boss.get("/api/auth/sso/callback", params=firm.authorize(begun["address"], BOSS))
-    assert where(late) == "/#/login/unfinished" and view(boss)["passed_at"] is None
+    assert where(late) == "/#/settings/system" and view(boss)["passed_at"] is None
+    assert "session here changed" in view(boss)["failed"]["sentence"]
 
 
 def test_a_change_of_service_forgets_who_was_connected(on, firm, monkeypatch):
@@ -393,6 +482,52 @@ def test_a_change_of_service_forgets_who_was_connected(on, firm, monkeypatch):
     run_test(on, other, service_address="https://live.firm.com/.well-known/openid-configuration")
     on.post("/api/auth/logout")
     assert where(firm_log_in(on, other, ANA, "new-id")) == "/"
+
+
+def test_a_new_client_id_forgets_who_was_connected_since_their_ids_may_change(on, firm):
+    add(ANA)
+    firm_log_in(on, firm, ANA, "id-for-the-old-client")
+    change(client_id="another")
+    with db.connect() as conn:
+        assert store.fetch_user(conn, ANA).firm_id is None
+    add("bo@firm.com")
+    firm_log_in(on, firm, "bo@firm.com", "bo")
+    with db.connect() as conn:
+        store.connect_firm_account(conn, "bo@firm.com", ISSUER, "bo")
+    change(client_id="another", email_domains="firm.com")   # the same client: nobody is forgotten
+    with db.connect() as conn:
+        assert store.fetch_user(conn, "bo@firm.com").firm_id == "bo"
+
+
+def test_a_test_never_moves_an_admin_to_another_firm_account(boss, firm):
+    run_test(boss, firm)
+    begun = boss.post("/api/admin/firm-account/test", json=FIELDS).json()
+    boss.get("/api/auth/sso/callback", params=firm.authorize(begun["address"], BOSS, "someone-new"))
+    assert "another firm account" in view(boss)["failed"]["sentence"]
+    with db.connect() as conn:
+        assert store.fetch_user(conn, BOSS).firm_id == f"id-of-{BOSS}"
+
+
+def test_a_test_that_azure_cannot_keep_says_so_on_settings(boss, firm, monkeypatch):
+    boss.app.state.azure_copies = True
+    monkeypatch.setattr("app.db.copies.can_write", lambda: True)
+    answers = iter([True, False])   # the request that begins the test, then the answer
+
+    async def confirmed() -> bool:
+        return next(answers)
+    monkeypatch.setattr("app.db.copies.write_confirmed", confirmed)
+    went = run_test(boss, firm)
+    boss.app.state.azure_copies = False
+    assert where(went) == "/#/settings/system" and "could not be confirmed" in view(boss)["failed"]["sentence"]
+
+
+@pytest.mark.parametrize("host", ["999.1.1.1", "sign\u2026in.firm.com", "xn--"])
+def test_an_address_no_service_can_have_is_a_plain_refusal(boss, monkeypatch, host):
+    monkeypatch.setenv(settings.SECRET_NAME, SECRET)
+    monkeypatch.setattr(service, "_client", lambda: httpx.AsyncClient())
+    refused = boss.post("/api/admin/firm-account/test",
+                        json={**FIELDS, "service_address": f"https://{host}/.well-known/openid-configuration"})
+    assert refused.status_code == 422 and "service address" in refused.json()["detail"].lower()
 
 
 @pytest.mark.parametrize("field, value", [
@@ -430,7 +565,7 @@ def test_turning_it_off_says_how_many_have_no_password_and_lets_passwords_work_a
     login(on, BOSS)
     assert view(on)["people_without_password"] == 1
     on.put("/api/admin/firm-account", json={"on": False})
-    assert where(on.get("/api/auth/sso/start")) == "/#/login/unavailable"
+    assert where(on.get("/api/auth/sso/start")) == "/#/login/off"
     assert login(on, "cy@firm.com").status_code == 200
 
 

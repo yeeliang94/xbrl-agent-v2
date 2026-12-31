@@ -85,6 +85,42 @@ describe("Log in", () => {
     expect(window.location.hash).toBe("#/runs");
   });
 
+  it("starts again when connecting took too long, and does not blame the password", async () => {
+    window.location.hash = "#/login/connect";
+    mockFetch({ ...out, ...firmOn, "POST /api/auth/sso/connect": { status: 409, body: { detail: "That log in took too long. Start again." } } });
+    render(<App />);
+    fireEvent.change(await screen.findByLabelText("Password"), { target: { value: "right-one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Connect firm account" }));
+    expect(await screen.findByRole("button", { name: "Log in with your firm account" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("That log in was not finished. Start again.");
+  });
+
+  it("never shows the password form while it waits to know that the firm account is used", async () => {
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const spy = mockFetch({ ...out, ...firmOn });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/methods") await waiting;
+      return spy(url, init);
+    });
+    render(<App />);
+    await waitFor(() => expect(spy).toHaveBeenCalledWith("/api/auth/me", expect.anything()));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    answer();
+    expect(await screen.findByRole("button", { name: "Log in with your firm account" })).toBeInTheDocument();
+  });
+
+  it("tells someone who is logged in all the same that the log in did not finish", async () => {
+    window.location.hash = "#/login/unfinished";
+    mockFetch({ "GET /api/auth/me": { body: { user: admin } }, ...firmOn });
+    render(<App />);
+    expect(await screen.findByText("That log in was not finished. Start again.")).toBeInTheDocument();
+    expect(screen.getByRole("navigation", { name: "Main" })).toBeInTheDocument();
+  });
+
   it("returns to the screen the person was on before the trip to the firm's page", async () => {
     const away = await vi.importActual<typeof import("./away")>("./away");
     window.location.hash = "#/settings/account";
@@ -151,6 +187,9 @@ describe("Firm account settings", () => {
     expect(page.getByLabelText("Client ID")).toHaveValue("mistyped");
     expect(page.getByText("Failed")).toBeInTheDocument();
     expect(page.getByRole("alert")).toHaveTextContent("did not accept the client ID and secret. The saved settings are still in use.");
+    fireEvent.click(page.getByRole("button", { name: "Show saved settings" }));
+    expect(page.getByLabelText("Client ID")).toHaveValue("xbrl");
+    expect(page.queryByRole("alert")).toBeNull();
   });
 
   it("shows why it cannot be turned on yet", async () => {

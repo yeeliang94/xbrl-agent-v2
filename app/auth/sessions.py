@@ -17,6 +17,7 @@ from typing import Optional
 from fastapi import Response
 
 from app.auth import config, store
+from app.auth.sso import settings as firm_account
 
 # Rewrite last_seen_at at most this often; far below the idle timeout.
 _MIN_ACTIVITY_BUMP_S = 30
@@ -61,6 +62,15 @@ def create_session(conn: sqlite3.Connection, email: str, method: str = store.PAS
     session_id = secrets.token_hex(32)
     store.create_session(conn, session_id, email, method)
     return sign_cookie(session_id)
+
+
+def open_session(conn: sqlite3.Connection, email: str, method: str, address: str, idle_seconds: int) -> str:
+    """Someone has logged in: a new session, and the record of it. Returns the signed cookie value."""
+    clear_ended(conn, idle_seconds)
+    cookie_value = create_session(conn, email, method)
+    store.record_sign_in(conn, email)
+    store.add_audit(conn, email, "sign_in", email, {"address": address, "method": method})
+    return cookie_value
 
 
 def _parse_time(value: str) -> Optional[datetime]:
@@ -123,4 +133,7 @@ def resolve(
         return None, None, session_id
     if session.method != store.PASSWORD:
         user.must_change_password = False   # they did not come in with the temporary password
+    elif user.must_change_password and not firm_account.may_use_password(conn, user):
+        # Firm account log in was turned on meanwhile. They could neither choose a password nor go on without.
+        return None, None, session_id
     return session, user, None

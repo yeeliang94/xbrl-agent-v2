@@ -5,6 +5,7 @@ statement of who logged in, checks that statement and returns the person. Nothin
 """
 from __future__ import annotations
 
+import asyncio
 import base64
 import hashlib
 import logging
@@ -25,9 +26,10 @@ from app.auth.sso.settings import Service
 
 logger = logging.getLogger(__name__)
 
-TIMEOUT = httpx.Timeout(10.0, connect=5.0)
+TIMEOUT = httpx.Timeout(10.0, connect=5.0)   # for each wait
+_CALL_SECONDS = 20.0                          # for a whole call, however slowly it answers
 _KEEP_SECONDS = 3600.0        # how long the service's description and keys are reused
-_KEEP_FAILURE_SECONDS = 5.0   # a service that is down is not asked again by everyone at once
+_KEEP_FAILURE_SECONDS = 5.0   # after a failure the open `start` route does not ask again on every request
 _MAX_ANSWER = 512 * 1024
 _MAX_TOKEN = 32 * 1024
 _CLOCK_LEEWAY = 60
@@ -79,14 +81,16 @@ def _client() -> httpx.AsyncClient:
 async def _ask(method: str, address: str, **sent: Any) -> tuple[int, dict]:
     """The status and JSON object of an answer. A redirect is not followed: the secret goes nowhere else."""
     try:
-        async with _client() as client, client.stream(method, address, **sent) as response:
+        async with asyncio.timeout(_CALL_SECONDS), _client() as client, client.stream(method, address, **sent) as response:
             body = b""
             async for part in response.aiter_bytes():
                 body += part
                 if len(body) > _MAX_ANSWER:
                     raise _not_valid("it was too long")
             status = response.status_code
-    except httpx.HTTPError as exc:
+    except (httpx.InvalidURL, UnicodeError) as exc:   # a name no address can have passes the simpler check
+        raise ServiceError("unavailable", "The service address cannot be used. Check it with IT.") from exc
+    except (httpx.HTTPError, TimeoutError) as exc:
         logger.warning("The firm's sign-in service could not be reached: %s", type(exc).__name__)
         raise _down() from exc
     try:
@@ -246,11 +250,6 @@ def _person(service: Service, claims: dict) -> Person:
     if claims.get("email_verified") is not True:
         raise ServiceError("not-verified", "The firm's service does not say that the email is verified. Ask IT.")
     return Person(claims["iss"], subject, email)
-
-
-def expect_secret() -> None:
-    if not settings.secret():
-        raise settings.Refused(f"Put {settings.SECRET_NAME} in .env, then restart the app.")
 
 
 def error_from(answer: Optional[str]) -> ServiceError:

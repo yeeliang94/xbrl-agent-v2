@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, errorMessage, type FirmAccount, type FirmAccountFields } from "../../api";
 import { leaveFor, useCameBack } from "../../away";
 import { Button } from "../../components/Button";
@@ -40,6 +40,7 @@ export function FirmAccountPanel() {
       .then((now) => {
         if (!live) return;
         setSaved(now);
+        setFirmAccountOn(now.on);
         // After a failed test, what was typed is shown again to be put right.
         setFields(now.failed?.fields ?? now.fields);
         setTestError(now.failed?.sentence ?? "");
@@ -65,7 +66,8 @@ export function FirmAccountPanel() {
     }
   }
 
-  async function test(typed: FirmAccountFields) {
+  async function test(event: FormEvent, typed: FirmAccountFields) {
+    event.preventDefault();
     const empty = Object.fromEntries(FIELDS.filter(({ field }) => !typed[field].trim()).map(({ field }) => [field, "Fill this in."]));
     setBad(empty);
     setTestError("");
@@ -81,15 +83,21 @@ export function FirmAccountPanel() {
     }
   }
 
+  function showSaved() {
+    setFields(saved?.fields ?? fields);
+    setTestError("");
+    setBad({});
+  }
+
   if (!saved || !fields) {
     return (
-      <Panel title="Firm account">
+      <Panel title="Firm account" className="form-loading">
         {loadError ? (
           <p className="error" role="alert">
             {loadError}
           </p>
         ) : (
-          <Skeleton label="Loading the firm account settings" />
+          <Skeleton label="Loading the firm account settings" rows={8} />
         )}
       </Panel>
     );
@@ -106,47 +114,56 @@ export function FirmAccountPanel() {
         )}
         <Switch label="Log in with firm account" disabled={busy || testing} checked={saved.on} onChange={(on) => (on ? void turn(true) : setTurningOff(true))} />
       </div>
-      {FIELDS.map(({ field, label }) => (
-        <div className="line" key={field}>
-          <span>{label}</span>
-          {bad[field] && (
-            <span className="error" role="alert" id={`firm-${field}-error`}>
-              {bad[field]}
+      <form className="form" onSubmit={(event) => void test(event, fields)} noValidate>
+        {FIELDS.map(({ field, label }) => (
+          <div className="line" key={field}>
+            <label htmlFor={`firm-${field}`}>{label}</label>
+            {bad[field] && (
+              <span className="error" role="alert" id={`firm-${field}-error`}>
+                {bad[field]}
+              </span>
+            )}
+            <TextInput
+              className="ctl"
+              id={`firm-${field}`}
+              autoComplete="off"
+              spellCheck={false}
+              disabled={testing}
+              value={fields[field]}
+              onChange={(e) => setFields({ ...fields, [field]: e.target.value })}
+              aria-invalid={bad[field] ? true : undefined}
+              aria-describedby={bad[field] ? `firm-${field}-error` : undefined}
+            />
+          </div>
+        ))}
+        <div className="line">
+          <span>Client secret</span>
+          <Status kind={saved.secret_found ? "neutral" : "attention"}>{saved.secret_found ? "Found in .env" : "Missing from .env"}</Status>
+        </div>
+        <div className="line">
+          <span>Last test</span>
+          {testError && !testing && (
+            <span className="error" role="alert">
+              {testError}
+              {saved.on && saved.secret_found && " The saved settings are still in use."}
             </span>
           )}
-          <TextInput
-            className="ctl"
-            aria-label={label}
-            autoComplete="off"
-            spellCheck={false}
-            disabled={testing}
-            value={fields[field]}
-            onChange={(e) => setFields({ ...fields, [field]: e.target.value })}
-            aria-invalid={bad[field] ? true : undefined}
-            aria-describedby={bad[field] ? `firm-${field}-error` : undefined}
-          />
+          <LastTest saved={saved} testing={testing} failed={testError !== ""} />
         </div>
-      ))}
-      <div className="line">
-        <span>Client secret</span>
-        <Status kind={saved.secret_found ? "neutral" : "attention"}>{saved.secret_found ? "Found in .env" : "Missing from .env"}</Status>
-      </div>
-      <div className="line">
-        <span>Last test</span>
-        {testError && !testing && (
-          <span className="error" role="alert">
-            {testError}
-            {saved.on && " The saved settings are still in use."}
+        <div className="line">
+          <span />
+          <span className="firm-actions">
+            <Button type="submit" variant="primary" disabled={testing}>
+              Test and save
+            </Button>
+            {saved.passed_at && testError && (
+              <Button variant="quiet" disabled={testing} onClick={showSaved}>
+                Show saved settings
+              </Button>
+            )}
           </span>
-        )}
-        <LastTest saved={saved} testing={testing} failed={testError !== ""} />
-      </div>
-      <div className="line">
-        <span />
-        <Button variant="primary" disabled={testing} onClick={() => void test(fields)}>
-          Test and save
-        </Button>
-      </div>
+        </div>
+      </form>
       {turningOff && <TurnOffDialog people={saved.people_without_password} busy={busy} onClose={() => setTurningOff(false)} onTurnOff={() => void turn(false)} />}
     </Panel>
   );

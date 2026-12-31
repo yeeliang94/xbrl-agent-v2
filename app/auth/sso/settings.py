@@ -71,6 +71,11 @@ def secret() -> str:
     return os.environ.get(SECRET_NAME, "").strip()
 
 
+def expect_secret() -> None:
+    if not secret():
+        raise Refused(f"Put {SECRET_NAME} in .env, then restart the app.")
+
+
 def is_secure(address: str) -> bool:
     """An https address with a host, no sign-in details and no fragment."""
     try:
@@ -131,6 +136,17 @@ def is_on(conn: sqlite3.Connection) -> bool:
     return read(conn).on
 
 
+def may_use_password(conn: sqlite3.Connection, user: store.User) -> bool:
+    """While people log in with the firm account, a password is only an admin's way in when that is down."""
+    return user.is_admin or not is_on(conn)
+
+
+def knows_people_by(saved: Saved, service: Service, issuer: str) -> bool:
+    """True when the ids kept for people are still the ones this service would give. Another service has its own,
+    and some (Microsoft is one) give each client ID its own too."""
+    return saved.service is not None and saved.issuer == issuer and saved.service.client_id == service.client_id
+
+
 def _write(conn: sqlite3.Connection, saved: Saved, actor: str) -> None:
     conn.execute(
         "INSERT INTO settings(key, value_json, updated_at, updated_by) VALUES (?, ?, ?, ?) "
@@ -145,10 +161,10 @@ def _audit(conn: sqlite3.Connection, actor: str, name: str, label: str, before: 
 
 
 def save_passed(conn: sqlite3.Connection, service: Service, issuer: str, actor: str) -> None:
-    """Keep settings that a log in just worked with. Another service knows people by other ids, so a change
-    of service clears the ones kept from the last."""
+    """Keep settings that a log in just worked with. When the service now knows people by other ids, the ones
+    kept are cleared: they would match nobody, and refuse the very people they stand for."""
     before = read(conn)
-    if before.issuer and before.issuer != issuer:
+    if before.service is not None and not knows_people_by(before, service, issuer):
         store.clear_firm_ids(conn)
     old = before.service.as_fields() if before.service else {}
     for name, value in service.as_fields().items():
@@ -161,8 +177,8 @@ def switch(conn: sqlite3.Connection, on: bool, actor: str) -> None:
     saved = read(conn)
     if on and saved.service is None:
         raise Refused("Test and save the settings first.")
-    if on and not secret():
-        raise Refused(f"Put {SECRET_NAME} in .env, then restart the app.")
+    if on:
+        expect_secret()
     if on and not store.has_settled_admin(conn):
         raise Refused("One admin needs a password of their own first.")
     _audit(conn, actor, "on", "Log in with firm account", "on" if saved.on else "off", "on" if on else "off")

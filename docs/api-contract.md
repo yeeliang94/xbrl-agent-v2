@@ -3355,12 +3355,13 @@ Off until an admin sets it up on Settings, System. The client secret is `FIRM_AC
 | Route | Body | Returns |
 |---|---|---|
 | `GET /api/auth/sso/start` (open) | | 303 to the firm's sign-in page, and a cookie that ties the log in to this browser |
-| `GET /api/auth/sso/callback` (open) | the service's `state` with `code` or `error` | 303 to `/` with a session, to `/#/login/connect`, or to `/#/login/<reason>`. For an admin's test, to `/#/settings/system` |
+| `GET /api/auth/sso/callback` (open) | the service's `state` with `code` or `error` | 303 to `/` with a session, to `/#/login/connect`, or to `/#/login/<reason>`. For an admin's test, to `/#/settings/system`, which shows what happened |
 | `POST /api/auth/sso/connect` (open) | `{"password"}` | 200 `{"user": User}` and a session. 401 wrong password, 403 an expired temporary one, 409 when the log in is over ten minutes old, already used or no longer fits, 429 when locked out |
 
-- `<reason>` is `no-account`, `disabled`, `other-account`, `not-firm`, `not-verified`, `no-email`, `unfinished` or
-  `unavailable`. The browser holds the sentence for each and shows nothing for any other.
-- A log in counts once, for ten minutes, in the browser that began it.
+- `<reason>` is `no-account`, `disabled`, `other-account`, `not-firm`, `not-verified`, `no-email`, `unfinished`,
+  `unavailable` or `off`. The browser holds the sentence for each and shows nothing for any other.
+- A log in counts once, for ten minutes, in the browser that began it, and only while the settings it began under are
+  still the saved ones.
 - The first log in matches a user by email and connects the two by the service's own id for the person. After that
   only the id counts. An admin who has a password gives it once first (`connect`).
 - Enabling a disabled user again forgets the connection, for someone who comes back with a new firm account.
@@ -3374,6 +3375,9 @@ Off until an admin sets it up on Settings, System. The client secret is `FIRM_AC
 - `POST /api/admin/users` returns `"temporary_password": null`, and 422 for an email outside Email domains.
 - `reset-password` is 409 for someone who is not an admin. `change-password` is 403 for them.
 - Disabling, demoting or resetting the last enabled admin with a password they chose is 409.
+- Someone still on a temporary password when it is turned on is logged out, and comes in with the firm account.
+
+While it is off, disabling or demoting the last enabled admin who has any password is 409.
 
 ### Settings (admin)
 
@@ -3388,4 +3392,5 @@ Off until an admin sets it up on Settings, System. The client secret is `FIRM_AC
 `failed` is null or `{"at","sentence","fields"}`: the last test, with what was typed. It is kept in memory only.
 
 A test saves its settings only when the same admin logs in at the service, in the same session. Until then the saved
-ones stay in use. Settings of another issuer clear every connection, since its ids are its own.
+ones stay in use. Another issuer or client ID clears every connection, since the ids for people may be its own. A test
+never moves an admin who is connected to a different firm account.

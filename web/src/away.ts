@@ -5,8 +5,24 @@ import { hrefFor } from "./router";
 const PLACE = "place-before-log-in";
 const AT_LOGIN = /^#\/login(?:\/([a-z-]+))?$/;
 
-/** Why the last log in was sent back: the code in "#/login/no-account". */
+/** Why a firm account log in was sent back, by the server's code (app/auth/sso). */
+const REASONS = new Map([
+  ["no-account", "There is no account here for that email. Ask an admin to add it."],
+  ["disabled", "This account is disabled. Ask an admin."],
+  ["other-account", "This account is connected to another firm account. Ask an admin to disable it and enable it again."],
+  ["not-firm", "That is not a firm account. Choose your work account."],
+  ["not-verified", "The firm's service has not verified that email. Ask IT."],
+  ["no-email", "The firm's service did not give your email. Ask IT."],
+  ["unfinished", "That log in was not finished. Start again."],
+  ["unavailable", "The firm's sign-in service cannot be used right now. Try again in a few minutes."],
+  ["off", "Firm account log in was turned off. Use your password."],
+]);
+
+/** How the last log in ended: the code in "#/login/no-account". */
 export const logInResult = (): string => AT_LOGIN.exec(window.location.hash)?.[1] ?? "";
+
+/** The sentence for a code. Nothing for one the app does not know, so an address cannot put words on the page. */
+export const reasonFor = (code: string): string => REASONS.get(code) ?? "";
 
 export function leaveFor(address: string): void {
   window.location.assign(address);

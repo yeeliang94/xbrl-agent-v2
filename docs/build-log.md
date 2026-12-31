@@ -1580,3 +1580,12 @@ to go on before IT has said which service the firm uses.
   failed test, turning on, adding, refusals, both ways in, turning off, the audit log. No code was in the server log.
 - **Not checked:** any real sign-in service, Azure, Windows, Edge, and what Azure's own web logs keep of the callback's
   address.
+- **Review:** big tier. Seven reviewers and Codex raised 30 points, and an independent checker scored them. Fixed: a log in
+  begun under settings since replaced still counted; a test could move an admin to another firm account; some failed tests
+  said nothing; with it off again the last admin with a password could be lost; a new client ID kept ids that may no
+  longer match; a second Enable cleared a connection; someone on a temporary password was stuck when it was turned on;
+  some refusals were in no log; the password form could flash first; the System tab jumped as it loaded; and smaller ones.
+  The fixes were not reviewed again.
+- **Not taken:** moving the shared password steps out of `app/auth/routes.py` (it would rewrite pull request 13's code);
+  hiding "Passed" while values are edited (the row is about the last test); `prompt=login` where there is no account
+  picker (a password and second step at every log in; asked IT instead).

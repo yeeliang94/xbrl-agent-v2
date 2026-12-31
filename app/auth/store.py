@@ -148,11 +148,11 @@ def set_disabled(conn: sqlite3.Connection, email: str, disabled: bool) -> bool:
     """Block or re-enable an account. Disabling also ends its sessions now. Enabling it again forgets which firm
     account it was connected to: someone who comes back to the firm has a new one."""
     norm = normalize_email(email)
+    if not disabled:   # only someone who was disabled: a second click changes nothing
+        conn.execute("UPDATE users SET firm_issuer = NULL, firm_id = NULL WHERE email = ? AND disabled = 1", (norm,))
     cur = conn.execute("UPDATE users SET disabled = ? WHERE email = ?", (int(disabled), norm))
     if disabled and cur.rowcount > 0:
         delete_sessions_for(conn, norm)
-    elif cur.rowcount > 0:
-        conn.execute("UPDATE users SET firm_issuer = NULL, firm_id = NULL WHERE email = ?", (norm,))
     return cur.rowcount > 0
 
 
@@ -179,6 +179,12 @@ def has_settled_admin(conn: sqlite3.Connection, *, besides: str = "") -> bool:
     return conn.execute("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND must_change_password = 0 "
                         "AND password_hash IS NOT NULL AND email != ?", (normalize_email(besides),)
                         ).fetchone() is not None
+
+
+def has_admin_with_password(conn: sqlite3.Connection, *, besides: str) -> bool:
+    """True when an enabled admin other than this one could log in with a password, a temporary one included."""
+    return conn.execute("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND password_hash IS NOT NULL "
+                        "AND email != ?", (normalize_email(besides),)).fetchone() is not None
 
 
 def count_without_password(conn: sqlite3.Connection) -> int:

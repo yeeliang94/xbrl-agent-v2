@@ -23,9 +23,10 @@ OpenID Connect (authorization code flow with PKCE). Please could you answer the 
 5. Which email domains do our staff use? Is an email address ever given to a new person after someone leaves?
 6. Can access be limited to a named group of staff?
 7. When someone leaves, how soon does their sign-in stop?
-8. Is there a test set-up we can use before the live one?
-9. Does the app need a security review or approval first? How long does that take?
-10. Can a server on Azure reach the sign-in service, or does it need a network rule?
+8. Does it support `prompt=select_account`, so that a shared computer asks which account to use?
+9. Is there a test set-up we can use before the live one?
+10. Does the app need a security review or approval first? How long does that take?
+11. Can a server on Azure reach the sign-in service, or does it need a network rule?
 
 **Please register**
 
