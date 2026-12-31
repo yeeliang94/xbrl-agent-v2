@@ -6,10 +6,10 @@ import { SettingsPage } from "../SettingsPage";
 
 afterEach(() => vi.unstubAllGlobals());
 
-const mira: User = { email: "mira@samplefirm.example", name: "Mira Quillfeather", is_admin: true, must_change_password: false };
-const odell: User = { email: "odell@samplefirm.example", name: "Odell Brambleworth", is_admin: false, must_change_password: false };
+const mira: User = { email: "mira@samplefirm.example", name: "Mira Quillfeather", is_admin: true, must_change_password: false, has_password: true };
+const odell: User = { email: "odell@samplefirm.example", name: "Odell Brambleworth", is_admin: false, must_change_password: false, has_password: true };
 
-const account = (user: User, over: Partial<AdminUser> = {}): AdminUser => ({
+const account = (user: Omit<User, "has_password">, over: Partial<AdminUser> = {}): AdminUser => ({
   ...user,
   disabled: false,
   has_password: true,
@@ -23,6 +23,9 @@ const jonty = account({ email: "jonty@samplefirm.example", name: "Jonty Applecro
 const base = {
   "GET /api/settings": { body: settings() },
   "GET /api/models": { body: { models } },
+  "GET /api/admin/firm-account": {
+    body: { on: false, fields: { app_address: "", service_address: "", client_id: "", email_domains: "" }, secret_found: false, passed_at: null, failed: null, people_without_password: 0 },
+  },
 };
 
 function show(user: User, section: string, routes: Record<string, unknown> = {}) {

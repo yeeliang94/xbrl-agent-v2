@@ -19,6 +19,7 @@ from app import body_limit, db, request_errors, security_headers
 from app.db import copies, location
 from app.auth import admin_routes, middleware, routes as auth_routes, startup as auth_startup
 from app.auth.deps import require_admin
+from app.auth.sso import routes as firm_account_routes
 from app.catalog import loader as catalogue
 from app.documents import routes as documents_routes
 from app.figures import routes as figures_routes
@@ -127,6 +128,7 @@ def create_app(*, start_worker: bool = True) -> FastAPI:
         return body
 
     app.include_router(auth_routes.router)
+    app.include_router(firm_account_routes.router)
     app.include_router(admin_routes.router)
     app.include_router(settings_routes.router)
     app.include_router(runs_routes.router)

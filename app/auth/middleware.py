@@ -1,7 +1,7 @@
 """The gate in front of every `/api/*` route. Ported from v1's `server.py`
 auth middleware and `auth/middleware.py`.
 
-Open routes: `/api/health` and `/api/auth/login/password`, matched exactly so
+Open routes: `OPEN_PATHS` (health and the ways to log in), matched exactly so
 a later route cannot be opened by an accidental prefix match. The built
 browser app (outside `/api`) is public: it carries no data.
 
@@ -24,7 +24,8 @@ from app.utils.address import host_name, is_loopback
 
 logger = logging.getLogger(__name__)
 
-OPEN_PATHS = frozenset({"/api/health", "/api/auth/login/password"})
+OPEN_PATHS = frozenset({"/api/health", "/api/auth/login/password", "/api/auth/methods", "/api/auth/sso/start",
+                        "/api/auth/sso/callback", "/api/auth/sso/connect"})
 
 DEV_USER = store.User(email="dev@localhost", name="Dev", is_admin=True)
 
@@ -110,6 +111,7 @@ async def auth_middleware(request: Request, call_next):
         return _deny(403, "Choose a new password to continue.")
     request.state.user = user
     request.state.session_id = session.id
+    request.state.session_method = session.method
     response = await call_next(request)
     # The session was extended, so the browser's cookie is too. A route that
     # set or cleared the cookie itself (logout, password change) wins.

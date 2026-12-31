@@ -56,10 +56,10 @@ def set_session_cookie(response: Response, cookie_value: str) -> None:
     )
 
 
-def create_session(conn: sqlite3.Connection, email: str) -> str:
-    """Store a new session and return the signed cookie value."""
+def create_session(conn: sqlite3.Connection, email: str, method: str = store.PASSWORD) -> str:
+    """Store a new session and return the signed cookie value. `method` is how the person logged in."""
     session_id = secrets.token_hex(32)
-    store.create_session(conn, session_id, email)
+    store.create_session(conn, session_id, email, method)
     return sign_cookie(session_id)
 
 
@@ -121,4 +121,6 @@ def resolve(
     user = store.fetch_user(conn, session.email)
     if is_expired(session) or user is None or user.disabled:
         return None, None, session_id
+    if session.method != store.PASSWORD:
+        user.must_change_password = False   # they did not come in with the temporary password
     return session, user, None

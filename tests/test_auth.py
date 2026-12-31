@@ -12,6 +12,7 @@ def test_login_success_sets_cookie_and_returns_user(client):
     assert response.status_code == 200
     assert response.json() == {"user": {
         "email": "ana@firm.com", "name": "Ana", "is_admin": False, "must_change_password": False,
+        "has_password": True,
     }}
     assert "xbrl_session" in response.cookies
     me = client.get("/api/auth/me")

@@ -3,10 +3,13 @@
 
 export class ApiError extends Error {
   readonly status: number;
-  constructor(status: number, message: string) {
+  /** The field a refusal is about, where the server names one. */
+  readonly field?: string;
+  constructor(status: number, message: string, field?: string) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.field = field;
   }
 }
 
@@ -16,16 +19,18 @@ export function setUnauthorizedHandler(handler: () => void): void {
   onUnauthorized = handler;
 }
 
-async function readDetail(response: Response): Promise<string> {
+async function readRefusal(response: Response): Promise<ApiError> {
   try {
-    const body = (await response.json()) as { detail?: unknown };
-    if (typeof body.detail === "string" && body.detail) return body.detail;
+    const body = (await response.json()) as { detail?: unknown; field?: unknown };
+    if (typeof body.detail === "string" && body.detail) {
+      return new ApiError(response.status, body.detail, typeof body.field === "string" ? body.field : undefined);
+    }
   } catch {
     // Not JSON: fall through to the general sentence.
   }
   // The status code stays out of sight: the server log has the detail, by run id. Only a server fault
   // is worth trying again; a refusal with no sentence of its own would be refused again.
-  return response.status >= 500 ? "That did not work. Try again." : "That could not be done.";
+  return new ApiError(response.status, response.status >= 500 ? "That did not work. Try again." : "That could not be done.");
 }
 
 async function send(method: string, path: string, body?: BodyInit, headers?: HeadersInit): Promise<Response> {
@@ -36,9 +41,9 @@ async function send(method: string, path: string, body?: BodyInit, headers?: Hea
     throw new ApiError(0, "The server cannot be reached. Try again.");
   }
   if (!response.ok) {
-    const detail = await readDetail(response);
+    const refusal = await readRefusal(response);
     if (response.status === 401) onUnauthorized();
-    throw new ApiError(response.status, detail);
+    throw refusal;
   }
   return response;
 }

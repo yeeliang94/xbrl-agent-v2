@@ -12,6 +12,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { clearCommentDrafts, DraftUser } from "./pages/run/CommentBox";
 import { RunPage } from "./pages/run/RunPage";
 import { SetupPage } from "./pages/setup/SetupPage";
+import { returnToPlace } from "./away";
+import { loadFirmAccount } from "./firmAccount";
 import { hrefFor, useRoute } from "./router";
 
 type Session =
@@ -25,19 +27,31 @@ export function App() {
   const [version, setVersion] = useState<string | null>(null);
   const route = useRoute();
 
+  const enter = useCallback((user: User) => {
+    returnToPlace();
+    setSession({ state: "in", user });
+  }, []);
+
   useEffect(() => {
     // A session that timed out keeps the person's unsent comments (kept per user) for when they sign back in.
     setUnauthorizedHandler(() => setSession({ state: "out" }));
+    const methods = loadFirmAccount();
     api
       .me()
-      .then((user) => setSession({ state: "in", user }))
-      .catch(() => setSession({ state: "out" }));
+      .then(async (user) => {
+        await methods;
+        enter(user);
+      })
+      .catch(async () => {
+        await methods;
+        setSession({ state: "out" });
+      });
     api
       .version()
       .then(setVersion)
       .catch(() => {}); // the shell then shows no version
     return () => setUnauthorizedHandler(() => {});
-  }, []);
+  }, [enter]);
 
   const logout = useCallback(async () => {
     setSession((cur) => (cur.state === "logout_failed" ? { ...cur, busy: true } : cur));
@@ -55,7 +69,7 @@ export function App() {
   }, []);
 
   if (session.state === "loading") return null;
-  if (session.state === "out") return <LoginPage onSignedIn={(user) => setSession({ state: "in", user })} />;
+  if (session.state === "out") return <LoginPage onSignedIn={enter} />;
   if (session.state === "logout_failed") {
     return (
       <AuthLayout

@@ -12,6 +12,7 @@ from pydantic import BaseModel
 from app import db
 from app.auth import passwords, store
 from app.auth.deps import require_admin
+from app.auth.sso import settings as firm_account
 
 router = APIRouter(prefix="/api/admin")
 
@@ -35,11 +36,24 @@ def _error(status: int, detail: str) -> JSONResponse:
 
 
 def _last_admin_refusal(conn, email: str) -> Optional[JSONResponse]:
-    """The refusal when this account is the only enabled admin, else None."""
+    """The refusal when losing this account would leave no enabled admin, else None."""
     user = store.fetch_user(conn, email)
-    if user is None or not user.is_admin or user.disabled or store.count_enabled_admins(conn) > 1:
+    if user is None or not user.is_admin or user.disabled:
         return None
-    return _error(409, f"{user.name or user.email} is the only admin. Make someone else an admin first.")
+    if store.count_enabled_admins(conn) <= 1:
+        return _error(409, f"{user.name or user.email} is the only admin. Make someone else an admin first.")
+    return _last_password_refusal(conn, user)
+
+
+def _last_password_refusal(conn, user: store.User) -> Optional[JSONResponse]:
+    """With firm account log in on, one admin keeps a password they chose: the way in when the firm's service
+    is down. The refusal when this is the last one, else None."""
+    if not firm_account.is_on(conn) or store.has_settled_admin(conn, besides=user.email):
+        return None
+    if not store.has_settled_admin(conn):
+        return None   # there is none to lose
+    return _error(409, f"{user.name or user.email} is the only admin with their own password. Another admin must "
+                       "set one first.")
 
 
 @router.get("/users")
@@ -50,16 +64,22 @@ def list_users(admin: store.User = Depends(require_admin)):
 
 @router.post("/users")
 def add_user(body: AddUserBody, admin: store.User = Depends(require_admin)):
-    """Create an account with a one-time temporary password, returned once."""
+    """Create an account with a one-time temporary password, returned once. With firm account log in on it has
+    none: the person logs in with the firm account."""
     email = store.normalize_email(body.email)
     if len(email) > 254 or not _EMAIL.fullmatch(email):
         return _error(422, "Enter a valid email.")
     temporary = passwords.generate_temporary_password()
     password_hash = passwords.hash_password(temporary)
     with db.connect(immediate=True) as conn:
+        firm = firm_account.read(conn)
+        if firm.on and not firm.service.allows(email):
+            return _error(422, f"Use an email at {' or '.join(firm.service.email_domains)}. No other can log in.")
+        if firm.on:
+            temporary = password_hash = None
         created = store.create_user(
             conn, email, " ".join(body.name.split()), password_hash,
-            is_admin=body.is_admin, must_change_password=True,
+            is_admin=body.is_admin, must_change_password=not firm.on,
         )
         if not created:
             return _error(409, "An account with this email already exists.")
@@ -99,6 +119,11 @@ def reset_password(email: str, admin: store.User = Depends(require_admin)):
             return _error(404, "No account has this email.")
         if user.email == admin.email:
             return _error(409, "Change your own password from your account instead.")
+        if firm_account.is_on(conn) and not user.is_admin:
+            return _error(409, f"{user.name or user.email} logs in with the firm account, so there is no password to "
+                               "reset.")
+        if user.is_admin and not user.disabled and (refusal := _last_password_refusal(conn, user)) is not None:
+            return refusal
         store.set_password(conn, user.email, password_hash, must_change_password=True)
         store.add_audit(conn, admin.email, "password_reset", user.email)
         user = store.fetch_user(conn, user.email)

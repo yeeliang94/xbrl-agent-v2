@@ -219,7 +219,8 @@ def test_a_sign_in_clears_sessions_that_have_run_out(client):
     with db.connect() as conn:
         for name, created, seen in (("idle", _ago(hours=5), _ago(hours=2)), ("old", _ago(days=8), _ago(minutes=1)),
                                     ("live", _ago(hours=5), _ago(minutes=1))):
-            conn.execute("INSERT INTO sessions VALUES (?, ?, ?, ?)", (name, ANA, created, seen))
+            conn.execute("INSERT INTO sessions(id, email, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
+                         (name, ANA, created, seen))
     login(client, ANA)
     with db.connect() as conn:
         kept = {r["id"] for r in conn.execute("SELECT id FROM sessions")}
@@ -384,7 +385,8 @@ def test_sign_ins_sign_outs_and_one_row_per_lockout_are_audited(client, caplog):
         login(client, ANA, f"guess-{n}")
         login(client, "nobody@firm.com", f"guess-{n}")   # no account: never in the audit log
     at = {"address": "testclient"}
-    assert _audit("sign_ins") == [("sign_in_locked", ANA, ANA, at), ("sign_out", ANA, ANA, at), ("sign_in", ANA, ANA, at)]
+    assert _audit("sign_ins") == [("sign_in_locked", ANA, ANA, at), ("sign_out", ANA, ANA, at),
+                                  ("sign_in", ANA, ANA, {**at, "method": "password"})]
     assert "Failed sign-in for an…@firm.com from testclient." in caplog.text and "guess-" not in caplog.text
 
 

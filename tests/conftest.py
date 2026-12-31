@@ -12,12 +12,13 @@ from fastapi.testclient import TestClient
 from app import db
 from app.db import location
 from app.auth import lockout, passwords, store
+from app.auth.sso import attempts, service
 from app.models import catalog
 
 _ENV_NAMES = (
     "OPENAI_API_KEY", "ANTHROPIC_API_KEY", "LLM_PROXY_URL", "LLM_PROXY_API_KEY",
     "GOOGLE_API_KEY", "GEMINI_API_KEY", "SESSION_SECRET", "AUTH_MODE", "WEBSITE_SITE_NAME",
-    "BOOTSTRAP_ADMIN_EMAIL", "BOOTSTRAP_ADMIN_PASSWORD", "BOOTSTRAP_ADMIN_NAME",
+    "BOOTSTRAP_ADMIN_EMAIL", "BOOTSTRAP_ADMIN_PASSWORD", "BOOTSTRAP_ADMIN_NAME", "FIRM_ACCOUNT_CLIENT_SECRET",
 )
 
 PASSWORD = "correct-horse-1"
@@ -72,6 +73,8 @@ def isolated(tmp_path, monkeypatch, catalogue_db):
     monkeypatch.setattr(second.SecondReading, "start", _alone)
     monkeypatch.setattr(resilience, "_answered", set())
     lockout.reset_all()
+    attempts.reset_all()
+    service.forget()
     catalog.clear_cache()
     (tmp_path / "output").mkdir()
     shutil.copyfile(catalogue_db, db.db_path())

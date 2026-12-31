@@ -1562,3 +1562,21 @@ lxml and python-dotenv have advisories too, in parts the app does not use.
 first answer sent back. It fails when the gateway refuses a system message in mid-conversation. The steps for the company
 machine are in `docs/gateway-check.md`. If the answer sent back is what fails, set `supports_inline_system_prompts`
 to False in the model's profile (`app/models/factory.py`): PydanticAI then sends that text with the opening system messages.
+
+## Log in with the firm account (31 December 2026)
+
+Go-live plan C4, on branch `firm-account-log-in`, on top of pull request 13. The owner approved the prototype and asked
+to go on before IT has said which service the firm uses.
+
+- **Built:** `app/auth/sso/` (settings, log ins under way, the service, routes), the login page, the Firm account
+  section on Settings, and what changes for users and passwords while it is on. `docs/api-contract.md`, "Firm account".
+- **No `Authlib`:** checking the signed answer is the hard part, and `joserfc` does that. The rest is two web calls.
+- **A returning person:** enabling a disabled user again forgets the firm account they were connected to. Without a way
+  to do that, someone who came back to the firm with a new account would be refused for good.
+- **A failed test keeps what was typed** in the server's memory, since the page is left and opened again on the way.
+- **The person returns to the screen they were on** after the trip to the firm's page, as after a password log in.
+- **Checks:** the tests use a stand-in service that signs real tokens. Each of 15 safety checks was removed in turn to see
+  a test fail; one did not, and its test was tightened. The real app was driven in Chrome against the stand-in: set-up, a
+  failed test, turning on, adding, refusals, both ways in, turning off, the audit log. No code was in the server log.
+- **Not checked:** any real sign-in service, Azure, Windows, Edge, and what Azure's own web logs keep of the callback's
+  address.

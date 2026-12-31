@@ -10,6 +10,10 @@ from typing import Optional
 from app.db import now
 
 
+# How a session was opened.
+PASSWORD, FIRM = "password", "firm"
+
+
 @dataclass
 class User:
     email: str
@@ -21,6 +25,11 @@ class User:
     created_at: str = ""
     password_set_at: Optional[str] = None
     last_sign_in_at: Optional[str] = None
+    firm_id: Optional[str] = None
+
+    @property
+    def has_password(self) -> bool:
+        return bool(self.password_hash)
 
     def public(self) -> dict:
         """The contract's `User`. Never the password hash."""
@@ -29,13 +38,13 @@ class User:
             "name": self.name,
             "is_admin": self.is_admin,
             "must_change_password": self.must_change_password,
+            "has_password": self.has_password,
         }
 
     def admin_view(self) -> dict:
         return {
             **self.public(),
             "disabled": self.disabled,
-            "has_password": bool(self.password_hash),
             "created_at": self.created_at,
             "password_set_at": self.password_set_at,
             "last_sign_in_at": self.last_sign_in_at,
@@ -48,6 +57,7 @@ class Session:
     email: str
     created_at: str
     last_seen_at: str
+    method: str = PASSWORD
 
 
 def normalize_email(email: str) -> str:
@@ -65,6 +75,7 @@ def _user(row: sqlite3.Row) -> User:
         created_at=row["created_at"],
         password_set_at=row["password_set_at"],
         last_sign_in_at=row["last_sign_in_at"],
+        firm_id=row["firm_id"],
     )
 
 
@@ -91,18 +102,19 @@ def create_user(
     conn: sqlite3.Connection,
     email: str,
     name: str,
-    password_hash: str,
+    password_hash: Optional[str],
     *,
     is_admin: bool = False,
     must_change_password: bool = False,
 ) -> bool:
-    """Insert an account. False, and nothing changed, when the email exists."""
+    """Insert an account, with no password for someone who logs in with the firm account. False, and nothing
+    changed, when the email exists."""
     stamp = now()
     cur = conn.execute(
         "INSERT INTO users(email, name, password_hash, is_admin, must_change_password, "
         "created_at, password_set_at) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(email) DO NOTHING",
         (normalize_email(email), name or "", password_hash, int(is_admin),
-         int(must_change_password), stamp, stamp),
+         int(must_change_password), stamp, stamp if password_hash else None),
     )
     return cur.rowcount > 0
 
@@ -133,11 +145,14 @@ def set_admin(conn: sqlite3.Connection, email: str, is_admin: bool) -> bool:
 
 
 def set_disabled(conn: sqlite3.Connection, email: str, disabled: bool) -> bool:
-    """Block or re-enable an account. Disabling also ends its sessions now."""
+    """Block or re-enable an account. Disabling also ends its sessions now. Enabling it again forgets which firm
+    account it was connected to: someone who comes back to the firm has a new one."""
     norm = normalize_email(email)
     cur = conn.execute("UPDATE users SET disabled = ? WHERE email = ?", (int(disabled), norm))
     if disabled and cur.rowcount > 0:
         delete_sessions_for(conn, norm)
+    elif cur.rowcount > 0:
+        conn.execute("UPDATE users SET firm_issuer = NULL, firm_id = NULL WHERE email = ?", (norm,))
     return cur.rowcount > 0
 
 
@@ -158,19 +173,42 @@ def count_enabled_admins(conn: sqlite3.Connection) -> int:
     ).fetchone()[0])
 
 
-def has_settled_admin(conn: sqlite3.Connection) -> bool:
-    """True once an enabled admin has chosen their own password, so someone can run the app."""
+def has_settled_admin(conn: sqlite3.Connection, *, besides: str = "") -> bool:
+    """True once an enabled admin has chosen their own password, so someone can run the app. `besides` leaves
+    one person out of the count."""
     return conn.execute("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND must_change_password = 0 "
-                        "AND password_hash IS NOT NULL").fetchone() is not None
+                        "AND password_hash IS NOT NULL AND email != ?", (normalize_email(besides),)
+                        ).fetchone() is not None
+
+
+def count_without_password(conn: sqlite3.Connection) -> int:
+    """Enabled people who can log in with the firm account only."""
+    return int(conn.execute("SELECT COUNT(*) FROM users WHERE disabled = 0 AND password_hash IS NULL").fetchone()[0])
+
+
+# The firm account ------------------------------------------------------
+
+def fetch_user_by_firm_id(conn: sqlite3.Connection, issuer: str, firm_id: str) -> Optional[User]:
+    row = conn.execute("SELECT * FROM users WHERE firm_issuer = ? AND firm_id = ?", (issuer, firm_id)).fetchone()
+    return _user(row) if row else None
+
+
+def connect_firm_account(conn: sqlite3.Connection, email: str, issuer: str, firm_id: str) -> None:
+    conn.execute("UPDATE users SET firm_issuer = ?, firm_id = ? WHERE email = ?",
+                 (issuer, firm_id, normalize_email(email)))
+
+
+def clear_firm_ids(conn: sqlite3.Connection) -> None:
+    conn.execute("UPDATE users SET firm_issuer = NULL, firm_id = NULL")
 
 
 # Sessions --------------------------------------------------------------
 
-def create_session(conn: sqlite3.Connection, session_id: str, email: str) -> None:
+def create_session(conn: sqlite3.Connection, session_id: str, email: str, method: str = PASSWORD) -> None:
     stamp = now()
     conn.execute(
-        "INSERT INTO sessions(id, email, created_at, last_seen_at) VALUES (?, ?, ?, ?)",
-        (session_id, normalize_email(email), stamp, stamp),
+        "INSERT INTO sessions(id, email, created_at, last_seen_at, method) VALUES (?, ?, ?, ?, ?)",
+        (session_id, normalize_email(email), stamp, stamp, method),
     )
 
 
@@ -178,7 +216,7 @@ def fetch_session(conn: sqlite3.Connection, session_id: str) -> Optional[Session
     row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
     if row is None:
         return None
-    return Session(row["id"], row["email"], row["created_at"], row["last_seen_at"])
+    return Session(row["id"], row["email"], row["created_at"], row["last_seen_at"], row["method"])
 
 
 def touch_session(conn: sqlite3.Connection, session_id: str) -> None:

@@ -18,6 +18,7 @@ from app import db
 from app.auth import config, lockout, passwords, sessions, startup, store
 from app.utils.runtime import on_azure
 from app.auth.deps import current_user
+from app.auth.sso import settings as firm_account
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -89,49 +90,61 @@ def login_password(request: Request, body: LoginBody):
         with lockout.not_a_guess_on_error(attempt):
             with db.connect() as conn:
                 user = store.fetch_user(conn, body.email)
-            known = user is not None and not user.disabled and bool(user.password_hash)
-            if known:
-                right = passwords.verify_password(user.password_hash, body.password)
-            else:
-                passwords.dummy_verify(body.password)
-                right = False
-            if right:
+                firm_only = firm_account.is_on(conn) and user is not None and not user.is_admin
+            # With firm account log in on, only an admin may use a password. The answer does not say so: it
+            # would tell a stranger who the admins are.
+            if right_password(None if firm_only else user, body.password):
                 return _sign_in(user, body.password, address, attempt)
-        return _sign_in_failed(body.email, address, attempt, user if known else None)
+        return sign_in_failed(body.email, address, attempt, user)
+
+
+def right_password(user: Optional[store.User], password: str) -> bool:
+    """Takes as long for no account, a disabled one or one without a password, so the time tells nothing."""
+    if user is None or user.disabled or not user.has_password:
+        passwords.dummy_verify(password)
+        return False
+    return passwords.verify_password(user.password_hash, password)
+
+
+def expired_temporary_password(user: store.User) -> Optional[JSONResponse]:
+    """The refusal when the password that was right is a temporary one that has run out, else None."""
+    if not user.must_change_password or not sessions.older_than(
+            user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
+        return None
+    logger.warning("Refused an expired temporary password for %s.", _short_email(user.email))
+    return _error(403, f"This temporary password has expired. {startup.after_expiry(user.email)}")
 
 
 def _sign_in(user: store.User, password: str, address: str, attempt: lockout.Attempt) -> JSONResponse:
     """The password was right: open a session, unless it is a temporary one that has run out."""
-    if user.must_change_password and sessions.older_than(
-            user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
-        logger.warning("Refused an expired temporary password for %s.", _short_email(user.email))
-        refused = _error(403, f"This temporary password has expired. {startup.after_expiry(user.email)}")
+    if (refused := expired_temporary_password(user)) is not None:
         lockout.succeeded(attempt)
         return refused
     new_hash = passwords.hash_password(password) if passwords.needs_rehash(user.password_hash) else None
     idle_seconds = config.idle_timeout_seconds()
     with db.connect(immediate=True) as conn:
-        if not _unchanged(conn, user):
+        if not unchanged(conn, user):
             return _error(401, _LOGIN_FAILED)
         if new_hash:
             store.rehash_password(conn, user.email, new_hash)
         sessions.clear_ended(conn, idle_seconds)
         cookie_value = sessions.create_session(conn, user.email)
         store.record_sign_in(conn, user.email)
-        store.add_audit(conn, user.email, "sign_in", user.email, {"address": address})
+        store.add_audit(conn, user.email, "sign_in", user.email, {"address": address, "method": store.PASSWORD})
     response = JSONResponse(content={"user": user.public()})
     sessions.set_session_cookie(response, cookie_value)
     lockout.succeeded(attempt)
     return response
 
 
-def _unchanged(conn, checked: store.User) -> bool:
+def unchanged(conn, checked: store.User) -> bool:
     """The account is still enabled and has the password that was just checked."""
     account = store.fetch_user(conn, checked.email)
     return account is not None and not account.disabled and account.password_hash == checked.password_hash
 
 
-def _sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Optional[store.User]) -> JSONResponse:
+def sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Optional[store.User],
+                   sentence: str = _LOGIN_FAILED) -> JSONResponse:
     """Each failure is a line in the server log. A lockout is one audit row, not one per attempt, so nobody
     can fill the log from outside; an email with no account is not written there at all."""
     logger.warning("Failed sign-in for %s from %s.", _short_email(email), address)
@@ -139,9 +152,9 @@ def _sign_in_failed(email: str, address: str, attempt: lockout.Attempt, user: Op
         locked = address if "address" in attempt.filled else lockout.site(address)
         logger.warning("Sign-in from %s is locked: too many failures.", locked)
         _audit_lockout("unknown", locked, {"address": address})
-    elif "email" in attempt.filled and user is not None:
+    elif "email" in attempt.filled and user is not None and not user.disabled and user.has_password:
         _audit_lockout(user.email, user.email, {"address": address})
-    return _error(401, _LOGIN_FAILED)
+    return _error(401, sentence)
 
 
 def _audit_lockout(actor: str, target: str, detail: Optional[dict], action: str = "sign_in_locked") -> None:
@@ -177,15 +190,19 @@ def change_password(request: Request, body: ChangePasswordBody, user: store.User
     if (reason := passwords.refusal(body.new_password, user.email)) is not None:
         return _error(422, reason)
     with lockout.place(client_address(request)):
-        return _change_password(body, user)
+        return _change_password(body, user, getattr(request.state, "session_method", store.PASSWORD))
 
 
-def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
+def _change_password(body: ChangePasswordBody, user: store.User, method: str) -> Response:
     with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
+        firm_only = firm_account.is_on(conn)
     if account is None:
         return _error(401, "Please sign in.")
-    if account.must_change_password:
+    if firm_only and not account.is_admin:
+        return _error(403, "You log in with your firm account, so there is no password to change.")
+    # Not for someone who came in with the firm account: they never gave the temporary password.
+    if user.must_change_password and account.must_change_password:
         if passwords.verify_password(account.password_hash, body.new_password):
             return _error(422, "Choose a password different from the temporary one.")
     elif (refused := _check_current(account, body.current_password)) is not None:
@@ -193,11 +210,11 @@ def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
     new_hash = passwords.hash_password(body.new_password)
 
     with db.connect(immediate=True) as conn:
-        if not _unchanged(conn, account):
+        if not unchanged(conn, account):
             return _error(409, "Your password was changed somewhere else. Sign in again.")
         store.set_password(conn, account.email, new_hash, must_change_password=False)
         store.add_audit(conn, account.email, "password_changed", account.email)
-        cookie_value = sessions.create_session(conn, account.email)
+        cookie_value = sessions.create_session(conn, account.email, method)
     response = Response(status_code=204)
     sessions.set_session_cookie(response, cookie_value)
     return response

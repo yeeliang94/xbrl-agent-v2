@@ -95,7 +95,7 @@ export function UsersTab({ me }: { me: User }) {
           onClose={() => setOpen(null)}
           onAdded={(user, password) => {
             keep(user);
-            setOpen({ kind: "temporary", user, password });
+            setOpen(password === null ? null : { kind: "temporary", user, password });
           }}
         />
       )}
@@ -119,7 +119,7 @@ export function UsersTab({ me }: { me: User }) {
   );
 }
 
-function AddUserDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (user: AdminUser, temporaryPassword: string) => void }) {
+function AddUserDialog({ onClose, onAdded }: { onClose: () => void; onAdded: (user: AdminUser, temporaryPassword: string | null) => void }) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<Role>("user");

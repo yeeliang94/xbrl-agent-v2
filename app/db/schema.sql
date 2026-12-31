@@ -14,14 +14,17 @@ CREATE TABLE IF NOT EXISTS users (
     must_change_password INTEGER NOT NULL DEFAULT 0,     -- admin-issued temporary password
     created_at           TEXT NOT NULL,
     password_set_at      TEXT,
-    last_sign_in_at      TEXT
+    last_sign_in_at      TEXT,
+    firm_issuer          TEXT,                           -- the firm's sign-in service, and its own id for
+    firm_id              TEXT                            -- the person, once they have logged in with it
 );
 
 CREATE TABLE IF NOT EXISTS sessions (
     id           TEXT PRIMARY KEY,                       -- random 256-bit token (hex)
     email        TEXT NOT NULL REFERENCES users(email) ON DELETE CASCADE,
     created_at   TEXT NOT NULL,
-    last_seen_at TEXT NOT NULL                           -- drives the sliding idle timeout
+    last_seen_at TEXT NOT NULL,                          -- drives the sliding idle timeout
+    method       TEXT NOT NULL DEFAULT 'password'        -- how it was opened: 'password' or 'firm'
 );
 CREATE INDEX IF NOT EXISTS ix_sessions_email ON sessions(email);
 

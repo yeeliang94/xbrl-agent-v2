@@ -71,6 +71,21 @@ class _QuietPolls(logging.Filter):
                     and isinstance(status, int) and status < 400)
 
 
+_LOG_IN_ANSWER = "/api/auth/sso/callback"
+
+
+class _NoLogInCodes(logging.Filter):
+    """Cuts the query from uvicorn's access line for an answer of the firm's sign-in service: it holds the code
+    of a log in under way. On the logger itself, so no handler gets it, the console Azure keeps included."""
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        if isinstance(record.args, tuple) and len(record.args) >= 5 and isinstance(record.args[2], str):
+            path, asked, _ = record.args[2].partition("?")
+            if asked and _LOG_IN_ANSWER in path.lower():
+                record.args = (*record.args[:2], path, *record.args[3:])
+        return True
+
+
 def _error_code(exc: BaseException) -> str:
     """The error's code where it has one, such as SQLITE_BUSY: it helps, and holds no text from a document."""
     for name in ("sqlite_errorname", "errno", "status_code"):
@@ -232,6 +247,9 @@ def setup_logging() -> None:
             old.close()
     if root.level == logging.NOTSET or root.level > logging.INFO:
         root.setLevel(logging.INFO)
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(kept, _NoLogInCodes) for kept in access.filters):
+        access.addFilter(_NoLogInCodes())
     file_handler = DailyFileHandler(logs_dir())
     file_handler.setFormatter(formatter)
     file_handler.addFilter(_RunIdFilter())

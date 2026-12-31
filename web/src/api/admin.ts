@@ -4,7 +4,6 @@ import type { User } from "./types";
 
 export interface AdminUser extends User {
   disabled: boolean;
-  has_password: boolean;
   created_at: string;
   password_set_at: string | null;
   last_sign_in_at: string | null;
@@ -64,6 +63,24 @@ export interface ConnectionResult {
   sentence: string;
 }
 
+/** The firm account settings, as the page shows them. The domains have commas between them. */
+export interface FirmAccountFields {
+  app_address: string;
+  service_address: string;
+  client_id: string;
+  email_domains: string;
+}
+
+export interface FirmAccount {
+  on: boolean;
+  fields: FirmAccountFields;
+  secret_found: boolean;
+  passed_at: string | null;
+  /** The last test, when it failed, with what was typed. */
+  failed: { at: string; sentence: string; fields: FirmAccountFields } | null;
+  people_without_password: number;
+}
+
 const userPath = (email: string) => `/api/admin/users/${encodeURIComponent(email)}`;
 
 function auditPath({ actor, group, offset = 0, limit = 20 }: AuditQuery): string {
@@ -77,7 +94,7 @@ export const adminApi = {
   version: () => request<{ version: string }>("GET", "/api/health").then((r) => r.version),
   users: () => request<{ users: AdminUser[] }>("GET", "/api/admin/users").then((r) => r.users),
   addUser: (email: string, name: string, is_admin: boolean) =>
-    request<{ user: AdminUser; temporary_password: string }>("POST", "/api/admin/users", { email, name, is_admin }),
+    request<{ user: AdminUser; temporary_password: string | null }>("POST", "/api/admin/users", { email, name, is_admin }),
   disableUser: (email: string) => request<{ user: AdminUser }>("POST", `${userPath(email)}/disable`).then((r) => r.user),
   enableUser: (email: string) => request<{ user: AdminUser }>("POST", `${userPath(email)}/enable`).then((r) => r.user),
   resetPassword: (email: string) => request<{ user: AdminUser; temporary_password: string }>("POST", `${userPath(email)}/reset-password`),
@@ -96,5 +113,9 @@ export const adminApi = {
   deleteIssue: (id: number) => request<void>("DELETE", `/api/issues/${id}`),
   downloadIssueFile: (issue: Issue) => downloadFile(`/api/issues/${issue.id}/file`, issue.file_name ?? `issue-${issue.id}`),
   downloadIssueTraces: (issue: Issue) => downloadFile(`/api/issues/${issue.id}/traces`, `run-${issue.run_id}-traces.zip`),
+  firmAccount: () => request<FirmAccount>("GET", "/api/admin/firm-account"),
+  switchFirmAccount: (on: boolean) => request<FirmAccount>("PUT", "/api/admin/firm-account", { on }),
+  /** The firm's sign-in page to go to. The settings are saved when the log in there works. */
+  testFirmAccount: (fields: FirmAccountFields) => request<{ address: string }>("POST", "/api/admin/firm-account/test", fields),
   testConnection: () => request<{ results: ConnectionResult[] }>("POST", "/api/admin/connection-test").then((r) => r.results),
 };

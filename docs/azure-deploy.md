@@ -129,6 +129,15 @@ new password: if that works, the copies work. Then add the other people.
 
 Steps 0 and 2 only.
 
+## Firm account log in
+
+1. Add the App setting `FIRM_ACCOUNT_CLIENT_SECRET` with the secret from IT, then click **Apply**.
+2. On the Settings page, System, fill in Firm account. App address is `https://<your-site>`, the same name IT has.
+3. Click **Test and save** and log in at the firm's page with your own firm account.
+4. On Users, disable anyone who has left. Then turn on "Log in with firm account".
+
+One admin always keeps a password, for the day the firm's service is down.
+
 ## If the only admin forgets the password
 
 Another admin can always reset it on the Settings page, Users tab. If there is no other admin:

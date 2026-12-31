@@ -23,11 +23,13 @@ Errors return `{"detail": "<one plain sentence>"}` with a 4xx or 5xx status.
 | `GET /api/health` (open) | | `{"status":"ok","version":"<string>"}` |
 | `GET /api/admin/status` (admin) | | `{"version":"<string>","commit":"<string>"\|null,"database_copy"?:{"last_saved_at":"<iso>"\|null,"saving":<bool>,"stale":<bool>}}`. `commit` is the deployed commit (null from a checkout). `database_copy` appears on Azure only |
 | `POST /api/auth/login/password` (open) | `{"email","password"}` | 200 `{"user": User}` and sets the session cookie. 401 on a wrong email or password. 403 with a sentence when the password is right but a temporary one older than 72 hours; it says how to get a new one. 429 when locked out, or when too many passwords are being checked at once, in all (12) or for one address (5). A server error does not count as a wrong password |
+| `GET /api/auth/methods` (open) | | `{"firm_account": <bool>}`: whether people log in with the firm account. See "Firm account" at the end of this file |
 | `GET /api/auth/me` | | `{"user": User}`, or 401 |
 | `POST /api/auth/logout` | | 204, clears the cookie |
 | `POST /api/auth/change-password` | `{"current_password","new_password"}` | 204, ends every other session of the account and sets a new cookie. 403 wrong current password. 409 when the password changed meanwhile. 422 when the new password is refused. 429 after too many wrong current passwords, or when too many passwords are being checked at once |
 
-`User` is `{"email","name","is_admin","must_change_password"}`.
+`User` is `{"email","name","is_admin","must_change_password","has_password"}`. `must_change_password` is about the
+session: false for someone who came in with the firm account, whatever password they were given.
 
 The route names follow v1's `auth/routes.py`.
 
@@ -3090,7 +3092,7 @@ Every route marked admin answers 403 `{"detail": "Only an admin can do this."}` 
 | `POST /api/admin/users/{email}/reset-password` | | `{"user": AdminUser, "temporary_password"}`. 409 for the admin's own account |
 | `POST /api/admin/users/{email}/admin` | `{"is_admin"}` | `{"user": AdminUser}` |
 
-`AdminUser` is `User` plus `{"disabled","has_password","created_at","password_set_at","last_sign_in_at"}`.
+`AdminUser` is `User` plus `{"disabled","created_at","password_set_at","last_sign_in_at"}`.
 The only enabled admin cannot be disabled or made a non-admin: 409
 `"<name> is the only admin. Make someone else an admin first."`
 
@@ -3109,7 +3111,7 @@ with a row in the log. The older `before=<id>` paging still works.
 
 | Group | Actions start with | Actions written today |
 |---|---|---|
-| `sign_ins` | `sign_` | `sign_in`, `sign_out`, `sign_in_locked` (one row a lockout), each with detail `{"address"}`. A lockout of a whole address, or of a whole IPv6 /48, has the actor `unknown` |
+| `sign_ins` | `sign_` | `sign_in`, `sign_out`, `sign_in_locked` (one row a lockout), `sign_in_connected` (first firm account log in), each with detail `{"address"}`; `sign_in` adds `"method"`: `password` or `firm`. `sign_in_refused` adds `"reason"`, and is written only for a person of the firm. A lockout of a whole address, or of a whole IPv6 /48, has the actor `unknown` |
 | `users` | `user_`, `password_`, `role_` | `user_added`, `user_disabled`, `user_enabled`, `password_reset`, `password_changed`, `password_check_locked`, `role_changed`. The actor is `start-up settings` when the bootstrap settings did it |
 | `settings` | `setting_`, `records_` | `setting_changed`: target `<group>.<name>`, detail `{"setting","from","to"}` in plain words. `records_logs_downloaded`, `records_usage_downloaded` |
 | `runs` | `run_`, `drafts_` | `run_deleted`, `run_traces_downloaded`, `drafts_cleared` |
@@ -3342,3 +3344,48 @@ through the last finish, including pauses and repeat jobs. The median includes
 all timed outcomes. For retries, work time covers only the recorded attempt.
 History rows count changes, and answer wait times count each answered question.
 Neither measures active reviewer time.
+
+## Firm account
+
+Single sign-on through the firm's own sign-in service, by OpenID Connect (go-live plan C4). Code: `app/auth/sso/`.
+Off until an admin sets it up on Settings, System. The client secret is `FIRM_ACCOUNT_CLIENT_SECRET` in `.env`.
+
+### Logging in
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /api/auth/sso/start` (open) | | 303 to the firm's sign-in page, and a cookie that ties the log in to this browser |
+| `GET /api/auth/sso/callback` (open) | the service's `state` with `code` or `error` | 303 to `/` with a session, to `/#/login/connect`, or to `/#/login/<reason>`. For an admin's test, to `/#/settings/system` |
+| `POST /api/auth/sso/connect` (open) | `{"password"}` | 200 `{"user": User}` and a session. 401 wrong password, 403 an expired temporary one, 409 when the log in is over ten minutes old, already used or no longer fits, 429 when locked out |
+
+- `<reason>` is `no-account`, `disabled`, `other-account`, `not-firm`, `not-verified`, `no-email`, `unfinished` or
+  `unavailable`. The browser holds the sentence for each and shows nothing for any other.
+- A log in counts once, for ten minutes, in the browser that began it.
+- The first log in matches a user by email and connects the two by the service's own id for the person. After that
+  only the id counts. An admin who has a password gives it once first (`connect`).
+- Enabling a disabled user again forgets the connection, for someone who comes back with a new firm account.
+- Which statements are taken: signed with a public-key method by a key the service publishes, made for this client ID
+  and this log in, not expired, `email_verified` true and the email in Email domains. From Google, `hd` must be in
+  Email domains too.
+
+### While it is on
+
+- Only an admin can log in with a password. Anyone else gets the same 401 as for a wrong one.
+- `POST /api/admin/users` returns `"temporary_password": null`, and 422 for an email outside Email domains.
+- `reset-password` is 409 for someone who is not an admin. `change-password` is 403 for them.
+- Disabling, demoting or resetting the last enabled admin with a password they chose is 409.
+
+### Settings (admin)
+
+| Route | Body | Returns |
+|---|---|---|
+| `GET /api/admin/firm-account` | | `FirmAccount` |
+| `PUT /api/admin/firm-account` | `{"on"}` | `FirmAccount`. 409 with a sentence when it cannot be turned on: nothing saved, no secret, or no admin with their own password |
+| `POST /api/admin/firm-account/test` | `Fields` | `{"address"}`, the page to go to. 422 `{"detail","field"?}` when a value cannot be used or the service does not answer |
+
+`FirmAccount` is `{"on","fields": Fields,"secret_found","passed_at","failed","people_without_password"}`.
+`Fields` is `{"app_address","service_address","client_id","email_domains"}`, the domains with commas between them.
+`failed` is null or `{"at","sentence","fields"}`: the last test, with what was typed. It is kept in memory only.
+
+A test saves its settings only when the same admin logs in at the service, in the same session. Until then the saved
+ones stay in use. Settings of another issuer clear every connection, since its ids are its own.

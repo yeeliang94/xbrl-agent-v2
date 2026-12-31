@@ -235,16 +235,17 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 > reviewed the first version of this section the same day; this version holds their valid findings.
 
 - **Neither version has it.** Most people no longer need a password here.
-- **Starts after:** pull request 13 is merged (it rewrites `app/auth/`), and IT has answered
-  `docs/sso-it-request.md`. If the firm's service offers only SAML, stop: this design does not fit it.
+- **Goes live after:** pull request 13 is merged, and IT has answered `docs/sso-it-request.md`. If the firm's service
+  offers only SAML, this design does not fit it.
 - **The standard:** OpenID Connect, the sign-in standard on top of OAuth. Google and Microsoft both speak it,
   but they differ in what they say about a person, so the checks marked *IT* below are settled from IT's
   answers. Build for the firm's one service: no list of providers and no plug-ins.
-- **Library:** `Authlib` 1.7.2, with `joserfc` 1.7.3 and `cryptography` 46.0.6, which it needs. All three are
-  pinned in v1's `constraints.txt`. It replaces `msal`, which only does Microsoft. Use its plain `httpx`
-  client, not its Starlette add-on, which needs `itsdangerous`, a library v1 does not pin.
+- **Library:** `joserfc` 1.7.3, with `cryptography` 46.0.6, which it needs. Both are pinned in v1's
+  `constraints.txt`. They check the service's signed answer; the rest is a few web calls with `httpx`, so `Authlib`
+  was not needed after all. Both versions have published security holes in parts this app does not use. The tests
+  pass on `joserfc` 1.8.0 and `cryptography` 51.0.1 too: moving to them waits for the owner's word.
 
-**Routes.** All three are open, so they join the exact list in `app/auth/middleware.py`.
+**Routes.** All are open, so they join the exact list in `app/auth/middleware.py`.
 
 - `GET /api/auth/methods` tells the login page whether firm account log in is on, and nothing else.
 - `GET /api/auth/sso/start` opens an attempt and sends the browser to the firm's service, asking it to show its
@@ -252,6 +253,7 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - `GET /api/auth/sso/callback` finishes it. The answer must come back as a `GET` with a query: the app refuses
   a `POST` from another site. A refusal returns to the login page with a code from a fixed list, never with
   free text in the address.
+- `POST /api/auth/sso/connect` takes the password an admin gives at the first firm log in.
 
 **Security.**
 
@@ -310,7 +312,10 @@ the email domains. The client secret goes in `.env`.
 firm's service vouched for the person; anything else goes in the server log, so nobody can fill the audit log
 from outside. Use action names that start with `sign_`. Tokens and codes never go in a log.
 
-- **Prototype:** `prototypes/sign-on-prototype.html` (31 December 2026), waiting for the owner's approval. It
+- **Built** 31 December 2026 on branch `firm-account-log-in`, on top of pull request 13, before IT's answers (owner:
+  "approved and proceed"). The *IT* checks above are set to the strict side: a verified email is always needed, and
+  Google's `hd` too. Microsoft leaves out `email_verified` unless asked, so it would need IT to add it.
+- **Prototype:** `prototypes/sign-on-prototype.html`, approved by the owner on 31 December 2026. It
   replaces the Microsoft screens in `admin-prototype.html`. It says "firm account" and names no provider.
 - **Pilot:** one admin and one invited person on the firm's test set-up, before anyone else.
 - **Done when:** against a stand-in service in the tests, a known person logs in, and each of these is refused
@@ -368,7 +373,7 @@ most of v1's 33 advanced settings. Raise it with the owner before bringing any o
 
 1. Who may delete a run (A4). Retention (A7): decided, no automatic clean-up.
 2. Whether millions is needed for go-live (A3).
-3. IT's answers to `docs/sso-it-request.md`, and adding `Authlib`, `joserfc` and `cryptography` to v2 (C4).
+3. IT's answers to `docs/sso-it-request.md`, and newer versions of `joserfc` and `cryptography` (C4).
 4. The reviewer role's rights (C5).
 5. Adding `python-docx` and `mammoth` to v2, and real Excel test files (C6).
 6. Whether per-agent stop is wanted (A5).

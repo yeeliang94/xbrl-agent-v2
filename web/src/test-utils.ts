@@ -26,7 +26,7 @@ export function mockFetch(routes: Record<string, Handler>) {
   return spy;
 }
 
-export const admin: User = { email: "aina@firm.my", name: "Aina R.", is_admin: true, must_change_password: false };
+export const admin: User = { email: "aina@firm.my", name: "Aina R.", is_admin: true, must_change_password: false, has_password: true };
 export const member: User = { ...admin, email: "wei@firm.my", name: "Wei Jian L.", is_admin: false };
 
 export const run = (over: Partial<Run> = {}): Run => ({
