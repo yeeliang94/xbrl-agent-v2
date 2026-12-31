@@ -18,7 +18,7 @@ owner's preferences for this work.
    its tests. Do not copy v1's shape when v2 already has a better one.
 3. **Prototype before screens.** Any package marked *Prototype* starts as one HTML file in `prototypes/`
    that the owner approves before app code changes. Section 2 groups the prototypes so the owner approves
-   five files, not twenty. A prototype:
+   six files, not twenty. A prototype:
    - builds on `prototypes/review-prototype-v3.html` and the values in `web/src/styles/tokens.css`;
    - shows every state: empty, loading, filled, error, a non-admin's view, and each dialog and dropdown;
    - uses invented data only, never a real client name;
@@ -228,47 +228,99 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - **Builds:** one panel answering "can this be filed?": checks passed, items in Needs you, differences from
   an attached workbook, notes coverage, and cost. It reads what exists; it adds no new checks.
 
-### C4. Sign in with the firm's account (single sign-on) — *Prototype*
+### C4. Log in with the firm account (single sign-on) — *Prototype*
 
 > **Changed 31 December 2026 (owner):** the firm's sign-in needs OAuth single sign-on and is thought to be
-> Google-based. This package assumed Microsoft before. IT has still to confirm the service.
+> Google-based. This package assumed Microsoft before. IT has still to confirm the service. Codex and Gemini
+> reviewed the first version of this section the same day; this version holds their valid findings.
 
-- **Neither version has it.** Removes most passwords. A leaver whose firm account is closed cannot sign in again.
+- **Neither version has it.** Most people no longer need a password here.
 - **Starts after:** pull request 13 is merged (it rewrites `app/auth/`), and IT has answered
-  `docs/sso-it-request.md`.
-- **One standard, any service.** Build on OpenID Connect, the sign-in standard on top of OAuth. Google,
-  Microsoft and most firm-run sign-in services speak it, so the answer from IT changes settings, not code.
-  Build for one service at a time: no list of providers and no plug-ins.
+  `docs/sso-it-request.md`. If the firm's service offers only SAML, stop: this design does not fit it.
+- **The standard:** OpenID Connect, the sign-in standard on top of OAuth. Google and Microsoft both speak it,
+  but they differ in what they say about a person, so the checks marked *IT* below are settled from IT's
+  answers. Build for the firm's one service: no list of providers and no plug-ins.
 - **Library:** `Authlib` 1.7.2, with `joserfc` 1.7.3 and `cryptography` 46.0.6, which it needs. All three are
-  pinned in v1's `constraints.txt`. It replaces the earlier choice of `msal`, which only does Microsoft.
-  Confirm with the owner before adding them.
-- **How it works:**
-  - Two new routes, `GET /api/auth/sso/start` and `GET /api/auth/sso/callback`. Both join the exact list of
-    open paths in `app/auth/middleware.py`. The app then opens its own session as a password sign-in does, so
-    the idle timeout, sign-out and disabling a user work unchanged.
-  - The authorization code flow with PKCE, `state` and `nonce`, held in a short-lived signed cookie. The
-    server exchanges the code. No token reaches the browser, and none is kept after sign-in.
-  - Check the token's signature, issuer, audience, expiry and nonce. The email must be verified and in the
-    firm's domain. For Google, the `hd` claim must be the firm's domain too, so a personal Google account
-    is refused.
-  - The return address is built from a setting, never from the request's own headers.
-- **Who gets in:** a person must already exist as a user, and signing in never creates an account. The first
-  sign-in matches on email and saves the service's own id for the person (`sub`). Later sign-ins match on
-  that id, so a reused email address does not open someone else's account.
-- **Roles** stay in this app: Admin and User, set by an admin. No reading of groups from the firm's service.
-- **Passwords** keep working for admins, so a fault in the firm's service does not lock everyone out.
-  Everyone else uses single sign-on once it is on. Adding a user then gives no temporary password.
-- **Settings page (System, Sign-in):** the method, the service's address, the client ID and the firm's domain.
-  Single sign-on can be turned on only after an admin has signed in with it once. Saving a change to these
-  settings turns it off until a new test passes. The client secret goes in `.env`.
-- **Records:** each sign-in and refusal is in the audit log with the method. Tokens and codes never go in a log.
+  pinned in v1's `constraints.txt`. It replaces `msal`, which only does Microsoft. Use its plain `httpx`
+  client, not its Starlette add-on, which needs `itsdangerous`, a library v1 does not pin.
+
+**Routes.** All three are open, so they join the exact list in `app/auth/middleware.py`.
+
+- `GET /api/auth/methods` tells the login page whether firm account log in is on, and nothing else.
+- `GET /api/auth/sso/start` opens an attempt and sends the browser to the firm's service, asking it to show its
+  account picker, so a shared computer does not log in the last person unasked.
+- `GET /api/auth/sso/callback` finishes it. The answer must come back as a `GET` with a query: the app refuses
+  a `POST` from another site. A refusal returns to the login page with a code from a fixed list, never with
+  free text in the address.
+
+**Security.**
+
+- The authorization code flow with PKCE, `state` and `nonce`. Each attempt is held in the server's memory, in a
+  list with a size limit, for ten minutes, and is used once. A short-lived `HttpOnly`, `SameSite=Lax` cookie ties
+  it to the browser that began it. The cookie holds no code verifier.
+- Check the token's signature (public-key methods only), issuer, audience, expiry and nonce. The issuer in the
+  service's discovery document must match the token's.
+- Only a staff account of the firm is let in. The email's domain must be on the list in Settings. *IT:* which
+  claim proves a staff account (Google's `hd`, Microsoft's `tid`), and whether the email is marked as verified.
+- Every address used with the service is `https`, and every call has a time limit. Signing keys are fetched again
+  when a token names one the app does not know.
+- The return address is built from the app's address in Settings, never from the request's own headers.
+- The web server's own log writes each address with its query. Leave the callback's query out of it, on the
+  console too. Check what Azure's own logs keep.
+- On Azure the callback writes to the database, so it does the same checks as a save. `confirm_azure_write` in
+  `app/main.py` covers only `POST`, `PATCH`, `PUT` and `DELETE` today.
+
+**Who gets in.**
+
+- A person must already exist as a user. Logging in never creates an account.
+- The first firm log in matches on email, then saves the service's issuer and its own id for the person (`sub`),
+  unique as a pair. After that only the pair counts. A linked account is never linked again by email, so a
+  reused address does not open someone else's account.
+- An admin account that has a password asks for it once, at the first firm log in. Email alone never links it.
+- Before turning it on, an admin goes through the user list and disables anyone who has left. Until a person
+  first logs in, their account is known by email only.
+- A move to another issuer, such as from the test set-up to the live one, clears the saved pairs.
+- **Leavers:** closing the firm account stops new firm log ins. It does not end an open session, which lasts
+  until it is idle or for seven days, and it does not stop an admin's password. So a leaver is also disabled
+  here, which ends both at once.
+
+**Roles** stay in this app: Admin and User, set by an admin. No reading of groups from the firm's service.
+
+**Passwords, while firm account log in is on.**
+
+- Only an admin can use one, checked on the server at log in, change and reset. Everyone else gets the same
+  "The email or password is wrong" as today, so the form does not reveal who is an admin.
+- Adding a user or making someone an admin gives no password. An admin can set a temporary one for another admin
+  who should have a backup.
+- "Choose a new password" applies only to a session opened with a temporary password. The session records how it
+  was opened. Today the rule follows the account, which would trap a person who came in with the firm account.
+- It cannot be turned on, and no admin can be disabled, made a user or have their password reset, unless one
+  enabled admin is left with a password they chose. `has_settled_admin` in `app/auth/store.py` is the start of this.
+- Turning it off asks first and says how many people have no password.
+
+**Settings page, System, "Firm account":** the switch, the app's address, the service's address, the client ID and
+the email domains. The client secret goes in `.env`.
+
+- One button, "Test and save". It logs the admin in at the firm's service with the values on screen, tied to the
+  admin's own session and email. Only a pass saves them. Until then the saved settings keep working, so a typing
+  mistake locks nobody out. The admin's session here does not change.
+- The switch works only once settings have passed.
+
+**Records:** each firm log in, link and settings change is in the audit log. A refusal is there only when the
+firm's service vouched for the person; anything else goes in the server log, so nobody can fill the audit log
+from outside. Use action names that start with `sign_`. Tokens and codes never go in a log.
+
 - **Prototype:** `prototypes/sign-on-prototype.html` (31 December 2026), waiting for the owner's approval. It
   replaces the Microsoft screens in `admin-prototype.html`. It says "firm account" and names no provider.
-- **Done when:** against a stand-in service in the tests, a known person signs in, and each of these is
-  refused with one plain sentence: no account here, a disabled account, another domain, an unverified email,
-  a forged or reused reply. An admin can still use a password. Then one real sign-in works on the firm's
-  test set-up.
-- **Not verified:** which service the firm uses, and whether the server may reach it through the firm's network.
+- **Pilot:** one admin and one invited person on the firm's test set-up, before anyone else.
+- **Done when:** against a stand-in service in the tests, a known person logs in, and each of these is refused
+  with one plain sentence: no account here, a disabled account, another domain, a personal account, a forged, late
+  or reused reply. A failed test leaves the working settings in place. A person with an unused temporary password
+  gets in with the firm account. The last admin with a password cannot be lost. No code or token is in any log.
+  Then the pilot works.
+- **Not taken from the reviews:** refusing private network addresses for the service (the firm's own service may
+  be on one, and only an admin can set it); letting an admin add a person outside the firm's domains.
+- **Not verified:** which service the firm uses, what it says about a person, and whether the server may reach it.
 
 ### C5. A reviewer role — *Prototype*
 
