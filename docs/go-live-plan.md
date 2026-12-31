@@ -227,14 +227,46 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - **Builds:** one panel answering "can this be filed?": checks passed, items in Needs you, differences from
   an attached workbook, notes coverage, and cost. It reads what exists; it adds no new checks.
 
-### C4. Sign in with Microsoft — *Prototype*
+### C4. Sign in with the firm's account (single sign-on) — *Prototype*
 
-- **Neither version has it.** Removes passwords and cuts a leaver's access automatically.
-- **Waits on the owner:** an app registration in the firm's Microsoft tenant. Microsoft's sign-in library
-  (`msal` 1.35.1) is pinned in v1's `constraints.txt`, so it is allowed; confirm with the owner before
-  adding it to v2.
-- **Builds:** Microsoft sign-in beside password login, chosen on the Settings page. A person must already
-  exist as a user; signing in never creates an account. Password login stays for the first admin.
+> **Changed 31 December 2026 (owner):** the firm's sign-in needs OAuth single sign-on and is thought to be
+> Google-based. This package assumed Microsoft before. IT has still to confirm the service.
+
+- **Neither version has it.** Removes most passwords. A leaver whose firm account is closed cannot sign in again.
+- **Starts after:** pull request 13 is merged (it rewrites `app/auth/`), and IT has answered
+  `docs/sso-it-request.md`.
+- **One standard, any service.** Build on OpenID Connect, the sign-in standard on top of OAuth. Google,
+  Microsoft and most firm-run sign-in services speak it, so the answer from IT changes settings, not code.
+  Build for one service at a time: no list of providers and no plug-ins.
+- **Library:** `Authlib` 1.7.2, with `joserfc` 1.7.3 and `cryptography` 46.0.6, which it needs. All three are
+  pinned in v1's `constraints.txt`. It replaces the earlier choice of `msal`, which only does Microsoft.
+  Confirm with the owner before adding them.
+- **How it works:**
+  - Two new routes, `GET /api/auth/sso/start` and `GET /api/auth/sso/callback`. Both join the exact list of
+    open paths in `app/auth/middleware.py`. The app then opens its own session as a password sign-in does, so
+    the idle timeout, sign-out and disabling a user work unchanged.
+  - The authorization code flow with PKCE, `state` and `nonce`, held in a short-lived signed cookie. The
+    server exchanges the code. No token reaches the browser, and none is kept after sign-in.
+  - Check the token's signature, issuer, audience, expiry and nonce. The email must be verified and in the
+    firm's domain. For Google, the `hd` claim must be the firm's domain too, so a personal Google account
+    is refused.
+  - The return address is built from a setting, never from the request's own headers.
+- **Who gets in:** a person must already exist as a user, and signing in never creates an account. The first
+  sign-in matches on email and saves the service's own id for the person (`sub`). Later sign-ins match on
+  that id, so a reused email address does not open someone else's account.
+- **Roles** stay in this app: Admin and User, set by an admin. No reading of groups from the firm's service.
+- **Passwords** keep working for admins, so a fault in the firm's service does not lock everyone out.
+  Everyone else uses single sign-on once it is on. Adding a user then gives no temporary password.
+- **Settings page (System, Sign-in):** the method, the service's address, the client ID and the firm's domain.
+  Single sign-on can be turned on only after an admin has signed in with it once. The client secret goes in `.env`.
+- **Records:** each sign-in and refusal is in the audit log with the method. Tokens and codes never go in a log.
+- **Prototype:** `admin-prototype.html` already shows these screens with Microsoft's name. Change the name,
+  and get the owner's approval again before app code.
+- **Done when:** against a stand-in service in the tests, a known person signs in, and each of these is
+  refused with one plain sentence: no account here, a disabled account, another domain, an unverified email,
+  a forged or reused reply. An admin can still use a password. Then one real sign-in works on the firm's
+  test set-up.
+- **Not verified:** which service the firm uses, and whether the server may reach it through the firm's network.
 
 ### C5. A reviewer role — *Prototype*
 
@@ -282,7 +314,7 @@ most of v1's 33 advanced settings. Raise it with the owner before bringing any o
 
 1. Who may delete a run (A4). Retention (A7): decided, no automatic clean-up.
 2. Whether millions is needed for go-live (A3).
-3. The Microsoft app registration, and adding `msal` to v2 (C4).
+3. IT's answers to `docs/sso-it-request.md`, and adding `Authlib`, `joserfc` and `cryptography` to v2 (C4).
 4. The reviewer role's rights (C5).
 5. Adding `python-docx` and `mammoth` to v2, and real Excel test files (C6).
 6. Whether per-agent stop is wanted (A5).
