@@ -47,7 +47,8 @@ owner's preferences for this work.
 
 | Prototype file | Covers packages | Screens shown |
 |---|---|---|
-| `admin-prototype.html` | A1, A2, A7, C4, C5 | Settings: Users, Audit log, Account, Data retention (later dropped), Connection; Report an issue dialog; issues list |
+| `admin-prototype.html` | A1, A2, A7, C5 | Settings: Users, Audit log, Account, Data retention (later dropped), Connection; Report an issue dialog; issues list |
+| `sign-on-prototype.html` | C4 | Log in with the firm account and each refusal; Settings: System, Users, Account |
 | `runs-and-setup-prototype.html` | A3, A4, B2 | Run list with search, filters, paging and delete; setup with first-year and millions; several files at upload |
 | `run-controls-prototype.html` | A5, B1, B3, B4, C3 | Redo one statement, stop reading, cost on the run screen, sheet choice in the fill dialog, notes sign-off, readiness view |
 | `accuracy-prototype.html` | A6, C1, C2 | Notes in the compare view; accuracy over time; repeated correction patterns |
@@ -258,10 +259,11 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - **Passwords** keep working for admins, so a fault in the firm's service does not lock everyone out.
   Everyone else uses single sign-on once it is on. Adding a user then gives no temporary password.
 - **Settings page (System, Sign-in):** the method, the service's address, the client ID and the firm's domain.
-  Single sign-on can be turned on only after an admin has signed in with it once. The client secret goes in `.env`.
+  Single sign-on can be turned on only after an admin has signed in with it once. Saving a change to these
+  settings turns it off until a new test passes. The client secret goes in `.env`.
 - **Records:** each sign-in and refusal is in the audit log with the method. Tokens and codes never go in a log.
-- **Prototype:** `admin-prototype.html` already shows these screens with Microsoft's name. Change the name,
-  and get the owner's approval again before app code.
+- **Prototype:** `prototypes/sign-on-prototype.html` (31 December 2026), waiting for the owner's approval. It
+  replaces the Microsoft screens in `admin-prototype.html`. It says "firm account" and names no provider.
 - **Done when:** against a stand-in service in the tests, a known person signs in, and each of these is
   refused with one plain sentence: no account here, a disabled account, another domain, an unverified email,
   a forged or reused reply. An admin can still use a password. Then one real sign-in works on the firm's

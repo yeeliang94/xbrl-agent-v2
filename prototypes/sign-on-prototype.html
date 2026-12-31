@@ -1,0 +1,978 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Firm account log in, prototype</title>
+<!-- Prototype for docs/go-live-plan.md, C4. The styles are a copy of the app's own files, so the look is the app's.
+     All people and addresses are invented. It replaces the Microsoft screens in admin-prototype.html. -->
+<style>
+/* Design tokens. Every colour, space, radius, size and font in the app comes
+   from here. Values are those of docs/design.md (owner approved, 5 Dec 2026)
+   and its board, "XBRL Agent design system v2".
+   Three text sizes (12, 14, 20), two weights (400, 600), two radii (6, 10),
+   four gaps (8, 16, 24, 48). */
+:root {
+  /* Neutrals. No black surfaces: the darkest thing on a screen is the text. */
+  --bg: #F4F5F7;          /* the sidebar, a hovered row; the page itself is white (--panel) */
+  --panel: #FFFFFF;
+  --tint: #F4F5F7;
+  --chosen: #E8EBEE;      /* a chosen row, segment, sidebar item or figure */
+  --line: #E4E7EA;        /* the edge of a floating thing and a spreadsheet's grid; never between rows */
+  --edge: #868F98;        /* control borders and off-switch track: ≥3:1 on white and page grey (owner, 28 Dec 2026) */
+  --ink: #1F2328;
+  --on-ink: #FFFFFF;      /* text on a filled surface: the primary button, the toast */
+  --muted: #5F6B76;
+  --faint: #5F6B76;       /* readable secondary/empty lines merged to --muted for ≥4.5:1 contrast (owner, 28 Dec 2026) */
+  --skeleton: #E4E7EA;
+  --scrim: rgba(31, 35, 40, .32);
+  --scroll: #D0D5DA;      /* a scroll bar's thumb at rest: light, so it stays out of the way */
+  --scroll-active: #8D969F; /* the thumb while the pointer is over its area, about 3 to 1 on white */
+  --float: 0 4px 16px rgba(31, 35, 40, .08);
+
+  /* Accent means "act here": the one primary button, "Review required", a comment mark, the count of
+     what needs you. Where you are (the open tab, a switch that is on, a chosen row) is ink and grey. */
+  --accent: #D04A02;
+  --accent-hover: #B84102;
+  --accent-text: #A83B00;
+  --accent-soft: #FDF1EA;
+
+  /* Errors and final destructive confirmations (owner, 28 Dec 2026) */
+  --err: #B42318;
+  --err-hover: #911C13;
+  --err-soft: #FDECEA;
+
+  /* Spacing: four gaps, each with one job (docs/design.md, Spacing).
+     8 inside one item, 16 between items of a group, 24 between groups and as panel padding, 48 between
+     major sections. */
+  --space-2: 8px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-7: 48px;
+
+  /* Radii: controls, containers, and the switch's round shape */
+  --radius-sm: 6px;
+  --radius: 10px;
+  --radius-round: 50%;
+
+  /* Sizes */
+  --sidebar-w: 232px;
+  --sidebar-min-w: 184px;
+  --sidebar-max-w: 360px;
+  --splitter-w: 12px;
+  --panel-gap: 24px;      /* between side-by-side panels */
+  --work-min-w: 480px;
+  --run-side-min-w: 320px;
+  --setup-side-min-w: 360px;
+  --page-min-w: 1280px;
+  --dialog-w: 520px;
+  --dialog-wide-w: 600px;
+  --run-side-w: 420px;
+  --header-h: 64px;       /* the page header, a panel's head and the sidebar's top row */
+  --grid-row-h: 40px;     /* a statement row (owner, 10 Dec 2026: was 36) */
+  --grid-head-h: 36px;
+  --grid-num-w: 124px;
+  --grid-num-narrow-w: 112px;
+  --grid-label-min-w: 240px;
+  --grid-status-w: 136px;
+  --field-label-w: 88px;
+  --kbd: 24px;
+  --own-pad: 6px;
+  --own-text-pad: 2px;
+  --mark: 7px;            /* the corner mark of a figure with a comment */
+  --mark-half: 4px;       /* half the height of a block's mark in the paper's margin */
+  --underline-offset: 3px;
+  --login-w: 400px;
+  --control-h: 36px;
+  --control-sm-h: 28px;
+  --row-h: 48px;          /* a records row (owner, 10 Dec 2026: was 44) */
+  --status-h: 24px;
+  --count-h: 24px;
+  --steps-time-w: 44px;   /* the time column of an agent's steps in Activity */
+  --fill-inset: 2px;      /* a chosen or hovered figure's fill stops this short of the row's top and bottom */
+  --ring: 1.5px;          /* the ring round a drop target, a spinner and an edit field */
+  --spinner: 12px;
+  --spinner-sm: 10px;
+  --icon: 16px;
+  --check: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E"); /* a mask: drawn in the text colour */
+  --select-list-max-h: 400px;  /* the open dropdown list: about ten choices before it scrolls */
+  --select-list-max-w: 360px;
+  /* The dropdown's arrow, drawn in --muted (#5F6B76): a background picture cannot read a colour token. */
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%235F6B76' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 6.5L8 10l3.5-3.5'/%3E%3C/svg%3E");
+  --switch-w: 36px;
+  --switch-h: 20px;
+  --switch-knob: 16px;
+  --switch-inset: 2px;
+  --switch-travel: 16px;
+  --control-ctl-w: 240px;
+  --textarea-h: 80px;
+  --textarea-max-h: 240px;  /* ten lines and its padding */
+  --focus-ring: 2px;
+  --hairline: 1px;
+  --drop-h: 240px;
+  --setup-side-w: 460px;
+  --setup-label-w: 176px;   /* the Filing form's label column: "Reporting period" and its Check label */
+  --form-label-w: 280px;    /* a Settings form's label column: its longest label on one line */
+  --page-col-w: 48px;
+  --progress-h: 4px;
+  --note-no-w: 64px;
+  --note-page-w: 72px;
+  --page-box-w: 56px;   /* the Source panel's page number box */
+  /* A sheet of an Excel run (source-file-prototype.html) */
+  --sheet-rn-w: 32px;
+  --sheet-row-h: 28px;
+  --sheet-head-h: 24px;
+  --sheet-col-min: 72px;
+  --sheet-col-max: 280px;
+
+  /* A note drawn on mTool's A4 page (prototypes/review-prototype-v4.html .a4).
+     The paper's own colours and type are those of a printed page. */
+  --paper: #FFFFFF;
+  --paper-ink: #000000;
+  --paper-shade: #F2F2F2;
+  --paper-w: 660px;
+  --paper-min-h: 560px;
+  --paper-pad-y: 40px;
+  --paper-pad-x: 44px;
+  --paper-font: Arial, Helvetica, sans-serif;
+  --paper-text: 13px;
+  --paper-leading: 19px;
+  --paper-bold: 700;
+  --paper-gap: 10px;
+  --paper-cell-pad-y: 2px;
+  --paper-line: 0.75px;
+  --paper-line-thick: 2.5px;
+  --paper-ring-out: 5px;
+  --paper-mark-out: 16px;
+  --skeleton-h: 10px;
+  --skeleton-gap: 14px;
+  --field-select-w: 180px;
+  --field-select-min-w: 112px;
+  /* A report field's value column (prototypes/step-10-prototype.html .ftbl) */
+  --report-value-w: 320px;
+  /* Run list (prototypes/runs-and-setup-prototype.html) */
+  --runs-tools-h: 68px;
+  --runs-foot-h: 60px;
+  --runs-search-w: 300px;
+  --runs-file-w: 14%;
+  --runs-year-w: 64px;
+  --runs-filing-w: 136px;
+  --runs-status-w: 136px;
+  --runs-updated-w: 112px;
+  --runs-owner-w: 136px;
+  --runs-delete-w: 44px;
+  --dialog-select-w: 160px;
+
+  /* Type. The computer's own font: Segoe UI on Windows, Helvetica Neue on a
+     Mac, Arial as the fallback. Nothing is downloaded. Figures use the same
+     font with tabular numbers. */
+  --font-sans: "Segoe UI", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  --weight-regular: 400;
+  --weight-semibold: 600; /* titles only */
+  --text-sm: 12px;        /* counts only */
+  --text: 14px;           /* everything else; section and dialog titles are 14 semibold */
+  --text-xl: 20px;        /* the page title */
+  --leading-sm: 16px;
+  --leading: 22px;
+  --leading-xl: 28px;
+
+  /* Motion (docs/design.md, Interaction and motion): the level is quiet. Six timings, one distance, two
+     sizes, one curve. */
+  --ease: cubic-bezier(.16, 1, .3, 1);
+  --exit: .1s;           /* anything leaving */
+  --enter: .15s;         /* anything arriving, and every hover shade */
+  --slide: .2s;          /* something travelling: the tab underline, the switch knob */
+  --pause: .4s;          /* before a hint opens on hover, and before a working sign shows */
+  --changed: 1s;         /* the fade of the fill on a figure that changed under the person */
+  --rise: 4px;
+  --view: .2s;           /* a tab or a page cross-fading to the next */
+  --press: .97;          /* how far a button shrinks while it is held */
+  --grow: .96;           /* the size a dialog, menu or hint grows from as it opens */
+  --hint-card-w: 300px;
+}
+
+*, *::before, *::after { box-sizing: border-box; }
+
+/* Lets a part grow to its natural height (the comment box under Wrong, a fold) instead of appearing at once. */
+:root { interpolate-size: allow-keywords; }
+.reveal { display: flex; flex-direction: column; gap: inherit; overflow: clip; transition: height var(--enter) var(--ease), opacity var(--enter); }
+@starting-style { .reveal { height: 0; opacity: 0; } }
+
+html, body, #root { height: 100%; margin: 0; }
+
+body {
+  /* The page is white; the sidebar is the one grey surface (docs/design.md, Separating things). */
+  background: var(--panel);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-weight: var(--weight-regular);
+  font-size: var(--text);
+  line-height: var(--leading);
+  -webkit-font-smoothing: antialiased;
+  min-width: var(--page-min-w);
+}
+
+h1, h2, h3, p { margin: 0; }
+
+/* Bold is for titles only (docs/design.md, Type): an emphasised word or figure stays regular. */
+b, strong { font-weight: var(--weight-regular); }
+
+h1 {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text-xl);
+  line-height: var(--leading-xl);
+}
+
+/* Section and dialog titles: 14 semibold, the same as the text, so only the weight marks them. */
+h2, h3 {
+  font-weight: var(--weight-semibold);
+  font-size: var(--text);
+  line-height: var(--leading);
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+
+/* Figures: the same font, with digits of equal width so columns line up. */
+.mono { font-variant-numeric: tabular-nums; }
+
+.meta { color: var(--muted); }
+
+.error { color: var(--err); }
+
+/* The page header. It is inset by a panel's padding, so the page title starts on the panels' content edge
+   and its buttons end on it (docs/design.md, Alignment). */
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--header-h);
+  padding: 0 var(--space-5);
+  flex: none;
+}
+
+.page-header .spacer { flex: 1; }
+
+/* A page's column of panels. Every page uses the full width, so the right edge never moves between pages. */
+.narrow {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  /* Sections have no card: each keeps its own 24 of padding, so their contents sit 48 apart. */
+  gap: 0;
+  overflow: auto;
+  padding-bottom: var(--space-7);
+}
+
+.narrow > * { flex: none; }
+
+/* A label and its control on one line, as on the Settings page */
+.line {
+  display: flex;
+  align-items: center;
+  gap: var(--space-4);
+  min-height: var(--control-h);
+}
+
+.line > span:first-child { flex: 1; }
+
+.line .ctl { width: var(--control-ctl-w); flex: none; overflow-wrap: anywhere; }
+
+/* A label above its control, as on the login form */
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.field > span { color: var(--muted); }
+/* A choice row under its label keeps its own width, as it does everywhere else. */
+.field > .seg { align-self: flex-start; }
+
+/* Nothing to show: one sentence on the content edge, where the rows would start (owner, 10 December 2026). */
+.empty {
+  color: var(--muted);
+  padding: var(--space-2) 0;
+  min-height: var(--row-h);
+  display: flex;
+  align-items: center;
+}
+
+/* A page or tab change cross-fades (docs/design.md, What moves). What is the same before and after does not move. */
+/* A row that is added or removed (swap.ts, slideRows): each row of a list is followed on its own, so the one
+   that leaves fades and the rest slide up. The names belong to the list, so a page cross-fade does not
+   pick the rows up one by one. */
+.runs-body, .nyl, .guide-rows { view-transition-scope: all; }
+/* A review item's wrapper has no box of its own (RunPage.css), so the item inside it carries the name. */
+:is(.runs-body .tbl tbody tr, .nyl > :not(.nyi-wrap), .nyl > .nyi-wrap > .nyi, .guide-rows > .gl) { view-transition-name: match-element; view-transition-class: row; }
+::view-transition-group(.row) { animation-duration: var(--slide); animation-timing-function: var(--ease); }
+::view-transition-old(.row):only-child { animation-duration: var(--exit); }
+::view-transition-new(.row):only-child { animation-duration: var(--enter); }
+::view-transition-group(root), ::view-transition-old(root), ::view-transition-new(root) { animation-duration: var(--view); animation-timing-function: var(--ease); }
+
+@keyframes rot { to { transform: rotate(360deg); } }
+@keyframes fade { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(var(--rise)); } to { opacity: 1; transform: none; } }
+
+/* Less motion: nothing moves or slides. A spinner still turns, slowly, so work in progress never looks
+   frozen (Modern Web Guidance, spinner). */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after, ::details-content { animation: none !important; transition: none !important; }
+  .spin { animation: rot 3s linear infinite !important; }
+  ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; }
+}
+
+/* Windows high contrast drops fills and shadows. What carries meaning that way gets a line instead
+   (Modern Web Guidance, colour and forced colours). */
+@media (forced-colors: active) {
+  .in:focus { outline: var(--focus-ring) solid Highlight; outline-offset: 0; }
+  .switch { border: var(--hairline) solid ButtonText; }
+  .switch[aria-checked="true"] { forced-color-adjust: none; background: Highlight; }
+  .switch::after { forced-color-adjust: none; background: ButtonText; }
+  .switch[aria-checked="true"]::after { background: HighlightText; }
+  .tbl tbody tr.sel td:first-child, .grid tr.rsel > :first-child { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
+  .spin { forced-color-adjust: none; color: CanvasText; }
+  /* Where you are is a fill, which this mode drops, so it gets a line. */
+  .nav a.on, .nav button.nav-link.on, .seg button.on, .ro.on, .ftbl tr.sel > :first-child, .icon-btn[aria-pressed="true"] { outline: var(--focus-ring) solid Highlight; outline-offset: calc(-1 * var(--focus-ring)); }
+}
+
+/* A part that opens under its own line: one look wherever it is used (the mTool fill reasons, guidance). */
+.disclose > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--space-4); min-height: var(--control-h); cursor: pointer; list-style: none; border-radius: var(--radius-sm); }
+.disclose > summary::-webkit-details-marker { display: none; }
+.disclose > summary::after { content: ""; flex: none; width: var(--space-2); height: var(--space-2); border-right: var(--hairline) solid var(--muted); border-bottom: var(--hairline) solid var(--muted); rotate: -45deg; transition: rotate var(--enter) var(--ease); }
+.disclose[open] > summary::after { rotate: 45deg; }
+.disclose > summary:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+.disclose::details-content { height: 0; overflow: clip; transition: height var(--slide) var(--ease), content-visibility var(--slide) allow-discrete; }
+.disclose[open]::details-content { height: auto; }
+
+/* A panel title with its action on the same line */
+.sec > .line > h2 { flex: 1; }
+/* A panel's title sits in a 36 row whether or not a button shares it, so every title is at one height. */
+.panel.sec > h2 { min-height: var(--control-h); display: flex; align-items: center; }
+
+/* Label and value pairs, values on the right */
+.kv { display: grid; grid-template-columns: 1fr auto; gap: var(--space-2) var(--space-4); }
+.kv > span:nth-child(odd) { color: var(--muted); }
+
+/* A name that opens something, in a list row */
+.pick-name { border: 0; background: none; padding: 0; cursor: pointer; text-align: left; border-radius: var(--radius-sm); }
+.pick-name:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+
+/* Thin, quiet scroll bars everywhere: no arrows, a light thumb on no track. The thumb darkens only while the
+   pointer is over the area that scrolls (docs/design.md, Behaviour). Never transitioned: a changing
+   scrollbar-color flickers. */
+* { scrollbar-width: thin; scrollbar-color: var(--scroll) transparent; }
+:hover { scrollbar-color: var(--scroll-active) transparent; }
+@media (prefers-contrast: more) {
+  *, :hover { scrollbar-color: var(--muted) transparent; }
+}
+
+.app { position: relative; height: 100vh; display: grid; grid-template-columns: var(--sidebar-w) minmax(0, 1fr); }
+
+/* The sidebar sits on the page grey, with no edge line: the white panels beside it are the edge. */
+.nav {
+  background: var(--bg);
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  padding: 0 var(--space-4) var(--space-5);
+  overflow: auto;
+}
+/* As high as the page header, so the app's name and the page title sit on one line. */
+.brand {
+  display: flex;
+  align-items: center;
+  height: var(--header-h);
+  padding: 0 var(--space-2);
+  font-weight: var(--weight-semibold);
+  font-size: var(--text);
+  line-height: var(--leading);
+}
+.nav a, .nav button.nav-link {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  cursor: pointer;
+  color: var(--muted);
+  text-align: left;
+  text-decoration: none;
+  transition: background var(--enter), color var(--enter), scale var(--exit) var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .nav a:active, .nav button.nav-link:active { scale: var(--press); }
+}
+/* The sidebar is page grey, so its hover shade is the panel white: one step, and still lighter than chosen. */
+.nav a:hover, .nav button.nav-link:hover { color: var(--ink); background: var(--panel); }
+.nav a.on, .nav button.nav-link.on { background: var(--chosen); color: var(--ink); }
+.nav a span:first-child, .nav button.nav-link span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav a:focus-visible, .nav button.nav-link:focus-visible, .who-out:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
+.nav-spacer { flex: 1; }
+
+.who { display: flex; align-items: center; gap: var(--space-2); height: var(--control-h); padding: 0 var(--space-2); color: var(--muted); }
+.who-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.who-out {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  transition: color var(--enter);
+}
+.who-out:hover { color: var(--ink); }
+
+.main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 0 var(--space-5) var(--space-5); overflow: hidden; }
+
+/* Only the screen's own links scroll; the brand, the main links and the person keep their height. */
+.nav > * { flex-shrink: 0; }
+/* `position: relative` keeps screen-reader-only words placed inside the list that scrolls: placed against the
+   page instead, a low one stretched the window and gave it a scroll bar that shifted every screen. */
+.nav > .nav-slot { flex: 0 1 auto; min-height: 0; overflow-y: auto; position: relative; }
+/* The screen's own links start after a group gap, with no line. Their scroll bar is the same thin, light
+   one as everywhere else (docs/design.md, Behaviour). */
+/* While links sit below the fold, the list's last 24 fades out, so a half-shown link reads as "more below"
+   rather than as a cut. The fade shrinks to nothing as the list reaches its end (a scroll-driven animation:
+   no script). */
+@property --more { syntax: "<length>"; inherits: false; initial-value: 0px; }
+@keyframes more-below { from { --more: var(--space-4); } to { --more: 0px; } }
+.nav > .nav-slot {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--more)), transparent);
+  animation: more-below linear both;
+  animation-timeline: scroll(self);
+}
+.nav-slot, .nav-tree { display: flex; flex-direction: column; gap: 0; }
+.nav-slot > *, .nav-tree > * { flex-shrink: 0; }
+/* A group's name: muted words at the body size, a group gap above it. */
+.nav-group { display: flex; align-items: center; justify-content: space-between; min-height: var(--control-h); color: var(--muted); padding: var(--space-5) var(--space-2) 0; }
+.nav button.nav-link.sub { padding-left: var(--space-5); }
+/* A part of a split note: the title gives way, the part stays readable. */
+.nav button.nav-link span.nav-split { display: flex; min-width: 0; overflow: hidden; }
+.nav-split > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nav-split > span:last-child { flex: none; white-space: nowrap; }
+.version { padding: 0 var(--space-2); color: var(--muted); }
+
+/* Primary (orange fill, one per view), secondary (white, grey border), quiet (text only). Normal and compact. */
+.btn {
+  height: var(--control-h);
+  padding: 0 var(--space-4);
+  border-radius: var(--radius-sm);
+  border: var(--hairline) solid transparent;
+  background: none;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  transition: background var(--enter), border-color var(--enter), color var(--enter), scale var(--exit) var(--ease);
+}
+/* Pressed: the button shrinks a little while it is held, so every press is answered. */
+@media (prefers-reduced-motion: no-preference) {
+  .btn:active:not(:disabled, [aria-disabled="true"]) { scale: var(--press); }
+}
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-ink); }
+.btn.primary:hover { background: var(--accent-hover); border-color: var(--accent-hover); }
+.btn.destructive { background: var(--err); border-color: var(--err); color: var(--on-ink); }
+.btn.destructive:hover { background: var(--err-hover); border-color: var(--err-hover); }
+.btn.outline { border-color: var(--edge); background: var(--panel); }
+.btn.outline:hover { background: var(--tint); }
+/* A quiet button is a highlight: no border, so its word sits exactly its padding in from its box. */
+.btn.quiet { padding: 0 var(--space-2); border: 0; color: var(--muted); }
+.btn.quiet:hover { color: var(--ink); background: var(--tint); }
+/* Unavailable: muted words in a plain outline, never a filled box, with no hover shade. */
+.btn:disabled, .btn:disabled:hover, .btn[aria-disabled="true"], .btn[aria-disabled="true"]:hover { background: var(--panel); border-color: var(--line); color: var(--muted); cursor: default; }
+.btn.quiet:disabled, .btn.quiet:disabled:hover, .btn.quiet[aria-disabled="true"], .btn.quiet[aria-disabled="true"]:hover { background: none; border-color: transparent; }
+.btn.sm { height: var(--control-sm-h); padding: 0 var(--space-2); }
+.btn svg { width: var(--icon); height: var(--icon); stroke: currentColor; fill: none; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.btn:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+/* Keeps a button's width steady when its label changes briefly, e.g. Copy -> Copied (docs/design.md). */
+.btn-steady-wrap { display: inline-grid; place-items: center; }
+.btn-steady-wrap > * { grid-area: 1 / 1; }
+.btn-steady-size { visibility: hidden; height: 0; overflow: hidden; }
+
+/* The browser's own dialog, in the app's look: white, radius 10, a line and one soft shadow, over the grey
+   scrim. It fades and grows from 96% as it opens, and leaves a little faster than it came. */
+dialog.dlg {
+  width: var(--dialog-w);
+  max-width: calc(100vw - 2 * var(--space-7));
+  max-height: calc(100dvh - 2 * var(--space-7));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-5);
+  border: var(--hairline) solid var(--line);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--float);
+  opacity: 0;
+  scale: var(--grow);
+  transition: opacity var(--exit), scale var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+}
+dialog.dlg[open] {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  opacity: 1;
+  scale: 1;
+  transition-duration: var(--enter);
+  transition-timing-function: var(--ease);
+}
+@starting-style { dialog.dlg[open] { opacity: 0; scale: var(--grow); } }
+dialog.dlg::backdrop {
+  background: var(--scrim);
+  overflow: hidden;
+  overscroll-behavior: contain;
+  opacity: 0;
+  transition: opacity var(--exit), display var(--exit) allow-discrete, overlay var(--exit) allow-discrete;
+}
+dialog.dlg[open]::backdrop { opacity: 1; transition-duration: var(--enter); }
+@starting-style { dialog.dlg[open]::backdrop { opacity: 0; } }
+.dlg-actions { display: flex; justify-content: flex-end; align-items: center; gap: var(--space-2); }
+dialog.dlg.wide { width: var(--dialog-wide-w); }
+/* Pushes the buttons after it to the right, leaving the ones before it on the left. */
+.dlg-actions .spacer { flex: 1; }
+.dlg-title > h2 { flex: 1; }
+
+/* Shared look of TextInput, TextArea and Select: white, grey border, an ink ring on focus. */
+.in {
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--space-2);
+  border: var(--hairline) solid var(--edge);
+  border-radius: var(--radius-sm);
+  background: var(--panel);
+  outline: none;
+  transition: border-color var(--enter), box-shadow var(--enter);
+}
+/* A text box grows with its text, from three lines to ten, then scrolls (field-sizing). */
+textarea.in {
+  height: auto;
+  min-height: var(--textarea-h);
+  max-height: var(--textarea-max-h);
+  field-sizing: content;
+  padding: var(--space-2);
+  resize: none;
+  line-height: var(--leading);
+  display: block;
+}
+.in:hover:not(:disabled):not(:focus):not([aria-invalid="true"]) { border-color: var(--muted); }
+.in:focus { border-color: var(--ink); box-shadow: 0 0 0 var(--hairline) var(--ink); }
+.in[aria-invalid="true"] { border-color: var(--err); }
+.in:disabled { background: var(--tint); color: var(--muted); cursor: default; }
+
+/* A search field's clear cross: the app's own close icon in the muted text colour, not the browser's blue. */
+.in[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
+  width: var(--icon);
+  height: var(--icon);
+  background: var(--muted);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round'%3E%3Cpath d='M4 4l8 8M12 4l-8 8'/%3E%3C/svg%3E") center / contain no-repeat;
+  cursor: pointer;
+}
+.in[type="search"]::-webkit-search-cancel-button:hover { background: var(--ink); }
+
+/* A section of the white page: no fill and no card of its own (docs/design.md, Separating things). */
+.panel { min-height: 0; }
+.panel.pad { padding: var(--space-5); }
+.panel.sec { display: flex; flex-direction: column; gap: var(--space-4); }
+
+/* Joined buttons in one grey border. The chosen one has the chosen grey fill. */
+.seg { display: inline-flex; border: var(--hairline) solid var(--edge); border-radius: var(--radius-sm); background: var(--panel); overflow: hidden; }
+.seg button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: calc(var(--control-h) - 2 * var(--hairline));
+  padding: 0 var(--space-4);
+  border: 0;
+  border-left: var(--hairline) solid var(--edge);
+  background: none;
+  cursor: pointer;
+  color: var(--muted);
+  white-space: nowrap;
+  transition: background var(--enter), color var(--enter);
+}
+.seg button:first-child { border-left: 0; }
+.seg button:hover { color: var(--ink); }
+.seg button.on { background: var(--chosen); color: var(--ink); }
+.seg button:disabled { cursor: default; }
+.seg button:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
+
+.spin {
+  width: var(--spinner);
+  height: var(--spinner);
+  border-radius: var(--radius-round);
+  border: var(--ring) solid currentColor;
+  border-top-color: transparent;
+  display: inline-block;
+  flex: none;
+  animation: rot .8s linear infinite;
+  color: var(--muted);
+}
+.spin.sm { width: var(--spinner-sm); height: var(--spinner-sm); }
+
+/* A status is a plain word, with no fill and no dot (docs/design.md, Status; owner, 10 December 2026):
+   muted grey normally, orange words when the user must review, red words for a failure. Working keeps
+   its spinner. It keeps a label's line height, so a row with a status is as high as one without. */
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: var(--status-h);
+  color: var(--muted);
+  white-space: nowrap;
+}
+.status.attention { color: var(--accent-text); }
+.status.failure { color: var(--err); }
+.status .spin { color: var(--muted); }
+
+/* The one round shape in the app: ink when on. */
+.switch {
+  width: var(--switch-w);
+  height: var(--switch-h);
+  border-radius: calc(var(--switch-h) / 2);
+  border: 0;
+  background: var(--edge);
+  position: relative;
+  cursor: pointer;
+  flex: none;
+  padding: 0;
+  transition: background var(--enter), scale var(--exit) var(--ease);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .switch:active:not(:disabled) { scale: var(--press); }
+}
+.switch:hover:not(:disabled):not(.on) { background: var(--muted); }
+.switch::after {
+  content: "";
+  position: absolute;
+  left: var(--switch-inset);
+  top: var(--switch-inset);
+  width: var(--switch-knob);
+  height: var(--switch-knob);
+  border-radius: var(--radius-round);
+  background: var(--panel);
+  transition: transform var(--slide) var(--ease);
+}
+.switch.on { background: var(--ink); }
+.switch.on::after { transform: translateX(var(--switch-travel)); }
+.switch:disabled { background: var(--chosen); cursor: default; }
+.switch.on:disabled { background: var(--edge); }
+.switch:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); }
+@media (prefers-reduced-motion: reduce) {
+  .switch, .switch::after { transition: none; }
+}
+
+/* A switch with its name shown beside it. */
+.switch-with-label { display: inline-flex; align-items: center; gap: var(--space-2); color: var(--muted); }
+
+/* No lines between rows: rows are held apart by their height, and the row under the pointer turns grey.
+   Words left, numbers right. Each cell has 8 of padding, which the table reaches out into, so its words
+   start on the content edge and a row's fill sticks out past it (docs/design.md, Alignment). */
+.tbl { border-collapse: separate; border-spacing: 0; width: 100%; }
+.tbl th {
+  font-weight: var(--weight-regular);
+  color: var(--muted);
+  text-align: left;
+  height: var(--grid-head-h);
+  padding: 0 var(--space-2);
+}
+.tbl td { height: var(--row-h); padding: 0 var(--space-2); }
+.tbl td:first-child, .tbl th:first-child { border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.tbl td:last-child, .tbl th:last-child { border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+/* Only a row that opens something looks clickable. */
+.tbl tbody tr.click { cursor: pointer; }
+.tbl tbody tr.click td { transition: background var(--enter); }
+.tbl tbody tr.click:hover td { background: var(--tint); }
+.tbl tbody tr.sel td, .tbl tbody tr.sel:hover td { background: var(--chosen); }
+.tbl th.r, .tbl td.r { text-align: right; font-variant-numeric: tabular-nums; }
+.tbl td.nw { white-space: nowrap; }
+.tbl tr.tbl-empty td { height: auto; padding: 0; }
+.tbl td.cut { max-width: 0; width: 40%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl td.cut .cut-btn, .tbl td.cut .cut-hint { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbl td.cut .cut-hint:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: var(--focus-ring); border-radius: var(--radius-sm); }
+.pad > .tbl, .pad > .sec > .tbl, dialog.dlg > .tbl { width: calc(100% + 2 * var(--space-2)); margin: 0 calc(-1 * var(--space-2)); }
+
+/* Views of one thing: words on a line, with no rule across the bar. The open one has a 2px ink underline,
+   one border tied to the open tab with anchor positioning, so it slides between tabs. */
+.tabs {
+  flex: none;
+  height: var(--control-h);
+  display: flex;
+  align-items: stretch;
+  gap: var(--space-5);
+  position: relative;
+  anchor-scope: --tab-on;
+}
+.tabs button {
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: pointer;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  white-space: nowrap;
+  transition: color var(--enter);
+}
+.tabs button:hover { color: var(--ink); }
+.tabs button[aria-selected="true"] { color: var(--ink); anchor-name: --tab-on; }
+.tabs::after {
+  content: "";
+  position: absolute;
+  position-anchor: --tab-on;
+  left: anchor(left);
+  right: anchor(right);
+  top: calc(anchor(bottom) - var(--focus-ring));
+  border-bottom: var(--focus-ring) solid var(--ink);
+  pointer-events: none;
+  transition: left var(--slide) var(--ease), right var(--slide) var(--ease);
+}
+.tabs button:focus-visible { outline: var(--focus-ring) solid var(--ink); outline-offset: calc(-1 * var(--focus-ring)); }
+@media (prefers-reduced-motion: reduce) { .tabs::after { transition: none; } }
+
+.auth {
+  min-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-5);
+  padding: var(--space-7) var(--space-4);
+  background: var(--bg);
+}
+/* The sign-in card is the one white card left: it floats alone on the grey. */
+.auth .panel { background: var(--panel); border-radius: var(--radius); }
+.auth-brand { font-weight: var(--weight-semibold); font-size: var(--text); line-height: var(--leading); }
+.auth-card { width: 100%; max-width: var(--login-w); }
+.auth-form { display: flex; flex-direction: column; gap: var(--space-4); }
+.auth-form .btn { justify-content: center; }
+
+/* The Settings page's sections (prototypes/admin-prototype.html). */
+/* Inset like the page header, so the tab words start on the panels' content edge. */
+.settings-tabs { flex: none; margin-bottom: var(--space-5); padding: 0 var(--space-5); }
+
+/* The full-width column for the sections that hold a table. */
+.settings-col {
+  width: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0;
+  overflow: auto;
+  padding-bottom: var(--space-7);
+}
+.settings-col > * { flex: none; }
+
+/* A short form, as on the Account section: label left, control right, the button at the bottom right. */
+.form { display: flex; flex-direction: column; gap: var(--space-4); }
+.form .btn { align-self: flex-start; }
+/* In a Settings form the button, a refusal and a done status start on the control column. */
+#settings-body .form > :not(.line) { margin-left: calc(var(--form-label-w) + var(--space-4)); align-self: flex-start; }
+
+.pager { display: flex; align-items: center; justify-content: flex-end; gap: var(--space-2); color: var(--muted); }
+
+/* A temporary password, shown once */
+.secret {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+.secret span { flex: 1; font-variant-numeric: tabular-nums; }
+
+/* A Settings form: muted labels in one left column, every control starting on one line beside it, and a
+   refusal after the control (docs/design.md, Panels and forms). */
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) {
+  display: grid;
+  grid-template-columns: var(--form-label-w) auto minmax(0, 1fr);
+  justify-content: start;
+  align-items: center;
+  column-gap: var(--space-4);
+}
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > :first-child { grid-column: 1; color: var(--muted); }
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > :not(:first-child):not(.error) { grid-column: 2; grid-row: 1; justify-self: start; }
+#settings-body :is(.panel > .line, .panel > .form > .line):not(:has(> h2, > .error:first-child)) > .error { grid-column: 3; grid-row: 1; }
+
+/* A tab with one list says its name once, on the tab: the panel's title is kept for screen readers only,
+   and the list's own tools sit at the right. */
+#settings-body.settings-col > .sec > .line:has(> h2) { justify-content: flex-end; }
+#settings-body.settings-col > .sec > .line > h2 { position: absolute; width: var(--hairline); height: var(--hairline); overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* This prototype's own rules: the bar that moves between screens, and two buttons side by side in a form. */
+#root { height: calc(100vh - 48px); }
+.app { height: 100%; }
+#stage { position: fixed; inset: auto 0 0; height: 48px; display: flex; align-items: center; gap: 8px; padding: 0 24px; background: var(--ink); color: var(--on-ink); }
+#stage select, #stage button { height: 28px; padding: 0 8px; border: 1px solid var(--edge); border-radius: 6px; background: var(--ink); color: var(--on-ink); }
+.buttons { display: flex; gap: var(--space-2); }
+.kv > .seg { justify-self: start; }
+</style></head><body>
+<div id="root"></div>
+<div id="stage"><label for="state">Screen</label><select id="state"></select><button type="button" id="prev">Previous</button><button type="button" id="next">Next</button></div>
+<script>
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const DOMAIN = "samplefirm.example";
+const PEOPLE = () => [
+  { name: "Bertram Quillfeather", email: `bertram@${DOMAIN}`, admin: true, active: true, last: "31 Dec 2026, 09:12" },
+  { name: "Odell Brambleworth", email: `odell@${DOMAIN}`, admin: false, active: true, last: "31 Dec 2026, 10:03" },
+  { name: "Pia Thistlewood-Marchbanks", email: `pia.thistlewood-marchbanks@${DOMAIN}`, admin: false, active: true, last: "30 Dec 2026, 14:20" },
+  { name: "Jonty Applecross", email: `jonty@${DOMAIN}`, admin: false, active: false, last: "2 Oct 2026, 11:31" },
+];
+const FILLED = { address: "https://signin.samplefirm.example/.well-known/openid-configuration", client: "xbrl-agent-7f3c", domain: DOMAIN };
+const EMPTY = { address: "", client: "", domain: "" };
+let S;
+const reset = (o) => { S = { view: "login", form: "firm", sso: true, error: "", going: false, tab: "system", me: "admin", people: PEOPLE(), fields: { ...FILLED }, saved: true, secret: true, test: "passed", testing: false, ssoError: "", fieldError: "", dlg: null, ...o }; };
+
+/* ---------- Login ---------- */
+function login() {
+  const err = S.error ? `<p class="error" role="alert" id="login-error">${esc(S.error)}</p>` : "";
+  const bad = S.error ? 'aria-invalid="true" aria-describedby="login-error"' : "";
+  const password = `<label class="field"><span>Email</span><input class="in" type="email" id="email" autocomplete="username" ${bad}></label>
+    <label class="field"><span>Password</span><input class="in" type="password" id="password" autocomplete="current-password" ${bad}></label>${err}
+    <button class="btn primary" data-act="password">Log in</button>
+    ${S.sso ? '<button class="btn quiet" data-act="show-firm">Use your firm account</button>' : ""}`;
+  const firm = `${err}<button class="btn primary" data-act="firm" ${S.going ? "disabled" : ""}>${S.going ? '<span class="spin" aria-hidden="true"></span>Opening the firm\'s sign-in page' : "Log in with your firm account"}</button>
+    <button class="btn quiet" data-act="show-password" ${S.going ? "disabled" : ""}>Use an admin password</button>`;
+  return `<div class="auth"><div class="auth-brand">XBRL Agent</div><section class="panel pad auth-card"><form class="auth-form" novalidate><h1>Log in</h1>${S.sso && S.form === "firm" ? firm : password}</form></section></div>`;
+}
+
+/* ---------- Settings ---------- */
+const line = (label, control, error) => `<div class="line"><span>${label}</span>${control}${error ? `<span class="error" role="alert">${esc(error)}</span>` : ""}</div>`;
+const field = (key, label) => line(label, `<input class="in ctl" aria-label="${label}" data-field="${key}" value="${esc(S.fields[key])}" ${S.fieldError && !S.fields[key] ? 'aria-invalid="true"' : ""}>`, S.fieldError && !S.fields[key] ? S.fieldError : "");
+const fake = (v) => `<select class="in ctl"><option>${v}</option></select>`;
+function system() {
+  const full = S.fields.address && S.fields.client && S.fields.domain;
+  const result = S.testing ? '<span class="status"><span class="spin" aria-hidden="true"></span>Waiting for the firm\'s sign-in page</span>'
+    : { passed: '<span class="status">Passed, 31 Dec 2026, 09:40</span>', none: '<span class="status">Not tested</span>', failed: '<span class="status failure">Failed</span>' }[S.test];
+  const why = S.test === "failed" && !S.testing ? "The firm's service did not accept the client secret. Check it in .env, then restart the app." : "";
+  return `<section class="panel pad sec"><h2>Firm account</h2>
+    ${line("Log in with firm account", `<button class="switch ${S.sso ? "on" : ""}" role="switch" aria-checked="${S.sso}" aria-label="Log in with firm account" data-act="toggle"></button>`, S.ssoError)}
+    ${field("address", "Service address")}${field("client", "Client ID")}${field("domain", "Email domain")}
+    ${line("Client secret", S.secret ? '<span class="status">Found in .env</span>' : '<span class="status attention">Missing from .env</span>')}
+    ${line("Last test", result, why)}
+    <div class="line"><span></span><span class="buttons"><button class="btn primary" data-act="save" ${S.saved ? "disabled" : ""}>Save</button><button class="btn outline" data-act="test" ${S.testing || !S.saved || !full || !S.secret ? "disabled" : ""}>Test log in</button></span></div></section>
+  <section class="panel pad sec"><h2>Sign-in</h2>${line("Sign out after idle", fake("2 hours"))}${line("Attempts before lockout", fake("5"))}${line("Lockout time", fake("15 minutes"))}</section>`;
+}
+function account() {
+  const admin = S.me === "admin";
+  const p = S.people[admin ? 0 : 1];
+  const pw = (l) => line(l, `<input class="in ctl" type="password" aria-label="${l}">`);
+  return `<section class="panel pad sec"><h2>Profile</h2>${line("Email", `<span class="ctl">${esc(p.email)}</span>`)}${line("Role", `<span class="ctl">${admin ? "Admin" : "User"}</span>`)}${S.sso ? line("Log in with", `<span class="ctl">${admin ? "Firm account or password" : "Firm account"}</span>`) : ""}</section>
+  ${S.sso && !admin ? "" : `<section class="panel pad sec"><h2>Password</h2>${pw("Current password")}${pw("New password")}${pw("New password again")}<div class="line"><span></span><span class="buttons"><button class="btn primary" disabled>Change password</button></span></div></section>`}`;
+}
+function users() {
+  return `<section class="panel pad sec"><div class="line"><h2>Users</h2><button class="btn primary" data-act="add">Add user</button></div>
+  <table class="tbl"><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Last sign-in</th></tr></thead><tbody>
+  ${S.people.map((p, i) => `<tr class="click" data-act="user" data-i="${i}"><td class="nw"><button type="button" class="pick-name">${esc(p.name)}</button></td><td class="meta">${esc(p.email)}</td><td>${p.admin ? "Admin" : "User"}</td><td><span class="status">${p.active ? "Active" : "Disabled"}</span></td><td class="meta nw">${p.last}</td></tr>`).join("")}</tbody></table></section>`;
+}
+function settings() {
+  const admin = S.me === "admin";
+  const tabs = [["account", "Account"], ["general", "General"], ...(admin ? [["system", "System"], ["users", "Users"], ["audit", "Audit log"], ["issues", "Issues"]] : [])];
+  const shown = { system, account, users }[S.tab];
+  return `<div class="app"><nav class="nav" aria-label="Main"><div class="brand">XBRL Agent</div><a href="#"><span>Runs</span></a><a href="#"><span>Guidance</span></a><a href="#" class="on"><span>Settings</span></a><span class="nav-spacer"></span><button type="button" class="nav-link"><span>Report an issue</span></button><div class="who"><span class="who-name">${esc(S.people[admin ? 0 : 1].name)}</span><button type="button" class="who-out" data-act="logout">Log out</button></div></nav>
+  <main class="main"><div class="page-header"><h1>Settings</h1></div><div class="settings-tabs"><div class="tabs" role="tablist" aria-label="Section">${tabs.map(([id, l]) => `<button type="button" role="tab" aria-selected="${S.tab === id}" data-act="tab" data-tab="${id}">${l}</button>`).join("")}</div></div>
+  <div id="settings-body" class="${S.tab === "users" ? "settings-col" : "narrow"}">${shown ? shown() : '<section class="panel pad"><p class="empty">This section does not change.</p></section>'}</div></main></div>${dialog()}`;
+}
+
+/* ---------- Dialogs ---------- */
+const seg = (admin) => `<div class="seg" role="radiogroup" aria-label="Role"><button type="button" role="radio" aria-checked="${!admin}" class="${admin ? "" : "on"}" data-act="role" data-v="">User</button><button type="button" role="radio" aria-checked="${admin}" class="${admin ? "on" : ""}" data-act="role" data-v="1">Admin</button></div>`;
+const dlg = (title, body, actions) => `<dialog class="dlg" aria-labelledby="dt"><h2 id="dt">${esc(title)}</h2>${body}<div class="dlg-actions">${actions}</div></dialog>`;
+function dialog() {
+  const d = S.dlg;
+  if (!d) return "";
+  if (d.type === "add") return dlg("Add user", `<label class="field"><span>Name</span><input class="in" id="add-name" value="${esc(d.name || "")}"></label><label class="field"><span>Email</span><input class="in" type="email" id="add-email" value="${esc(d.email || "")}" ${d.error ? 'aria-invalid="true"' : ""}></label><div class="field"><span>Role</span>${seg(d.admin)}</div>${d.error ? `<p class="error" role="alert">${esc(d.error)}</p>` : ""}`,
+    '<button class="btn quiet" data-act="close">Cancel</button><button class="btn primary" data-act="add-save">Add user</button>');
+  if (d.type === "secret") return dlg(`Temporary password for ${d.name}`, `<div class="secret"><span>k7Qm-2xP9-vRaT</span><button class="btn outline">Copy</button></div><p class="meta">This is shown once. ${esc(d.name)} chooses a new password at first log in.</p>`, '<button class="btn primary" data-act="close">Done</button>');
+  const p = S.people[d.i];
+  const keepsPassword = p.admin && d.i !== 0;
+  return dlg(p.name, `<div class="kv"><span>Email</span><span>${esc(p.email)}</span><span>Status</span><span class="status">${p.active ? "Active" : "Disabled"}</span><span>Last sign-in</span><span>${p.last}</span><span>Role</span>${seg(d.admin)}</div>`,
+    `${keepsPassword || !S.sso ? '<button class="btn outline" data-act="reset">Reset password</button>' : ""}<button class="btn outline" data-act="able">${p.active ? "Disable" : "Enable"}</button><span class="spacer"></span><button class="btn quiet" data-act="close">Cancel</button><button class="btn primary" data-act="role-save" ${d.admin === p.admin ? "disabled" : ""}>Save role</button>`);
+}
+
+/* ---------- What each control does ---------- */
+const ACT = {
+  "show-password": () => { S.form = "password"; S.error = ""; },
+  "show-firm": () => { S.form = "firm"; S.error = ""; },
+  firm: () => { S.going = true; S.error = ""; later(() => { S.going = false; S.view = "settings"; S.me = "user"; S.tab = "account"; }); },
+  password: () => { S.error = "The email or password is wrong."; },
+  logout: () => { S.view = "login"; S.form = "firm"; S.error = ""; },
+  tab: (el) => { S.tab = el.dataset.tab; },
+  toggle: () => { if (!S.sso && S.test !== "passed") S.ssoError = "Test the log in first."; else { S.sso = !S.sso; S.ssoError = ""; } },
+  save: () => { S.fieldError = Object.values(S.fields).every(Boolean) ? "" : "Fill this in."; if (!S.fieldError) { S.saved = true; S.test = "none"; S.sso = false; S.ssoError = ""; } },
+  test: () => { S.testing = true; later(() => { S.testing = false; S.test = "passed"; S.ssoError = ""; }); },
+  add: () => { S.dlg = { type: "add", admin: false }; },
+  user: (el) => { const i = Number(el.dataset.i); S.dlg = { type: "user", i, admin: S.people[i].admin }; },
+  role: (el) => { keep(); S.dlg.admin = Boolean(el.dataset.v); },
+  "add-save": () => {
+    keep(); const d = S.dlg;
+    if (!d.name || !d.email) d.error = "Enter a name and an email.";
+    else if (S.sso && !d.email.endsWith("@" + DOMAIN)) d.error = `Use a ${DOMAIN} email. No other can log in.`;
+    else { S.people.push({ name: d.name, email: d.email, admin: d.admin, active: true, last: "Never" }); S.dlg = d.admin || !S.sso ? { type: "secret", name: d.name.split(" ")[0] } : null; }
+  },
+  "role-save": () => { const d = S.dlg, p = S.people[d.i], up = d.admin && !p.admin; p.admin = d.admin; S.dlg = up && S.sso ? { type: "secret", name: p.name.split(" ")[0] } : null; },
+  reset: () => { S.dlg = { type: "secret", name: S.people[S.dlg.i].name.split(" ")[0] }; },
+  able: () => { const p = S.people[S.dlg.i]; p.active = !p.active; S.dlg = null; },
+  close: () => { S.dlg = null; },
+};
+function keep() { const n = document.getElementById("add-name"); if (n) { S.dlg.name = n.value.trim(); S.dlg.email = document.getElementById("add-email").value.trim(); } }
+let timer; const later = (f) => { clearTimeout(timer); timer = setTimeout(() => { f(); draw(); }, 1200); };
+function draw() {
+  document.getElementById("root").innerHTML = S.view === "login" ? login() : settings();
+  const box = document.querySelector("dialog.dlg");
+  if (box) { box.showModal(); box.addEventListener("cancel", () => { S.dlg = null; draw(); }); }
+}
+document.getElementById("root").addEventListener("click", (e) => {
+  const el = e.target.closest("[data-act]");
+  if (e.target.closest("a")) e.preventDefault();
+  if (!el || el.disabled) return;
+  e.preventDefault(); ACT[el.dataset.act](el); draw();
+});
+document.getElementById("root").addEventListener("submit", (e) => e.preventDefault());
+document.getElementById("root").addEventListener("input", (e) => {
+  if (!e.target.dataset.field) return;
+  S.fields[e.target.dataset.field] = e.target.value.trim(); S.saved = false;
+  document.querySelector('[data-act="save"]').disabled = false; document.querySelector('[data-act="test"]').disabled = true;
+});
+
+const sys = (o) => ({ view: "settings", tab: "system", ...o });
+const usr = (o) => ({ view: "settings", tab: "users", ...o });
+const STATES = [
+  ["Log in: firm account", {}],
+  ["Log in: opening the firm's page", { going: true }],
+  ["Log in: no account here", { error: `There is no account here for wren@${DOMAIN}. Ask an admin to add it.` }],
+  ["Log in: disabled account", { error: "This account is disabled. Ask an admin." }],
+  ["Log in: a personal account", { error: `That is not a firm account. Use your ${DOMAIN} email.` }],
+  ["Log in: stopped part way", { error: "The log in was not finished. Try again." }],
+  ["Log in: the firm's service is down", { error: "The firm's sign-in service did not answer. Try again in a few minutes." }],
+  ["Log in: admin password", { form: "password" }],
+  ["Log in: a user tries a password", { form: "password", error: "Only an admin can use a password. Use your firm account." }],
+  ["Log in: firm account off, as today", { sso: false }],
+  ["System: not set up", sys({ sso: false, fields: { ...EMPTY }, secret: false, test: "none" })],
+  ["System: a field left empty", sys({ sso: false, fields: { ...FILLED, client: "" }, saved: false, test: "none", fieldError: "Fill this in." })],
+  ["System: set up, not tested", sys({ sso: false, test: "none" })],
+  ["System: turned on before a test", sys({ sso: false, test: "none", ssoError: "Test the log in first." })],
+  ["System: testing", sys({ sso: false, test: "none", testing: true })],
+  ["System: test failed", sys({ sso: false, test: "failed" })],
+  ["System: on", sys({})],
+  ["Users: list", usr({})],
+  ["Users: add", usr({ dlg: { type: "add", admin: false } })],
+  ["Users: add, email outside the firm", usr({ dlg: { type: "add", admin: false, name: "Wren Hollybush", email: "wren@personal.example", error: `Use a ${DOMAIN} email. No other can log in.` } })],
+  ["Users: a user, no password to reset", usr({ dlg: { type: "user", i: 2, admin: false } })],
+  ["Users: a new admin's password", usr({ dlg: { type: "secret", name: "Pia" } })],
+  ["Account: a user", { view: "settings", tab: "account", me: "user" }],
+  ["Account: an admin", { view: "settings", tab: "account" }],
+];
+const pick = document.getElementById("state");
+pick.innerHTML = STATES.map((s, i) => `<option value="${i}">${esc(s[0])}</option>`).join("");
+const show = (i) => { clearTimeout(timer); pick.value = i; reset(structuredClone(STATES[i][1])); draw(); };
+pick.addEventListener("change", () => show(Number(pick.value)));
+const step = (n) => show((Number(pick.value) + n + STATES.length) % STATES.length);
+document.getElementById("prev").onclick = () => step(-1);
+document.getElementById("next").onclick = () => step(1);
+show(0);
+</script>
+</body></html>
