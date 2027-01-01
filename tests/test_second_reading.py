@@ -12,6 +12,7 @@ from pydantic_ai.models.function import FunctionModel
 from app import db
 from app.extraction import compare, job, second
 from app.figures import store
+from app.review.needs_you import needs_you
 from app.runs.events import list_events
 from app.utils.paths import output_dir
 from tests.test_scope_questions import ASK
@@ -55,6 +56,14 @@ def _notice(run_id: int) -> str:
                 and e["kind"] == "notice")
 
 
+def _unchecked(run_id: int) -> str:
+    """The one item in For review that says the figures were read only once."""
+    with db.connect() as conn:
+        [item] = [i for i in needs_you(conn, run_id)["items"] if i["kind"] == "agent_comment"]
+    assert item["statement"] == "SOFP" and "statement of financial position" in item["message"]
+    return item["message"]
+
+
 async def test_an_amount_put_in_another_field_becomes_one_comment_and_changes_no_figure(run_id, monkeypatch):
     await _run(run_id, _saves("FP-s404"), _saves("FP-s427"), monkeypatch)
     [comment] = _comments(run_id)
@@ -88,7 +97,7 @@ async def test_a_second_reading_that_fails_costs_the_filing_nothing(run_id, monk
     with db.connect() as conn:
         assert conn.execute("SELECT status FROM stages WHERE run_id = ? AND name = 'extract'",
                             (run_id,)).fetchone()[0] == "done"
-    assert _comments(run_id) == [] and "not compared" in _notice(run_id)
+    assert "could not finish" in _unchecked(run_id) and "not compared" in _notice(run_id)
 
 
 async def test_a_slow_second_reading_is_not_waited_for(run_id, monkeypatch):
@@ -97,6 +106,64 @@ async def test_a_slow_second_reading_is_not_waited_for(run_id, monkeypatch):
     monkeypatch.setattr(second, "WAIT_SECONDS", 0.05)
     await asyncio.wait_for(_run(run_id, _saves("FP-s404"), FunctionModel(slow), monkeypatch), 20)
     assert "not compared" in _notice(run_id) and not list(second._folder().iterdir())
+    assert "did not finish in time" in _unchecked(run_id)
+
+
+async def test_a_second_reading_that_cannot_start_asks_a_person_to_check(run_id, monkeypatch):
+    def full(*_):
+        raise OSError("no space left")
+    monkeypatch.setattr(second, "_make_copy", full)
+    await _run(run_id, _saves("FP-s404"), [], monkeypatch)
+    assert "could not start" in _unchecked(run_id) and "not compared" in _notice(run_id)
+
+
+async def test_a_restart_still_tells_of_a_reading_that_could_not_start(run_id, monkeypatch):
+    async def killed(self, *_):
+        raise asyncio.CancelledError()
+    def full(*_):
+        raise OSError("no space left")
+    monkeypatch.setattr(second, "_make_copy", full)
+    monkeypatch.setattr(second.SecondReading, "compare_with", killed)
+    with pytest.raises(asyncio.CancelledError):
+        await _run(run_id, _saves("FP-s404"), [], monkeypatch)
+    await job.run_extraction(run_id, model=script([], []))
+    assert "the server stopped" in _unchecked(run_id)
+
+
+def test_a_group_filing_says_whose_figures_were_read_only_once(run_id, monkeypatch):
+    family = second.agent.run_family
+    monkeypatch.setattr(second.agent, "run_family", lambda conn, run: SimpleNamespace(
+        entity_scopes=("Group", "Company"), variants=family(conn, run).variants))
+    with db.connect(immediate=True) as conn:
+        for entity in ("Group", "Company"):
+            second.not_compared(conn, run_id, entity, ["SOFP"], "it did not finish in time")
+    said = [c["text"] for c in _comments(run_id)]
+    assert "(Group figures)" in said[0] and "(Company figures)" in said[1]
+
+
+async def test_a_later_comparison_takes_the_place_of_the_question(run_id, monkeypatch):
+    with db.connect(immediate=True) as conn:
+        for _ in range(2):   # and a second miss does not ask twice
+            second.not_compared(conn, run_id, "Company", ["SOFP"], "it did not finish in time")
+    assert len(_comments(run_id)) == 1
+    await _run(run_id, _saves("FP-s404"), _saves("FP-s404"), monkeypatch)
+    assert _comments(run_id) == []
+
+
+def test_each_statement_missed_is_asked_about_on_its_own(run_id):
+    with db.connect(immediate=True) as conn:
+        second.not_compared(conn, run_id, "Company", ["SOFP", "SOPL"], "it did not finish in time")
+        compare.leave(conn, run_id, "Company", second.ACTOR, ["SOFP"], [])   # only the first is redone and compared
+        left = conn.execute("SELECT statement FROM comments WHERE run_id = ? AND status = 'open'", (run_id,)).fetchall()
+    assert [r["statement"] for r in left] == ["SOPL"]
+
+
+async def test_a_doubt_that_cannot_be_read_still_says_the_figures_were_not_compared(run_id, monkeypatch):
+    def broken(_self):
+        raise OSError("gone")
+    monkeypatch.setattr(second.SecondReading, "_doubt", broken)
+    await _run(run_id, _saves("FP-s404"), [ASK], monkeypatch)
+    assert "the comparison failed" in _unchecked(run_id)
 
 
 async def test_its_entry_ends_when_the_first_agent_stops_to_ask(run_id, monkeypatch):
@@ -138,8 +205,9 @@ async def test_its_steps_stay_out_of_the_activity_and_its_figures_are_kept(run_i
 
 async def test_a_doubt_about_the_setup_becomes_a_comment_not_a_question(run_id, monkeypatch):
     await _run(run_id, _saves("FP-s404"), [ASK], monkeypatch)
-    [comment] = _comments(run_id)
-    assert "doubts the setup" in comment["text"] and ASK[1]["question"] in comment["text"]
+    unchecked, doubt = [c["text"] for c in _comments(run_id)]
+    assert "doubts the setup" in doubt and ASK[1]["question"] in doubt
+    assert "No second reading checked" in unchecked and "doubt about the setup" in unchecked
     assert "doubt about the setup" in _notice(run_id)
     assert not [e for e in list_events(run_id=run_id) if e["kind"] == "asked"]
 
@@ -149,7 +217,7 @@ async def test_an_unfinished_second_reading_is_not_compared(run_id, monkeypatch)
     monkeypatch.setattr(second.progress, "covered", lambda deps, done: () if deps.agent and "Second" in deps.agent
                         else tuple(deps.statements))
     await _run(run_id, _saves("FP-s404"), _saves("FP-s427"), monkeypatch)
-    assert _comments(run_id) == [] and "did not cover" in _notice(run_id)
+    assert "did not cover" in _unchecked(run_id) and "did not cover" in _notice(run_id)
 
 
 def _fields(*statements: str):
@@ -213,4 +281,4 @@ async def test_a_comparison_cut_off_by_a_restart_is_said_once(run_id, monkeypatc
     for _ in range(2):   # the statements are finished, so the next attempts have nothing to fill
         await job.run_extraction(run_id, model=script([], []))
     said = [e["message"] for e in list_events(run_id=run_id) if "not compared" in e["message"]]
-    assert len(said) == 1 and "the server stopped" in said[0]
+    assert len(said) == 1 and "the server stopped" in said[0] and "the server stopped" in _unchecked(run_id)

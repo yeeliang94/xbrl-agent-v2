@@ -104,6 +104,7 @@ def build_deps(run_id: int, statements: str | Sequence[str], *, entity: str = CO
                            family=family, outline=outline, statements=wanted,
                            statement_pages=sorted({p for s in wanted for p in pages_of[s]}),
                            pages_of=pages_of, entity=entity,
+                           year=int(run["year_end"][:4]) if run["year_end"] else run["year"],
                            filled=tuple(s for s in filled if s not in wanted),
                            max_steps=max_steps or limits(len(wanted))[0], job_id=job_id,
                            setup_version=version, notes=notes)

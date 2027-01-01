@@ -43,7 +43,7 @@ from app import db
 from app.agents import loop
 from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType
-from app.extraction import agent, progress, second
+from app.extraction import agent, progress, second, splits
 from app.figures import redo as figures_redo
 from app.jobs import queue
 from app.jobs.queue import Job
@@ -307,11 +307,13 @@ async def _first(run_id: int, job_id: Optional[int], statements: tuple[str, ...]
         words = progress.what(done, entity, entities, layouts)
         message = (f"The {words} {'are' if len(done) > 1 else 'is'} {'redone' if redone else 'filled'}"
                    + (f", with {counted(open_points, 'point')} left open." if open_points else "."))
+        whole = await asyncio.to_thread(splits.still_whole, deps)
         with db.connect(immediate=True) as conn:
             if deps.setup_version is not None and setup_version(conn, run_id) != deps.setup_version:
                 logger.info("Run %s: discarding late %s finish mark because the setup changed.", run_id, entity)
                 raise SetupChanged()
             progress.mark(conn, run_id, job_id, done, entity, message, details)
+            splits.ask_person(conn, deps, done, whole)
     left = tuple(s for s in statements if s not in done)
     if left:
         words = progress.what(left, entity, entities, layouts)

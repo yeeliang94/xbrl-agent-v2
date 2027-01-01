@@ -6,9 +6,8 @@ import time
 from types import SimpleNamespace
 
 from app import db
-from app.extraction import feedback
+from app.extraction import feedback, splits
 from app.extraction.state import FiguresDeps
-from app.extraction.tools import _split_points
 from app.figures import printed_only, store, views
 from app.figures.store import FigureWrite, Line
 from app.notes import source
@@ -165,30 +164,160 @@ def test_a_printed_line_with_only_dashes_is_shown():
 
 NOTE = _page("notes", "Notes to the financial statements", _heading("3. Equipment"), _table(
     ["", "Office equipment", "Renovation", "Total"], ["Carrying amounts", "", "", ""],
-    ["At 30 June 2025", "1", "480,120", "480,121"]))
+    ["At 31 December 2021", "1", "480,120", "480,121"]))
 
 
 def _split(value, lines, fid="s29", rows=None):
-    field = SimpleNamespace(kind=feedback.LINE, name="Office equipment", parent="s1", face_label="")
-    face = SimpleNamespace(kind=feedback.TOTAL, name="Equipment", parent="", face_label="Equipment")
+    field = SimpleNamespace(id="s29", kind=feedback.LINE, name="Office equipment", parent="s1", face_label="")
+    face = SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Equipment", parent="", face_label="Equipment")
     outline = SimpleNamespace(fields={"s29": field, "s1": face})
     rows = rows or [(14, row) for row in printed.printed_rows(NOTE)]
-    return feedback.split_point(outline, fid, FigureWrite("u", "CY", "Company", value, lines), rows)
+    write = FigureWrite("u", "CY", "Company", value, lines)
+    found = splits.find(outline, fid, write, rows)
+    return found and splits.point(outline, fid, write, found)
 
 
 def test_saving_a_line_whole_names_the_note_that_splits_it():
     said = _split(480121.0, [Line("Equipment", 6, 480121.0)])
-    assert "page 14" in said and "1 + 480,120" in said and "'Equipment'" in said
+    assert "page 14" in said and "Office equipment 1 + Renovation 480,120" in said and "'Equipment'" in said
     assert _split(480120.0, [Line("Renovation", 14, 480120.0)]) is None                    # already a part
     assert _split(480121.0, [Line("A", 14, 1.0), Line("B", 14, 480120.0)]) is None         # already its parts
 
 
+def _cash(*rows, label="Cash and bank balances", value=10000.0):
+    """The split of a line saved whole as 'Other cash', beside a template line for cash in hand."""
+    line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
+    outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Cash", parent="",
+                                                            face_label="Cash"),
+                                      "s2": line("s2", "Cash in hand"), "s3": line("s3", "Other cash")})
+    note = _page("notes", "Notes", _heading("7. Cash"), _table(["", "2025", "2024"], *rows))
+    return splits.find(outline, "s3", FigureWrite("u", "CY", "Company", value, [Line(label, 6, value)]),
+                       [(14, row) for row in printed.printed_rows(note)])
+
+
+def test_parts_listed_down_the_page_are_seen_when_the_template_has_a_line_for_one():
+    found = _cash(["Cash in hand", "500", "400"], ["Cash at bank", "9,500", "8,600"], ["", "10,000", "9,000"])
+    assert found.parts == "2025, Cash in hand 500 + Cash at bank 9,500" and found.fields == "s2 Cash in hand"
+    # An ageing table and a movement add up the same way, but nothing in the template is named for their rows.
+    assert _cash(["Not past due", "500", "400"], ["Past due", "9,500", "8,600"], ["", "10,000", "9,000"]) is None
+    assert _cash(["At 1 July", "500", "400"], ["Additions", "9,500", "100"], ["At 30 June", "10,000", "500"]) is None
+    # The line itself, before an allowance, is not a part of itself.
+    assert _cash(["Cash in hand", "10,500", ""], ["Allowance", "(500)", ""], ["", "10,000", ""],
+                 label="Cash in hand") is None
+
+
+def test_a_breakdown_headed_with_the_other_entity_or_another_year_is_not_this_amounts():
+    line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
+    outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Cash", parent="",
+                                                            face_label="Cash"),
+                                      "s2": line("s2", "Cash in hand"), "s3": line("s3", "Other cash")})
+
+    def split(entity, period, *blocks):
+        write = FigureWrite("u", period, entity, 1200.0, [Line("Cash", 6, 1200.0)])
+        rows = [(14, row) for row in printed.printed_rows(_page("notes", "Notes", *blocks))]
+        return splits.find(outline, "s3", write, rows, 2025) is not None
+
+    down = [["Cash in hand", "200", "1,200"], ["Cash at bank", "1,000", "-"], ["Total", "1,200", "1,200"]]
+    across = ["", "Cash in hand", "Cash at bank", "Total"]
+    assert split("Group", "CY", _table(["", "Group", "Company"], *down))
+    assert not split("Company", "CY", _table(["", "Group", "Company"], *down))
+    assert split("Company", "CY", _table(["", "2025", "2024"], *down))
+    assert not split("Company", "PY", _table(["", "2025", "2024"], *down))
+    # A heading merged over two years stands for both of its columns.
+    merged = {"type": "table", "html": (
+        "<table><tr><th></th><th colspan='2'>The Group</th><th colspan='2'>The Company</th></tr>"
+        "<tr><th></th><th>2025</th><th>2024</th><th>2025</th><th>2024</th></tr>"
+        "<tr><td>Cash in hand</td><td>5</td><td>200</td><td>5</td><td>1,200</td></tr>"
+        "<tr><td>Cash at bank</td><td>4</td><td>1,000</td><td>4</td><td>-</td></tr>"
+        "<tr><td>Total</td><td>9</td><td>1,200</td><td>9</td><td>1,200</td></tr></table>")}
+    assert split("Group", "PY", merged) and not split("Company", "PY", merged) and not split("Group", "CY", merged)
+    # Said above the table, or at the start of its heading row, it holds through the headings inside the table.
+    dated = [["Carrying amount", "", "", ""], ["At 31 December 2025", "200", "1,000", "1,200"]]
+    for blocks in ([_heading("The Group"), _table(across, *dated)], [_table(["Group", *across[1:]], *dated)]):
+        assert split("Group", "CY", *blocks) and not split("Company", "CY", *blocks)
+        assert not split("Group", "PY", *blocks)
+    for said in ("(a) The Group", "Group 31 December 2025 RM", "The Group - 31.12.2025"):
+        assert split("Group", "CY", _heading(said), _table(across, ["Total", "200", "1,000", "1,200"]))
+        assert not split("Company", "CY", _heading(said), _table(across, ["Total", "200", "1,000", "1,200"]))
+    # Plain text between two tables says so too, and a heading row that lacks its first cell says nothing.
+    other = _table(across, ["Total", "300", "1,000", "1,300"])
+    assert split("Company", "CY", _heading("The Group"), other, _text("The Company"),
+                 _table(across, ["Total", "200", "1,000", "1,200"]))
+    assert split("Group", "PY", {**merged, "html": merged["html"].replace("<tr><th></th><th colspan", "<tr><th colspan")})
+    # A second heading inside the table starts another year, whose rows are its own.
+    halves = _table(["", "2025"], ["Cash in hand", "700"], ["", "2024"], *(r[:2] for r in down))
+    assert split("Company", "PY", halves) and not split("Company", "CY", halves)
+    # An opening balance at 1 January is last year's, and last year may have ended two calendar years ago.
+    for label, period in (("At 1 January 2025", "PY"), ("At 1.1.2025", "PY"), ("At 31 December 2023", "PY"),
+                          ("Balance at 31 December 2025", "CY")):
+        assert split("Company", period, _table(across, [label, "200", "1,000", "1,200"]))
+        assert not split("Company", "CY" if period == "PY" else "PY", _table(across, [label, "200", "1,000", "1,200"]))
+    # A row can say whose it is as well.
+    both = _table(across, ["Group 2025", "200", "1,000", "1,200"], ["Company 2025", "-", "1,200", "1,200"])
+    assert split("Group", "CY", both) and not split("Company", "CY", both)
+    # That has the last word over a heading above the table, and none over a column's own heading.
+    under = [_text("The Company"), _table(across, ["Group 2025", "200", "1,000", "1,200"])]
+    assert split("Group", "CY", *under) and not split("Company", "CY", *under)
+    # A year in a heading that says more is not the amounts' year.
+    maturing = ["", "Cash in hand", "Deposits maturing 2027", "Total"]
+    assert split("Company", "CY", _table(maturing, ["At 31 December 2025", "200", "1,000", "1,200"]))
+    running = _heading("Notes to the financial statements - 31 December 2025")
+    assert split("Company", "PY", running, _table(across, ["Total", "200", "1,000", "1,200"]))
+    # "Group companies" is a kind of balance, and a heading for both is for each.
+    assert split("Company", "CY", _table(["", "Group companies", "Cash in hand", "Total"], ["2025", "200", "1,000", "1,200"]))
+    assert split("Company", "CY", _heading("Group and Company"), _table(across, *dated))
+
+
+def test_words_that_only_join_a_heading_together_name_no_line():
+    line = lambda i, name: SimpleNamespace(id=i, kind=feedback.LINE, name=name, parent="s1", face_label="")  # noqa: E731
+    outline = SimpleNamespace(fields={"s1": SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Receivables", parent="",
+                                                            face_label="Receivables"),
+                                      "s2": line("s2", "Amount due from a director"), "s3": line("s3", "Balances less than a year")})
+    def split(*heads):
+        note = _page("notes", "x", _table(["", *heads, "Total"], ["2025", "150", "50", "200"]))
+        return splits.find(outline, "s3", FigureWrite("u", "CY", "Company", 200.0, [Line("Debtors", 6, 200.0)]),
+                           [(14, row) for row in printed.printed_rows(note)])
+    assert split("Transferred from stage 1", "Less: allowance for the year") is None
+    assert split("Directors", "Staff").fields == "s2 Amount due from a director"
+
+
+def test_column_headings_under_a_merged_first_cell_are_all_read():
+    page = _page("notes", "x", {"type": "table", "html": (
+        "<table><tr><th rowspan='2'></th><th colspan='3'>Carrying amounts</th></tr>"
+        "<tr><th>Machinery</th><th>Office equipment</th><th>Total</th></tr>"
+        "<tr><td>At 31 December 2021</td><td>1.200</td><td>300</td><td>1,500</td></tr></table>")})
+    [row] = printed.printed_rows(page, restore_commas=True)
+    assert dict(row.columns) == {1: "Carrying amounts Machinery", 2: "Office equipment", 3: "Total"}
+    assert row.amounts == (1200, 300, 1500)
+
+
+def test_a_comma_the_scan_shows_as_a_full_stop_is_restored_only_where_the_split_check_asks():
+    page = _page("notes", "x", _table(
+        ["", "Office equipment", "Renovation", "Total"], ["At 31 December 2020", "1", "1,204,299", "1,204,300"],
+        ["At 31 December 2021", "1", "480.120", "480.121"], ["At 1 July", "(1.310.702)", "0.125", "4.5"]))
+    rows = printed.printed_rows(page, restore_commas=True)
+    assert rows[1].amounts == (1, 480120, 480121) and rows[2].amounts == (1310702, 0.125, 4.5)
+    rates = _page("notes", "x", _table(["", "2025"], ["US Dollar", "4.475"]))
+    assert printed.printed_rows(rates, restore_commas=True)[0].amounts == (4.475,)   # no thousands comma beside it
+    # Everything else reads the page as it is: earnings per share of 1.250 is not 1,250.
+    income = _page("statement", "x", _table(["", "2025"], ["Revenue", "1,204,300"], ["Basic earnings per share (sen)", "1.250"]))
+    assert printed.printed_rows(income)[1].amounts == (1.25,)
+
+
+def test_amounts_that_add_up_without_being_parts_are_not_a_split():
+    for heads, cells in ((["", "Gross", "Loss allowance", "Net"], ["2025", "480,221", "(100)", "480,121"]),
+                         (["", "Within 1 year", "1 to 5 years", "Total"], ["2025", "1", "480,120", "480,121"]),
+                         (["", "Opening", "Cash flows", "Closing"], ["2025", "1", "480,120", "480,121"]),
+                         (["", "Group", "Company"], ["2025", "1", "480,120", "480,121"])):
+        rows = [(14, row) for row in printed.printed_rows(_page("notes", "x", _table(heads, cells)))]
+        assert _split(480121.0, [Line("Equipment", 6, 480121.0)], rows=rows) is None
+
+
 def test_a_split_adds_up_with_the_signs_the_note_prints():
-    note = _page("notes", "Other income", _table(["", "Gain", "Loss", "Net"], ["2025", "150", "(50)", "100"]))
-    rows = [(14, row) for row in printed.printed_rows(note)]
-    assert _split(100.0, [Line("Other income", 6, 100.0)], rows=rows) is not None
-    odd = printed.printed_rows(_page("notes", "x", _table(["", "A", "B", "Net"], ["2025", "150", "(50)", "200"])))
-    assert _split(200.0, [Line("Other income", 6, 200.0)], rows=[(14, row) for row in odd]) is None
+    def said(net):
+        note = _page("notes", "x", _table(["", "Office equipment", "Write-back", "Net"], ["2025", "150", "(50)", net]))
+        return _split(float(net), [Line("Equipment", 6, float(net))], rows=[(14, r) for r in printed.printed_rows(note)])
+    assert said("100") is not None and said("200") is None
 
 
 def test_only_the_tables_of_the_note_a_line_cites_can_split_it():
@@ -196,21 +325,23 @@ def test_only_the_tables_of_the_note_a_line_cites_can_split_it():
                                                ["Deposits", "4(a)", "100"], ["Loans", "", "100"]))
     # Note 5 prints an amount equal to the deposits of note 4, on the same page.
     shared = _page("notes", "Notes", _heading("4. Deposits"), _table(["", "2025"], ["Deposits", "100"]),
-                   _heading("5. Commitments"), _table(["", "A", "B", "Total"], ["2025", "40", "60", "100"]))
+                   _heading("5. Commitments"), _table(["", "Office", "Vehicles", "Total"], ["2025", "40", "60", "100"]))
     notes = [{"number": n, "title": t, "first_page": p, "last_page": p} for n, t, p in (
         ("3", "Equipment", 14), ("4", "Deposits", 15), ("5", "Commitments", 15))]
-    line = SimpleNamespace(kind=feedback.LINE, name="A line", parent="s1", face_label="")
-    total = SimpleNamespace(kind=feedback.TOTAL, name="Assets", parent="", face_label="Assets")
+    line = SimpleNamespace(id="s29", kind=feedback.LINE, name="Office equipment", parent="s1", face_label="")
+    total = SimpleNamespace(id="s1", kind=feedback.TOTAL, name="Assets", parent="", face_label="Assets")
     deps = FiguresDeps(run_id=1, pdf_path="", page_count=15, contents={6: face, 14: NOTE, 15: shared}, family=None,
                        outline=SimpleNamespace(fields={"s29": line, "s1": total}), statement_pages=[6], notes=notes)
 
     def said(label, value):
         write = FigureWrite("u", "CY", "Company", value, [Line(label, 6, value)])
-        return _split_points(deps, [("s29", "CY", write)], {("s29", "CY")})
+        return splits.after_save(deps, [("s29", "CY", write)], {("s29", "CY")})
 
-    assert "1 + 480,120" in said("Equipment", 480121.0)[0][1]
+    assert "Office equipment 1 + Renovation 480,120" in said("Equipment", 480121.0)[0][1]
     assert said("Deposits", 100.0) == [] == said("Loans", 100.0)
     assert {row.label for _page_no, row in deps.note_rows("4(a), 5")} == {"Deposits", "2025"}
+    # Rows of two notes on one page are never added up together, though one line cites both.
+    assert len({row.table for _page_no, row in deps.note_rows("4, 5")}) == 2
 
 
 # The words before the first note ---------------------------------------------------

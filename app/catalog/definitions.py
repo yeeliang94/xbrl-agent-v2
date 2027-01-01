@@ -19,6 +19,10 @@ from pathlib import Path
 FOLDER = Path(__file__).with_name("definitions")
 STANDARDS = ("mfrs", "mpers")
 MATCH_THRESHOLD = 0.40
+# SSM's MFRS list gives each of these two the other's text: selling goods is defined as providing services, and the
+# reverse. Its MPERS list has them right. The copied data stays as SSM published it.
+_SWAPPED = {"mfrs": ("ifrs-full_RevenueFromSaleOfGoodsRelatedPartyTransactions",
+                     "ifrs-full_RevenueFromRenderingOfServicesRelatedPartyTransactions")}
 
 
 def normalize(label: str) -> str:
@@ -33,6 +37,9 @@ def load(standard: str) -> tuple[dict, ...]:
     if standard not in STANDARDS:
         raise ValueError(f"There are no definitions for the standard {standard!r}.")
     entries = json.loads((FOLDER / f"concept_definitions_{standard}.json").read_text(encoding="utf-8"))
+    if standard in _SWAPPED:
+        a, b = (next(e for e in entries if e["concept_id"] == wanted) for wanted in _SWAPPED[standard])
+        a["definition"], b["definition"] = b["definition"], a["definition"]
     return tuple(entries)
 
 

@@ -10,7 +10,7 @@ result, and any doubt it has about the setup, as a comment. Its figures and the 
 (`second-reading-<statements>.json`), beside its transcript and model calls.
 
 It never holds the filing up for long and never fails it: when it does not finish soon after the first agent, or
-at all, the run says so and carries on.
+at all, the run carries on and a comment asks a person to check the fields instead.
 """
 from __future__ import annotations
 
@@ -18,6 +18,7 @@ import asyncio
 import json
 import logging
 import shutil
+import sqlite3
 import tempfile
 from contextlib import suppress
 from dataclasses import replace
@@ -42,6 +43,7 @@ logger = logging.getLogger(__name__)
 WAIT_SECONDS = 120.0   # how long the filing waits for it once the first agent is done
 ACTOR = "second reading"
 NAME = "Second reading"
+STOPPED = "The second reading stopped before it was done."
 
 
 def _folder() -> Path:
@@ -73,6 +75,21 @@ def say_interrupted(run_id: int, job_id: Optional[int]) -> None:
                 insert(conn, progress.SOURCE, "notice", "The figures were not compared with a second reading: the "
                        "server stopped before it was done.", run_id=run_id, job_id=job_id,
                        data={"entity": data["entity"], "agent": name, "statements": missed, "differences": None})
+                not_compared(conn, run_id, data["entity"], missed, "the server stopped before it was done")
+
+
+def not_compared(conn, run_id: int, entity: str, statements: Sequence[str], why: str) -> None:
+    """Put statements no second reading was compared with in For review: until then only the activity said so, and a
+    person took the figures for checked twice. One comment each, so comparing one later leaves the others open."""
+    comments.close_own(conn, run_id, ACTOR, entity, statements)
+    family = agent.run_family(conn, run_id)
+    entities, layouts = (family.entity_scopes, family.variants) if family is not None else ((), None)
+    for statement in statements:
+        comments.add_agent_comment(conn, run_id, ACTOR, {
+            "kind": "statement", "statement": statement, "concept_uuid": None, "period": None,
+            "entity_scope": entity, "dimension_key": ""},
+            f"No second reading checked the {progress.what([statement], entity, entities, layouts)}: {why}. The checks "
+            "cannot see an amount in the wrong field, so check which field each amount is in.")
 
 
 def _make_copy(run_id: int, statements: Sequence[str], version: Optional[int]) -> Path:
@@ -109,20 +126,25 @@ class SecondReading:
         self.path: Optional[Path] = None
         self.task: Optional[asyncio.Task] = None
         self.deps: Any = None
+        self.missed: Optional[str] = None   # why it never began
 
     async def start(self, model_id: str, model: Any, filled: Sequence[str]) -> None:
         """Take the copy, before the first agent saves anything, and start reading. Never raises: a second
         reading that cannot start is one that is not there to compare."""
-        try:
-            self.path = await asyncio.to_thread(_make_copy, self.run_id, self.statements, self.version)
-        except agent.StaleSetup:
-            return   # the first agent meets the same change and says so
-        except Exception:  # noqa: BLE001
-            logger.warning("Run %s: the second reading could not start.", self.run_id, exc_info=True)
-            return
-        # "statement" opens this reading's own entry in the activity, and "completed" or "stopped" ends it.
+        # "statement" opens this reading's own entry in the activity, and "completed" or "stopped" ends it. It comes
+        # before the copy, so `say_interrupted` also knows of a reading that could not start.
         await self._say("statement", f"Reading the {names_of(self.statements)} a second time, independently.",
                         statements=list(self.statements))
+        try:
+            self.path = await asyncio.to_thread(_make_copy, self.run_id, self.statements, self.version)
+        except agent.StaleSetup:   # the first agent meets the same change and says so
+            await self._say("stopped", STOPPED)
+            return
+        except Exception:  # noqa: BLE001
+            logger.warning("Run %s: the second reading could not start.", self.run_id, exc_info=True)
+            self.missed = "it could not start"
+            await self._say("stopped", "The second reading could not start.")
+            return
         self.task = asyncio.create_task(self._read_to_end(model_id, model, filled))
 
     async def _say(self, kind: str, message: str, **data: Any) -> None:
@@ -139,8 +161,7 @@ class SecondReading:
             ended = "completed" if outcome.status == loop.COMPLETED else ended
             return outcome
         finally:   # when it is dropped too, so its entry never looks as if it were still at work
-            await self._say(ended, "The second reading is done." if ended == "completed" else
-                            "The second reading stopped before it was done.")
+            await self._say(ended, "The second reading is done." if ended == "completed" else STOPPED)
 
     async def _read(self, model_id: str, model: Any, filled: Sequence[str]) -> loop.AgentOutcome:
         with db.on_copy(self.path):
@@ -169,17 +190,19 @@ class SecondReading:
     async def compare_with(self, deps, finished: Sequence[str]) -> None:
         """Compare what this reading saved with what `deps`' agent did, for the statements both finished, and
         leave a comment wherever they differ. Never raises: the figures are finished either way."""
-        if self.task is None:
+        if self.task is None and self.missed is None:
             return
-        found, both = None, ()
+        found, both, doubt = None, (), None
         try:
-            done, _ = await asyncio.wait({self.task}, timeout=WAIT_SECONDS)
+            done = (await asyncio.wait({self.task}, timeout=WAIT_SECONDS))[0] if self.task else ()
             outcome = self.task.result() if done else None
-            if outcome is None:
+            if self.missed is not None:
+                said = self.missed
+            elif outcome is None:
                 said = "it did not finish in time"
             elif self.deps.asked is not None:
                 said = "it stopped at a doubt about the setup; see its comment"
-                await asyncio.to_thread(self._leave_doubt, deps, finished)
+                doubt = await asyncio.to_thread(self._doubt)
             elif outcome.status != loop.COMPLETED:
                 said = "it could not finish"
             else:
@@ -190,11 +213,34 @@ class SecondReading:
                     found = await asyncio.to_thread(self._compare, deps, both)
         except Exception:  # noqa: BLE001
             logger.exception("Run %s: the second reading could not be compared.", self.run_id)
-            said, found = "the comparison failed", None
+            said, found, both = "the comparison failed", None, ()
         message = (f"The figures were not compared with a second reading: {said}." if found is None
                    else _result(found, both, finished))
         logger.info("Run %s: second reading, %s columns: %s", self.run_id, self.entity, message)
-        await self._say("notice", message, statements=list(both), differences=None if found is None else len(found))
+        try:
+            await asyncio.to_thread(self._record, message, finished, both, found, said, doubt)
+        except Exception:  # noqa: BLE001 - the figures are finished either way
+            logger.exception("Run %s: could not record how the second reading came out.", self.run_id)
+
+    def _record(self, message: str, finished: Sequence[str], both: Sequence[str],
+                found: Optional[list[compare.Difference]], why: str, doubt: Optional[sqlite3.Row]) -> None:
+        """How it came out, in the activity and in For review together: `say_interrupted` takes the activity's word
+        that a person was told."""
+        with db.connect(immediate=True) as conn:
+            insert(conn, progress.SOURCE, "notice", message, run_id=self.run_id, job_id=self.job_id,
+                   data={"entity": self.entity, "agent": self.name, "statements": list(both),
+                         "differences": None if found is None else len(found)})
+            if self.version is not None and setup_version(conn, self.run_id) != self.version:
+                return
+            if found is not None:
+                compare.leave(conn, self.run_id, self.entity, ACTOR, both, found)
+            if left := [s for s in finished if s not in both]:
+                not_compared(conn, self.run_id, self.entity, left, why)
+            if doubt is not None:   # the question it would have asked: the first agent met the same report and carried on
+                comments.add_agent_comment(conn, self.run_id, ACTOR, {
+                    "kind": "statement", "statement": doubt["statement"] or finished[0], "concept_uuid": None,
+                    "period": None, "entity_scope": self.entity, "dimension_key": ""},
+                    f"A second, independent reading of the report doubts the setup: {doubt['question']}"[:comments.MAX_TEXT])
 
     def _compare(self, deps, statements: Sequence[str]) -> list[compare.Difference]:
         with db.connect() as conn:
@@ -203,9 +249,6 @@ class SecondReading:
             second = store.current_figures(conn, self.run_id, self.entity)
         found = compare.differences(deps.outline, statements, first, second, deps.kept_by_person)
         self._keep(deps, statements, second, found)
-        with db.connect(immediate=True) as conn:
-            if self.version is None or setup_version(conn, self.run_id) == self.version:
-                compare.leave(conn, self.run_id, self.entity, ACTOR, statements, found)
         return found
 
     def _keep(self, deps, statements: Sequence[str], second: dict, found: Sequence[compare.Difference]) -> None:
@@ -221,16 +264,10 @@ class SecondReading:
         except Exception:  # noqa: BLE001 - the comments come first
             logger.warning("Run %s: could not write the second reading's record.", self.run_id, exc_info=True)
 
-    def _leave_doubt(self, deps, statements: Sequence[str]) -> None:
-        """The question it would have asked, as a comment: the first agent met the same report and carried on."""
+    def _doubt(self) -> sqlite3.Row:
         with db.on_copy(self.path), db.connect() as conn:
-            row = conn.execute("SELECT question, statement FROM scope_questions WHERE id = ?",
-                               (self.deps.asked,)).fetchone()
-        with db.connect(immediate=True) as conn:
-            comments.add_agent_comment(conn, self.run_id, ACTOR, {
-                "kind": "statement", "statement": row["statement"] or statements[0], "concept_uuid": None,
-                "period": None, "entity_scope": self.entity, "dimension_key": ""},
-                f"A second, independent reading of the report doubts the setup: {row['question']}"[:comments.MAX_TEXT])
+            return conn.execute("SELECT question, statement FROM scope_questions WHERE id = ?",
+                                (self.deps.asked,)).fetchone()
 
     async def close(self) -> None:
         """Stop the reading if it is still at work, and remove its copy."""

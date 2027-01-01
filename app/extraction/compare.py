@@ -28,7 +28,7 @@ class Difference:
     several: bool = False   # the text asks about more fields than `field`
 
 
-def _settled(row: Optional[dict]) -> bool:
+def settled(row: Optional[dict]) -> bool:
     return row is not None and (row["person_edited"] or row["from_workbook"] or row["locked"]
                                 or (row["origin"] != "agent" and row["value"] is not None))
 
@@ -60,7 +60,7 @@ def differences(outline: Outline, statements: Sequence[str], first: dict, second
         a, b = {}, {}
         for p in PERIODS:
             key = (f.concept_uuid, p)
-            if key in kept or _settled(first.get(key)):
+            if key in kept or settled(first.get(key)):
                 continue
             x, y = _value(first.get(key)), _value(second.get(key))
             if (x is None) != (y is None) or abs((x or 0.0) - (y or 0.0)) >= SAME:   # a blank is not a zero
@@ -109,11 +109,7 @@ def _one(outline: Outline, face, group: list) -> Difference:
 def leave(conn: sqlite3.Connection, run_id: int, entity: str, actor: str, statements: Sequence[str],
           found: Sequence[Difference]) -> int:
     """The comments of this comparison, replacing the open ones of an earlier one. Returns how many are open."""
-    marks = ", ".join("?" * len(statements))
-    for r in conn.execute(f"SELECT id FROM comments WHERE run_id = ? AND author_kind = 'agent' AND author_name = ? "
-                          f"AND status = 'open' AND COALESCE(entity_scope, ?) = ? AND statement IN ({marks})",
-                          (run_id, actor, entity, entity, *statements)).fetchall():
-        comments.mark_done(conn, run_id, r["id"], actor)
+    comments.close_own(conn, run_id, actor, entity, statements)
     for d in found[:MOST]:
         comments.add_agent_comment(conn, run_id, actor, {
             "kind": "line", "statement": d.field.statement, "concept_uuid": d.field.concept_uuid, "period": None,

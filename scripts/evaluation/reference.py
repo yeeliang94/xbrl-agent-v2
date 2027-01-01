@@ -10,8 +10,9 @@ reader (`app/scoring/workbook_read.py`), so nothing is read by position.
 """
 from __future__ import annotations
 
+import re
 import sqlite3
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from app.catalog.fields import NOTE_NAMES, run_fields
@@ -31,6 +32,21 @@ MISSING_FACT = {"standard": "The workbook does not say whether it is MFRS or MPE
                 "level": "The workbook does not say whether it is a Company or Group filing.",
                 "unit": "The workbook does not say its level of rounding.",
                 "year_end": "The workbook does not say its year end."}
+
+
+# "ABC" typed or left at the start of a note's text, before the note itself (round of 30 December 2026). It is no part
+# of any report, so a note that leaves it out is still complete. Only where it cannot be a name: alone in its
+# paragraph, before the note's number, or run into the first word. In a table's row it can be a party's name.
+_STRAY = re.compile(r"\s*ABC(?=\s*$|\s*\d|[A-Z][a-z])\s*")
+
+
+def note_units(text: str, company: str) -> list[Unit]:
+    """The passages of a note's text in the workbook, without a stray "ABC" in front."""
+    units = html_units(text)
+    if units and not units[0].row and not company.strip().upper().startswith("ABC") and (stray := _STRAY.match(units[0].text)):
+        rest = units[0].text[stray.end():]
+        units = [replace(units[0], text=rest), *units[1:]] if rest else units[1:]
+    return units
 
 
 @dataclass
@@ -117,15 +133,16 @@ def read(conn: sqlite3.Connection, path: Path) -> Reference:
         family = family_of(said["standard"], said["level"], first, layouts)
         figures = read_filled_workbook(conn, family, str(path))
         note_fields = {f.field_id: f for f in family_note_fields(conn, family)}
+        company = _filing_value(cells, "NameOfReportingEntity") or ""
         notes = [FilledNote(f, cell, units, "<img" in text.lower())
                  for f, cell, text in filled_texts(note_fields.values(), str(path))
-                 if (units := html_units(text)) or "<img" in text.lower()]
+                 if (units := note_units(text, company)) or "<img" in text.lower()]
     except (WorkbookUnreadable, NothingMatches) as exc:
         raise Problem(str(exc)) from exc
     fields = run_fields(conn, family)
     filled = {fields[k[0]].statement for k, c in figures.cells.items() if c.value is not None and not c.is_formula}
     filled |= {fields[k[0]].statement for k, u in figures.unread.items() if u.holds_value and k[0] in fields}
     names = [*layouts, *NOTE_NAMES.values()]
-    return Reference(_filing_value(cells, "NameOfReportingEntity") or "", said["standard"], said["level"], said["unit"],
+    return Reference(company, said["standard"], said["level"], said["unit"],
                      said["year_end"], first, layouts, [n for n in names if n not in filled], family, figures,
                      note_fields, notes)

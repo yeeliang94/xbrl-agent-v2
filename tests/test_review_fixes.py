@@ -45,7 +45,9 @@ def test_the_reviewer_reads_the_notes_the_figures_agent_does(signed_in):
     run_id = reviewed_run(signed_in)
     comment_on(signed_in, run_id, "FP-s28")
     reviewer = _reviewer_ctx(_round(signed_in, run_id)["id"]).deps
-    assert reviewer.notes and reviewer.notes == figures_agent.build_deps(run_id, "SOFP")[0].notes
+    agent = figures_agent.build_deps(run_id, "SOFP")[0]
+    assert reviewer.notes and reviewer.notes == agent.notes
+    assert reviewer.year and reviewer.year == agent.year   # or another year's breakdown passes for this one's
 
 
 def test_a_move_refused_for_its_second_year_saves_nothing(signed_in):

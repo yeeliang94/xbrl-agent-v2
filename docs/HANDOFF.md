@@ -37,8 +37,10 @@ one place. `build-log.md` holds the history behind it.
   filings on the work machine: `docs/evaluation-guide.md`.
 - **Security audit and hardening** (30 December 2026) on branch `security-hardening`, cut from `review-safety-fixes`.
   See the end of `build-log.md`, and read "Before the next Azure deploy" there first.
+- **Five faults from the evaluation round** (30 December 2026) are fixed and reviewed on branch `eval-findings`, cut from
+  `security-hardening`. See the end of `build-log.md`.
 - **Next:** step 11 (switch-over). Live
-  model spend is capped at $5 for now; about $2.46 is used.
+  model spend is capped at $5 for now; about $3.50 is used.
 
 What works today: log in, the run list, Settings; saving, editing, moving,
 confirming and restoring a run's figures through the server, with history,

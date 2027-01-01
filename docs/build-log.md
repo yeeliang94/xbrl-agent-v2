@@ -1573,3 +1573,70 @@ threads kept for that. Not taken: false crash reports for requests that are too 
 Word style without an id that hides text (tried: such a file is refused as unreadable); keeping the upload limits in
 memory (one small read). For later: a large upload is held in memory several times on its way to a worker, where passing
 the file's path would do.
+
+## Five faults from the evaluation round of 30 December 2026 (branch `eval-findings`, cut from `security-hardening`)
+
+A report on the round named its causes. Each was checked against 90 saved runs and the code before anything was
+changed. Two faults it had missed were found on the way (the first two below). The owner asked for all five.
+
+1. **Definitions for share capital and related-party fields.** The notes agent's lookups knew only the note fields, so
+   every question about a figure field was answered "no official definition matches": 49 times in six saved Haiku runs.
+   They now answer, and each save gives the field's definition once. SSM's MFRS list has the texts of two related-party
+   fields the wrong way round (sale of goods, rendering of services); `app/catalog/definitions.py` puts them right and
+   leaves the copied data alone.
+2. **Several entries for one field in one save.** Share classes given one by one were each reported saved, and only the
+   last was kept. The answer now says which was not kept, and that lines which belong together go in one entry. A changed
+   amount says what it took the place of. A later entry that is refused does not cost the earlier one.
+3. **An amount filed whole that its note splits** (`app/extraction/splits.py`). The advice names the column headings and
+   the template's lines that may fit, sees parts listed down the page, and reads a badly scanned comma. The agent is
+   asked once more when it finishes, then let through, and a person is asked about what is still whole. Amounts that add
+   up count as a split only when a heading speaks of another line of the template in the same group: movements,
+   maturities, allowances, and Group beside Company add up too.
+4. **A second reading that did not happen** is now in For review, one comment for each statement. The wait stays at 120 seconds.
+5. **A stray "ABC"** in front of a person's note no longer counts as missing text in the evaluation kit. It is removed
+   only where it cannot be a name.
+
+Also: the page reader and the closer look are told that a faint thousands comma can look like a full stop. On two badly
+scanned pages, readings with that mistake went from 15 of 20 to 8 of 20. Every page is read afresh once, because the
+instructions are part of a reading's key.
+
+**Measured** with Haiku: six live runs on two filings, about $1.00. The amount kept whole in both earlier runs of one filing was
+split in all four new ones, and no lookup went unanswered. Which line one of its parts belongs on still varies
+from run to run. In one run both readings chose the same line, so nothing flagged it. That is a filing convention for the owner to
+settle, as is whether "outstanding" shares are filled in. On 19 sets of saved runs the split check flags the one real
+case each time it happened and nothing else.
+
+**Review** (six specialists and Codex, then a checker). Fixed: the comma repair turned true decimals into thousands
+everywhere, so only the split check uses it; one comment covered several statements and closed for all of them; the
+split question could hold up a finish for good; a figure a person had confirmed was questioned again; the false splits
+above; and a doubt about the setup hid that nothing was compared. Not taken: showing the agent's own reason beside the
+question (its reasoning stays in the run's records).
+
+**A second review** (Codex and Gemini, on the finished change). Fixed: a column heading under a merged first cell was
+lost; "less" and joining words such as "from" counted as naming a line; the split's evidence now says which column it is
+from, since another year or the Group can print the same total; an agent that explained a line by its name was asked
+again; a refused entry could be the one checked for a split; a restart could lose that a second reading never started;
+on a Group filing, For review now says whose figures were not compared; "ABC" in a table's row is kept, as it can be a
+party's name. Not taken: asking about every amount that adds up, whatever its headings say (that is what raised the
+false alarms), and changing the related-party texts only if they are still swapped (the copied list never changes by
+itself, and a test reads both). Known limits: a note that prints both years' totals on one row, and a list with
+subtotals, are not seen as splits.
+
+**The review on GitHub** (Codex found nothing; Greptile found two faults in the split check, both reproduced and fixed).
+Rows of two notes on one page could be added up together when a line cites both: no two tables now have one number. A
+breakdown of the Group, or of another year, with the same total was taken for this amount's: one whose headings say so
+is passed over. A further reviewer found that the first version of this hid real splits, because any year in any heading
+counted. Now a heading counts only when it says nothing but whose or when (`stated` in `app/reading/printed.py`), a
+balance at 1 January is the year before's, and a heading inside a table starts again. Where no heading says, the check
+works as before. Its answers on 19 sets of saved runs did not change. Known limit: an opening balance of two years ago
+with last year's total is taken for last year's.
+- **Pull request review (Greptile, 2 January 2027):** four findings, all fixed. Naming a field's own category and leaving it
+  out are seen as one place, so an amount saved over is not reported saved. A figure a person confirmed is not asked
+  about again. A row headed "Group 2025" is not taken for the Company's. The text of the two numeric notes is offered as
+  a note only. A second look found two faults in those fixes, both fixed: that text's figure id now stands for the note
+  in every tool, so it can be reported missing, and a row's own "Group" has the last word over a heading above its table.
+- **Gemini's review (2 January 2027):** four findings. Fixed: the Reviewer did not know the run's year, so another year's
+  breakdown could pass for this one's; and looking up a definition by that same figure id now gives the note's. Not taken,
+  as both could hide real splits: letting a column's year overrule the row's own, and carrying "The Group" past a heading
+  that does not say whose figures follow. Its wider point stands: this check reads tables by rules that grow with each
+  review. If more filings find faults in it, one small model call on the few lines still whole would replace them.

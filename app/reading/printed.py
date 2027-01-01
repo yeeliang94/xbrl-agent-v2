@@ -37,6 +37,35 @@ class PrintedRow:
     years: tuple[str, ...] = ()     # the years its table's columns are headed with, left to right
     entities: tuple[str, ...] = ()  # "group" and "company" as its table's columns are headed, left to right
     note: str = ""                  # what its note column prints, such as "3" or "3(a)"
+    columns: tuple[tuple[int, str], ...] = ()   # its table's column headings, by table column
+    whose: tuple[tuple[int, str], ...] = ()     # "group" and "company" as headed, each from its table column on
+    dated: tuple[tuple[int, int], ...] = ()     # the years as headed, likewise
+
+
+# What a heading or a balance's label may say beside whose and which year's it is: a date, a unit, "balance at".
+_BESIDE = set("the and rm myr at as on balance balances net carrying book amount amounts value continued cont d restated "
+              "audited st th january february march april may june july august september october november december "
+              "jan feb mar apr jun jul aug sep sept oct nov dec".split())
+_NEW_YEAR = re.compile(r"\b(?:1(?:st)?\s+jan(?:uary)?|0?1[./-]0?1)[\s,./-]*(?=(?:19|20)\d\d\b)", re.I)
+
+
+def stated(text: str) -> tuple[str, int]:
+    """Whose figures ("group", "company" or both) and which year's a heading says they are, ("", 0) when it says
+    anything else: "Group companies" and "Deposits maturing in 2027" are kinds of balance. An opening balance at
+    1 January is the year before's."""
+    words = set(re.findall(r"[a-z]+", re.sub(r"^\s*\(?[a-z]{1,3}[).]\s+", "", text.lower()))) - _BESIDE
+    if not words <= {"group", "company"}:
+        return "", 0
+    years = set(_YEARS.findall(text))
+    return " ".join(sorted(words)), int(years.pop()) - bool(_NEW_YEAR.search(text)) if len(years) == 1 else 0
+
+
+def _restated(at: dict, said: dict) -> dict:
+    """What the headings say from each column on, after a further heading row: one at the row's start is for every column.
+    With others beside it, the row lacks its blank first cell and does not say which column each is over."""
+    if not said or 0 in said and len(said) > 1:
+        return {} if said else at
+    return said if 0 in said or 0 not in at else {0: at[0], **said}
 
 
 def normalise(label: str) -> str:
@@ -77,25 +106,47 @@ def _signed(text: str) -> float:
     return -_value(text) if text.strip()[:1] in ("(", "-", "–", "−") else _value(text)
 
 
-def printed_rows(content: dict) -> list[PrintedRow]:
+_GROUPED = re.compile(r"\d,\d{3}(?!\d)")
+_POINTED = re.compile(r"[(\s-]*[1-9]\d{0,2}(?:[.,]\d{3})+[\s)]*")
+
+
+def _commas(rows: list[list[tuple[int, str]]]) -> list[list[tuple[int, str]]]:
+    """The table with its thousands commas put back where a scan shows a full stop: 480.120 in a table that prints
+    1,204,300. Read as 480 and a bit, such an amount matched nothing, and its note was taken for one with no split
+    (30 December 2026)."""
+    if not any(_GROUPED.search(c) for row in rows for i, c in row if i):
+        return rows
+    return [[(i, c.replace(".", ",") if i and _POINTED.fullmatch(c) else c) for i, c in row] for row in rows]
+
+
+def printed_rows(content: dict, restore_commas: bool = False) -> list[PrintedRow]:
     """Each table row of the page with at least one amount, top first, with the heading above it: the
     nearest label-only row of its table, else (off a statement page) the nearest heading block above the
-    table, else the page's title."""
+    table, else the page's title. `restore_commas` is for a caller that then proves the amounts add up: a true
+    decimal, such as earnings per share of 1.250, looks the same as a badly scanned comma."""
     out: list[PrintedRow] = []
     table = -1
     # A statement page's title names the statement, not a section of it: its sections are its own rows.
     statement = (content or {}).get("kind") == "statement"
     block_heading = "" if statement else (content or {}).get("title", "")
+    section = ("", 0)   # whose figures, and which year's, the headings above the tables say they are
     for block in (content or {}).get("blocks", []):
+        whose_now, year_now = stated(block.get("text", ""))
+        if block.get("type") == "heading" or whose_now or year_now:   # "The Company" can be read as plain text
+            section = (whose_now or section[0] if year_now else whose_now, year_now)
         if block.get("type") == "heading":
             block_heading = "" if statement else block.get("text", "")
             continue
         rows = table_cells(block)
+        rows = _commas(rows) if restore_commas else rows
         table += 1
         years: tuple[str, ...] = ()
         entities: tuple[str, ...] = ()
         notes = {i for row in rows for i, cell in row if cell.strip().lower().startswith("note")}
         heading = block_heading
+        columns: dict[int, str] = {}
+        whose_at, dated_at = ({0: said} if said else {} for said in section)
+        first = len(out)
         for row in rows:
             if not row:
                 continue
@@ -103,18 +154,27 @@ def printed_rows(content: dict) -> list[PrintedRow]:
             found = [(i, c) for i, c in row[1:] if i not in notes and is_amount(c)]
             amounts = [c for _i, c in found]
             if not amounts:
+                # A heading can take several rows; under a merged first cell, a row's first text is a column's.
+                for i, c in row if len(out) == first else ():
+                    if i:
+                        columns[i] = " ".join(f"{columns.get(i, '')} {c}".split())
                 named = tuple(m[0] for _i, c in row[1:] if len(m := _YEARS.findall(c)) == 1)
                 years = named if len(named) > len(years) else years
                 whose = tuple(m[0].lower() for _i, c in row[1:] if len(m := _ENTITY.findall(c)) == 1)
                 # "Group 2025 | Group 2024 | Company 2025 | ..." is the order "Group | Company" of a merged heading.
                 whose = tuple(w for i, w in enumerate(whose) if not i or w != whose[i - 1])
                 entities = whose if len(whose) > len(entities) else entities
+                said = {i: stated(c) for i, c in row}
+                whose_at = _restated(whose_at, {i: w for i, (w, _y) in said.items() if w})
+                dated_at = _restated(dated_at, {i: y for i, (_w, y) in said.items() if y})
                 if label:
                     heading = label
                 continue
             out.append(PrintedRow(label, len(out), heading, tuple(_value(a) for a in amounts),
                                   tuple((i, _signed(c) or 0.0) for i, c in found), table, years, entities,
-                                  " ".join(c.strip() for i, c in row[1:] if i in notes)))
+                                  " ".join(c.strip() for i, c in row[1:] if i in notes),
+                                  tuple((i, c) for i, c in columns.items() if c),
+                                  tuple(whose_at.items()), tuple(dated_at.items())))
     return out
 
 
