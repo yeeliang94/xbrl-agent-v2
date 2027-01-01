@@ -1591,3 +1591,7 @@ to go on before IT has said which service the firm uses.
   picker (a password and second step at every log in; asked IT instead).
 - **Libraries** (owner agreed, 1 January 2027): `joserfc` 1.8.0 and `cryptography` 51.0.1, in place of v1's 1.7.3 and
   46.0.6. Those have published security holes, in parts this app does not use. The newer two have none known.
+- **Pull request review (pull request 15):** Codex found nothing. Greptile found four, all fixed: an admin in by firm account
+  could keep a temporary password as their own; an expired temporary password counted as a way in; settings in use but
+  not confirmed on Azure were shown as not in use; and the app stayed blank if the question which log in to show was
+  never answered.

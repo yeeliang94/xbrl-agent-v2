@@ -138,7 +138,8 @@ async def _saved_for_certain(request: Request, attempt: Attempt, work: Callable[
         return _not_kept(attempt, "The server is changing, so nothing was saved. Test again in a minute.")
     response = await asyncio.to_thread(work)
     if on_copies and not await copies.write_confirmed():
-        return _not_kept(attempt, "The log in worked, but saving could not be confirmed. Test again.")
+        return _not_kept(attempt, "The log in worked and these settings are in use, but keeping them could not be "
+                                  "confirmed. Test again.")
     return response
 
 

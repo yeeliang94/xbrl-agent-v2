@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app import db
-from app.auth import passwords, store
+from app.auth import passwords, sessions, store
 from app.auth.deps import require_admin
 from app.auth.sso import settings as firm_account
 
@@ -49,9 +49,10 @@ def _last_password_refusal(conn, user: store.User) -> Optional[JSONResponse]:
     """The refusal when losing this account would leave no admin with a password, else None. With firm account log
     in on it must be one they chose: the way in when the firm's service is down."""
     if not firm_account.is_on(conn):
-        if not user.has_password or store.has_admin_with_password(conn, besides=user.email):
+        others = (u for u in store.list_users(conn) if u.is_admin and not u.disabled and u.email != user.email)
+        if not user.has_password or any(u.has_password and not sessions.temporary_password_ran_out(u) for u in others):
             return None
-        return _error(409, f"{user.name or user.email} is the only admin with a password. Set one for another admin "
+        return _error(409, f"{user.name or user.email} is the only admin with a password that works. Set one for another admin "
                            "first.")
     if store.has_settled_admin(conn, besides=user.email):
         return None

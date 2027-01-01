@@ -3377,7 +3377,8 @@ Off until an admin sets it up on Settings, System. The client secret is `FIRM_AC
 - Disabling, demoting or resetting the last enabled admin with a password they chose is 409.
 - Someone still on a temporary password when it is turned on is logged out, and comes in with the firm account.
 
-While it is off, disabling or demoting the last enabled admin who has any password is 409.
+While it is off, disabling or demoting the last enabled admin with a password that works is 409. A temporary one that
+has run out does not count.
 
 ### Settings (admin)
 

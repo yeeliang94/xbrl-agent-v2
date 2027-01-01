@@ -377,6 +377,8 @@ def test_an_admin_in_by_firm_account_still_proves_a_temporary_password_before_ch
     assert on.get("/api/runs").status_code == 200
     new = {"new_password": "maple-orbit-4821"}
     assert on.post("/api/auth/change-password", json=new).status_code == 403
+    kept = on.post("/api/auth/change-password", json={"current_password": temporary, "new_password": temporary})
+    assert kept.status_code == 422 and "different from the temporary one" in kept.json()["detail"]
     assert on.post("/api/auth/change-password", json={**new, "current_password": temporary}).status_code == 204
     assert on.get("/api/runs").status_code == 200
 
@@ -408,8 +410,14 @@ def test_with_it_off_again_the_last_admin_with_a_password_cannot_be_lost(on):
     on.put("/api/admin/firm-account", json={"on": False})
     for path, body in (("disable", None), ("admin", {"is_admin": False})):
         refused = on.post(f"/api/admin/users/{BOSS}/{path}", json=body)
-        assert refused.status_code == 409 and "only admin with a password" in refused.json()["detail"], path
+        assert refused.status_code == 409 and "only admin with a password that works" in refused.json()["detail"], path
     on.post(f"/api/admin/users/{ANA}/reset-password")
+    with db.connect() as conn:   # a temporary password that has run out is no way in either
+        given = store.fetch_user(conn, ANA).password_set_at
+        conn.execute("UPDATE users SET password_set_at = '2020-01-01T00:00:00.000000Z' WHERE email = ?", (ANA,))
+    assert on.post(f"/api/admin/users/{BOSS}/disable").status_code == 409
+    with db.connect() as conn:
+        conn.execute("UPDATE users SET password_set_at = ? WHERE email = ?", (given, ANA))
     assert on.post(f"/api/admin/users/{BOSS}/disable").status_code == 200
 
 
@@ -519,6 +527,8 @@ def test_a_test_that_azure_cannot_keep_says_so_on_settings(boss, firm, monkeypat
     went = run_test(boss, firm)
     boss.app.state.azure_copies = False
     assert where(went) == "/#/settings/system" and "could not be confirmed" in view(boss)["failed"]["sentence"]
+    # They are in use, and the page can tell: what was tested is what is saved.
+    assert "in use" in view(boss)["failed"]["sentence"] and view(boss)["fields"] == view(boss)["failed"]["fields"]
 
 
 @pytest.mark.parametrize("host", ["999.1.1.1", "sign\u2026in.firm.com", "xn--"])

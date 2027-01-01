@@ -7,7 +7,6 @@ that follows is short, and first makes sure the account has not changed."""
 from __future__ import annotations
 
 import logging
-from datetime import timedelta
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -27,8 +26,6 @@ router = APIRouter()
 # not reveal which emails have accounts.
 _LOGIN_FAILED = "The email or password is wrong."
 _LOCKED = "Too many attempts. Try again in a few minutes."
-# An unused temporary password in an old message stops working.
-TEMPORARY_PASSWORD_HOURS = 72
 
 
 class LoginBody(BaseModel):
@@ -108,8 +105,7 @@ def right_password(user: Optional[store.User], password: str) -> bool:
 
 def expired_temporary_password(user: store.User) -> Optional[JSONResponse]:
     """The refusal when the password that was right is a temporary one that has run out, else None."""
-    if not user.must_change_password or not sessions.older_than(
-            user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS)):
+    if not sessions.temporary_password_ran_out(user):
         return None
     logger.warning("Refused an expired temporary password for %s.", short_email(user.email))
     return _error(403, f"This temporary password has expired. {startup.after_expiry(user.email)}")
@@ -199,12 +195,13 @@ def _change_password(body: ChangePasswordBody, user: store.User, method: str) ->
         return _error(401, "Please sign in.")
     if not allowed:
         return _error(403, "You log in with your firm account, so there is no password to change.")
-    # Not for someone who came in with the firm account: they never gave the temporary password.
-    if user.must_change_password and account.must_change_password:
-        if passwords.verify_password(account.password_hash, body.new_password):
-            return _error(422, "Choose a password different from the temporary one.")
-    elif (refused := _check_current(account, body.current_password)) is not None:
+    # Someone who has just logged in with the temporary password need not give it again.
+    came_with_temporary = user.must_change_password and account.must_change_password
+    if not came_with_temporary and (refused := _check_current(account, body.current_password)) is not None:
         return refused
+    # However they came in: kept as it is, a password an admin gave out would count as their own.
+    if account.must_change_password and passwords.verify_password(account.password_hash, body.new_password):
+        return _error(422, "Choose a password different from the temporary one.")
     new_hash = passwords.hash_password(body.new_password)
 
     with db.connect(immediate=True) as conn:

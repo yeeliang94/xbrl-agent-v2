@@ -23,6 +23,7 @@ from app.auth.sso import settings as firm_account
 _MIN_ACTIVITY_BUMP_S = 30
 # However active a session is, the person signs in again after this, so a stolen cookie does not last for ever.
 MAX_SESSION_DAYS = 7
+TEMPORARY_PASSWORD_HOURS = 72
 
 
 def _sign(session_id: str) -> str:
@@ -91,6 +92,11 @@ def older_than(stamp: Optional[str], age: timedelta) -> bool:
     """True when the time is that long ago, or cannot be read."""
     when = _parse_time(stamp or "")
     return when is None or datetime.now(timezone.utc) - when > age
+
+
+def temporary_password_ran_out(user: store.User) -> bool:
+    """A temporary password in an old message stops working."""
+    return user.must_change_password and older_than(user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS))
 
 
 def is_expired(session: store.Session) -> bool:

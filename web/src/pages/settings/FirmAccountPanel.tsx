@@ -103,6 +103,8 @@ export function FirmAccountPanel() {
     );
   }
 
+  const differs = FIELDS.some(({ field }) => fields[field] !== saved.fields[field]);
+
   return (
     <Panel title="Firm account">
       <div className="line">
@@ -145,7 +147,7 @@ export function FirmAccountPanel() {
           {testError && !testing && (
             <span className="error" role="alert">
               {testError}
-              {saved.on && saved.secret_found && " The saved settings are still in use."}
+              {saved.on && saved.secret_found && differs && " The saved settings are still in use."}
             </span>
           )}
           <LastTest saved={saved} testing={testing} failed={testError !== ""} />
@@ -156,7 +158,7 @@ export function FirmAccountPanel() {
             <Button type="submit" variant="primary" disabled={testing}>
               Test and save
             </Button>
-            {saved.passed_at && testError && (
+            {saved.passed_at && testError && differs && (
               <Button variant="quiet" disabled={testing} onClick={showSaved}>
                 Show saved settings
               </Button>

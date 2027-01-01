@@ -181,12 +181,6 @@ def has_settled_admin(conn: sqlite3.Connection, *, besides: str = "") -> bool:
                         ).fetchone() is not None
 
 
-def has_admin_with_password(conn: sqlite3.Connection, *, besides: str) -> bool:
-    """True when an enabled admin other than this one could log in with a password, a temporary one included."""
-    return conn.execute("SELECT 1 FROM users WHERE is_admin = 1 AND disabled = 0 AND password_hash IS NOT NULL "
-                        "AND email != ?", (normalize_email(besides),)).fetchone() is not None
-
-
 def count_without_password(conn: sqlite3.Connection) -> int:
     """Enabled people who can log in with the firm account only."""
     return int(conn.execute("SELECT COUNT(*) FROM users WHERE disabled = 0 AND password_hash IS NULL").fetchone()[0])

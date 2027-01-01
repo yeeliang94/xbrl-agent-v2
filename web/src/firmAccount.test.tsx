@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AdminUser, FirmAccount, User } from "./api";
 import { App } from "./App";
-import { setFirmAccountOn } from "./firmAccount";
+import { LONGEST_WAIT, setFirmAccountOn } from "./firmAccount";
 import { SettingsPage } from "./pages/SettingsPage";
 import { admin, member, mockFetch, models, settings } from "./test-utils";
 
@@ -113,6 +113,23 @@ describe("Log in", () => {
     expect(await screen.findByRole("button", { name: "Log in with your firm account" })).toBeInTheDocument();
   });
 
+  it("opens without the answer when it never comes, and takes it if it does", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let answer = () => {};
+    const waiting = new Promise<void>((resolve) => (answer = resolve));
+    const spy = mockFetch({ ...out, ...firmOn });
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url === "/api/auth/methods") await waiting;
+      return spy(url, init);
+    });
+    render(<App />);
+    await act(() => vi.advanceTimersByTimeAsync(LONGEST_WAIT + 100));
+    expect(screen.getByLabelText("Password")).toBeInTheDocument();
+    answer();
+    expect(await screen.findByRole("button", { name: "Log in with your firm account" })).toBeInTheDocument();
+    vi.useRealTimers();
+  });
+
   it("tells someone who is logged in all the same that the log in did not finish", async () => {
     window.location.hash = "#/login/unfinished";
     mockFetch({ "GET /api/auth/me": { body: { user: admin } }, ...firmOn });
@@ -190,6 +207,14 @@ describe("Firm account settings", () => {
     fireEvent.click(page.getByRole("button", { name: "Show saved settings" }));
     expect(page.getByLabelText("Client ID")).toHaveValue("xbrl");
     expect(page.queryByRole("alert")).toBeNull();
+  });
+
+  it("does not speak of other settings when what was tested is what is saved", async () => {
+    const failed = { at: "2026-12-31T09:00:00Z", sentence: "These settings are in use, but keeping them could not be confirmed.", fields };
+    show(admin, "System", { "GET /api/admin/firm-account": { body: firm({ on: true, passed_at: "2026-12-31T09:00:00Z", failed }) } });
+    const page = await panel();
+    expect(page.getByRole("alert")).toHaveTextContent(/could not be confirmed\.$/);
+    expect(page.queryByRole("button", { name: "Show saved settings" })).toBeNull();
   });
 
   it("shows why it cannot be turned on yet", async () => {
