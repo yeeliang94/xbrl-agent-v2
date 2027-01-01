@@ -82,7 +82,20 @@ describe("Log in", () => {
     fireEvent.click(screen.getByRole("button", { name: "Connect firm account" }));
     expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
     expect(sent(fetch, "/api/auth/sso/connect")).toHaveLength(2);
-    expect(window.location.hash).toBe("#/runs");
+    expect(window.location.hash).toBe("#/");
+  });
+
+  it("does not say why the firm account failed again once an admin is in with a password", async () => {
+    window.location.hash = "#/login/unavailable";
+    mockFetch({ ...out, ...firmOn, "POST /api/auth/login/password": { body: { user: admin } } });
+    render(<App />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("cannot be used right now");
+    fireEvent.click(screen.getByRole("button", { name: "Use an admin password" }));
+    fireEvent.change(screen.getByLabelText("Email"), { target: { value: admin.email } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "right-one" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByRole("navigation", { name: "Main" })).toBeInTheDocument();
+    expect(screen.queryByText(/cannot be used right now/)).toBeNull();
   });
 
   it("starts again when connecting took too long, and does not blame the password", async () => {

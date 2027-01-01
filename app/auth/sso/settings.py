@@ -55,7 +55,8 @@ class Service:
         return self.app_address + CALLBACK_PATH
 
     def allows(self, email: str) -> bool:
-        return store.normalize_email(email).rpartition("@")[2] in self.email_domains
+        name, _, domain = store.normalize_email(email).rpartition("@")
+        return bool(name) and domain in self.email_domains
 
     def as_fields(self) -> dict[str, str]:
         """As the Settings page shows them."""
@@ -185,6 +186,8 @@ def save_passed(conn: sqlite3.Connection, service: Service, issuer: str, actor: 
 def switch(conn: sqlite3.Connection, on: bool, actor: str) -> None:
     """Turn firm account log in on or off. `Refused` when turning it on could leave nobody able to get in."""
     saved = read(conn)
+    if on == saved.on:
+        return
     if on and saved.service is None:
         raise Refused("Test and save the settings first.")
     if on:

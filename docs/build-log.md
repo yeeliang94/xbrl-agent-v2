@@ -1605,3 +1605,7 @@ to go on before IT has said which service the firm uses.
   password that lasts. A client secret changed after the test still counted as tested. And while the firm's service
   hangs, everyone who began a log in held a call of their own open: now they share one.
   Codes being swapped for an answer cannot be shared, so they have a limit, in all and for one address.
+- **Gemini's review (2 January 2027):** seven findings. Fixed: an admin who got in with a password was told again that the
+  firm account had failed; on Azure a refused test could be said to be in use; one admin's failed test was shown to all;
+  two odd answers of a service ended in a crash; turning off what was off saved an unreadable row. The secret sent in the
+  body, as Google takes it, is now tested. Not taken: guarding against an answer that arrives just as a test begins.

@@ -34,6 +34,11 @@ export function leaveToLogIn(): void {
   leaveFor("/api/auth/sso/start");
 }
 
+/** Takes the result out of the address once the login page has it, so it is not said again after a log in. */
+export function forgetLogInResult(): void {
+  if (AT_LOGIN.test(window.location.hash)) window.history.replaceState(null, "", "#/");
+}
+
 /** After a log in: back to the screen the person was on, and never left on a login address. */
 export function returnToPlace(): void {
   const place = sessionStorage.getItem(PLACE);

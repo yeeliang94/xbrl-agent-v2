@@ -129,6 +129,7 @@ async def _remembered(address: str, fetch) -> Any:
     asking = _asking.get(address)
     if asking is None or asking.done():
         asking = _asking[address] = asyncio.create_task(_ask_and_keep(address, fetch))
+        asking.add_done_callback(lambda ended: ended.cancelled() or ended.exception())   # seen, if all have left
     try:
         return await asyncio.shield(asking)   # one person leaving does not end it for the rest
     except ServiceError as exc:
@@ -163,7 +164,8 @@ async def _fetch_description(address: str) -> _Description:
         raise _not_valid("its description has an address that is missing or not https")
     if not _same_address(issuer.rstrip("/") + settings.DISCOVERY_PATH, address):
         raise _not_valid("its description names another issuer")
-    methods = told.get("token_endpoint_auth_methods_supported") or ["client_secret_basic"]
+    methods = told.get("token_endpoint_auth_methods_supported")
+    methods = methods if isinstance(methods, list) else ["client_secret_basic"]   # the standard's own default
     prompts = told.get("prompt_values_supported")
     return _Description(issuer, *ends, secret_in_body="client_secret_post" in methods,
                         can_choose_account=not isinstance(prompts, list) or "select_account" in prompts)
@@ -172,7 +174,8 @@ async def _fetch_description(address: str) -> _Description:
 async def _fetch_keys(address: str) -> KeySet:
     status, told = await _ask("GET", address)
     # Public keys for signing only; one of a kind this app does not know is passed over.
-    usable = [key for key in told.get("keys") or [] if isinstance(key, dict) and key.get("kty") in ("RSA", "EC")
+    keys = told.get("keys")
+    usable = [key for key in (keys if isinstance(keys, list) else []) if isinstance(key, dict) and key.get("kty") in ("RSA", "EC")
               and key.get("use", "sig") == "sig"]
     if status != 200 or not usable:
         raise _not_valid("its signing keys could not be read")

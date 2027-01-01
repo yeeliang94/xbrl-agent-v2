@@ -130,14 +130,15 @@ async def callback(request: Request, state: str = "", code: str = "", error: Opt
     return await _saved_for_certain(request, attempt, lambda: finish(request, attempt, person))
 
 
-async def _saved_for_certain(request: Request, attempt: Attempt, work: Callable[[], Response]) -> Response:
+async def _saved_for_certain(request: Request, attempt: Attempt, work: Callable[[], tuple[Response, bool]]) -> Response:
     """`confirm_azure_write` in app/main.py leaves a GET alone, but this one saves. On Azure the same two checks:
-    this server still owns the database, and what was saved has reached the copy."""
+    this server still owns the database, and what was saved has reached the copy. `work` gives its answer and
+    whether the person got what they came for: a refusal keeps its own reason, whatever became of the copy."""
     on_copies = getattr(request.app.state, "azure_copies", False)
     if on_copies and not await asyncio.to_thread(copies.can_write):
         return _not_kept(attempt, "The server is changing, so nothing was saved. Test again in a minute.")
-    response = await asyncio.to_thread(work)
-    if on_copies and not await copies.write_confirmed():
+    response, done = await asyncio.to_thread(work)
+    if done and on_copies and not await copies.write_confirmed():
         return _not_kept(attempt, "The log in worked and these settings are in use, but keeping them could not be "
                                   "confirmed. Test again.")
     return response
@@ -148,14 +149,14 @@ def _not_kept(attempt: Attempt, sentence: str) -> Response:
     return _test_failed(attempt, sentence) if attempt.testing_email else _back_to_login("unavailable")
 
 
-def _finish_log_in(request: Request, attempt: Attempt, person: Person) -> Response:
+def _finish_log_in(request: Request, attempt: Attempt, person: Person) -> tuple[Response, bool]:
     idle_seconds = config.idle_timeout_seconds()
     with db.connect(immediate=True) as conn:
         # What the person was checked against must still be what the admins want.
         saved = settings.read(conn)
         if not saved.on or saved.service != attempt.service:
             _refused(f"from {attempt.address}", "the settings changed meanwhile")
-            return _back_to_login("unfinished" if saved.on else "off")
+            return _back_to_login("unfinished" if saved.on else "off"), False
         user = store.fetch_user_by_firm_id(conn, person.issuer, person.subject)
         connected = user is not None
         if user is None:
@@ -164,21 +165,21 @@ def _finish_log_in(request: Request, attempt: Attempt, person: Person) -> Respon
             _refused(login.short_email(person.email), code)
             store.add_audit(conn, person.email, "sign_in_refused", person.email,
                             {"address": attempt.address, "reason": code})
-            return _back_to_login(code)
+            return _back_to_login(code), False
         if not connected and user.is_admin and user.has_password:
             # An email address can pass to someone new at the firm. For an admin account that is not enough.
             waiting = attempts.keep(Attempt(attempt.service, attempt.address,
                                             waiting_for=(person.issuer, person.subject, user.email)))
             response = _go("/#/login/connect")
             _give_key(response, waiting)
-            return response
+            return response, True
         if not connected:
             _connect(conn, user.email, person.issuer, person.subject, attempt.address)
         cookie = sessions.open_session(conn, user.email, store.FIRM, attempt.address, idle_seconds)
     response = _go("/")
     _take_key(response)
     sessions.set_session_cookie(response, cookie)
-    return response
+    return response, True
 
 
 def _why_not(user: Optional[store.User], connected: bool) -> Optional[str]:
@@ -237,22 +238,22 @@ def connect(request: Request, body: ConnectBody):
 
 # The admin's settings -----------------------------------------------------------------------------------
 
-# The last test that failed, with what was typed, so the page can show both after the trip to the firm's page.
-_failed: Optional[dict[str, Any]] = None
+# Each admin's last test, when it failed, with what was typed: the page shows both after the trip to the firm's page.
+_failed: dict[str, dict[str, Any]] = {}
 
 
-def _view() -> dict[str, Any]:
+def _view(admin: store.User) -> dict[str, Any]:
     with db.connect() as conn:
         saved = settings.read(conn)
         without = store.count_without_password(conn)
     fields = saved.service.as_fields() if saved.service else dict.fromkeys(settings.LABELS, "")
     return {"on": saved.on, "fields": fields, "secret_found": bool(settings.secret()), "passed_at": saved.tested_at,
-            "failed": _failed, "people_without_password": without}
+            "failed": _failed.get(admin.email), "people_without_password": without}
 
 
 @router.get("/api/admin/firm-account")
 def read_settings(admin: store.User = Depends(require_admin)):
-    return _view()
+    return _view(admin)
 
 
 @router.put("/api/admin/firm-account")
@@ -262,13 +263,12 @@ def switch(body: SwitchBody, admin: store.User = Depends(require_admin)):
             settings.switch(conn, body.on, admin.email)
     except settings.Refused as exc:
         return _error(409, str(exc))
-    return _view()
+    return _view(admin)
 
 
 @router.post("/api/admin/firm-account/test")
 async def test(request: Request, body: TestBody, admin: store.User = Depends(require_admin)):
     """Begins a log in with the settings as typed. Only its success saves them (`_finish_test`)."""
-    global _failed
     session_id = getattr(request.state, "session_id", None)
     if session_id is None:
         return _error(400, "Firm account log in cannot be tested in development sign-in mode.")
@@ -285,40 +285,38 @@ async def test(request: Request, body: TestBody, admin: store.User = Depends(req
     except ServiceError as exc:
         attempts.take(attempt.state, attempt.browser)
         return _error(422, exc.sentence)
-    _failed = None
+    _failed.pop(admin.email, None)
     _give_key(response, attempt)
     return response
 
 
 def _test_failed(attempt: Attempt, sentence: str) -> Response:
     """Back to Settings, which shows why and what was typed."""
-    global _failed
     logger.warning("A test of the firm account settings by %s failed.", login.short_email(attempt.testing_email))
-    _failed = {"at": db.now(), "sentence": sentence, "fields": attempt.service.as_fields()}
+    _failed[attempt.testing_email] = {"at": db.now(), "sentence": sentence, "fields": attempt.service.as_fields()}
     response = _go(SETTINGS_PAGE)
     _take_key(response)
     return response
 
 
-def _finish_test(request: Request, attempt: Attempt, person: Person) -> Response:
+def _finish_test(request: Request, attempt: Attempt, person: Person) -> tuple[Response, bool]:
     """Saves settings that worked, for the admin who began the test, in the session they began it from."""
-    global _failed
     with db.connect(immediate=True) as conn:
         session, admin, _ = sessions.resolve(conn, request.cookies.get(config.cookie_name()))
         if session is None or session.id != attempt.testing_session or not admin.is_admin:
-            return _test_failed(attempt, "Your session here changed during the test. Test again.")
+            return _test_failed(attempt, "Your session here changed during the test. Test again."), False
         if person.email != admin.email:
-            return _test_failed(attempt, f"Log in with the firm account of {admin.email} to test.")
+            return _test_failed(attempt, f"Log in with the firm account of {admin.email} to test."), False
         kept = settings.knows_people_by(settings.read(conn), attempt.service, person.issuer)
         owner = store.fetch_user_by_firm_id(conn, person.issuer, person.subject) if kept else None
         if owner is not None and owner.email != admin.email:
-            return _test_failed(attempt, "That firm account is connected to another person here.")
+            return _test_failed(attempt, "That firm account is connected to another person here."), False
         if kept and owner is None and admin.firm_id is not None:
-            return _test_failed(attempt, "Your account here is connected to another firm account. Test with that one.")
+            return _test_failed(attempt, "Your account here is connected to another firm account. Test with that one."), False
         settings.save_passed(conn, attempt.service, person.issuer, admin.email)
         if owner is None:   # their own session here and the firm's word for the email: no password needed
             _connect(conn, admin.email, person.issuer, person.subject, attempt.address)
-    _failed = None
+    _failed.pop(attempt.testing_email, None)
     response = _go(SETTINGS_PAGE)
     _take_key(response)
-    return response
+    return response, True

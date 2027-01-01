@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { api, ApiError, errorMessage, type User } from "../api";
-import { leaveToLogIn, logInResult, reasonFor, useCameBack } from "../away";
+import { forgetLogInResult, leaveToLogIn, logInResult, reasonFor, useCameBack } from "../away";
 import { Button } from "../components/Button";
 import { Spinner } from "../components/Spinner";
 import { TextInput } from "../components/TextInput";
@@ -13,8 +13,11 @@ export function LoginPage({ onSignedIn }: Props) {
   const firmOn = useFirmAccountOn();
   const [result, setResult] = useState(logInResult);
   const [usePassword, setUsePassword] = useState(false);
-  // An admin may have turned it on or off since this page was opened.
-  useEffect(() => void loadFirmAccount(), []);
+  useEffect(() => {
+    forgetLogInResult();
+    // An admin may have turned it on or off since this page was opened.
+    void loadFirmAccount();
+  }, []);
 
   if (result === "connect") return <ConnectForm onSignedIn={onSignedIn} onEnd={setResult} />;
   const reason = reasonFor(result);

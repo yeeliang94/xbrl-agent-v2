@@ -62,7 +62,9 @@ class FirmService:
     def _token(self, request: httpx.Request) -> httpx.Response:
         sent = {name: values[0] for name, values in parse_qs(request.content.decode()).items()}
         basic = base64.b64encode(f"xbrl-agent:{SECRET}".encode()).decode()
-        if request.headers.get("authorization") != f"Basic {basic}":
+        in_body = (sent.get("client_id"), sent.get("client_secret")) == ("xbrl-agent", SECRET)
+        by_post = "client_secret_post" in str(self.description.get("token_endpoint_auth_methods_supported"))
+        if not (in_body if by_post else request.headers.get("authorization") == f"Basic {basic}"):
             return httpx.Response(401, json={"error": "invalid_client"})
         asked = self._codes.pop(sent["code"], None)
         proof = _part(hashlib.sha256(sent["code_verifier"].encode()).digest())

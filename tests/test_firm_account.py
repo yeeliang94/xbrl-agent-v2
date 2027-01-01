@@ -21,7 +21,7 @@ def firm(monkeypatch):
     stand_in = FirmService()
     monkeypatch.setattr(service, "_client", stand_in.client)
     monkeypatch.setenv(settings.SECRET_NAME, SECRET)
-    monkeypatch.setattr(routes, "_failed", None)
+    monkeypatch.setattr(routes, "_failed", {})
     return stand_in
 
 
@@ -235,6 +235,23 @@ def test_a_service_that_describes_itself_wrongly_is_never_sent_the_secret(on, fi
     firm.description = description
     assert where(on.get("/api/auth/sso/start")) == "/#/login/unavailable"
     assert all(call.method == "GET" for call in firm.calls)
+
+
+def test_the_secret_goes_in_the_body_for_a_service_that_takes_it_there_as_google_does(on, firm):
+    add(ANA)
+    firm.description = {"token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"]}
+    assert where(firm_log_in(on, firm, ANA)) == "/"
+
+
+@pytest.mark.parametrize("description", [{"token_endpoint_auth_methods_supported": 5}, {"jwks_uri": f"{ISSUER}/odd"}])
+def test_an_answer_of_the_wrong_shape_is_a_refusal_and_not_a_crash(on, firm, monkeypatch, description):
+    add(ANA)
+    firm.description = description
+    real = firm._answer
+    monkeypatch.setattr(firm, "_answer", lambda request: httpx.Response(200, json={"keys": 5})
+                        if request.url.path == "/odd" else real(request))
+    went = where(firm_log_in(on, firm, ANA))
+    assert went == ("/#/login/unavailable" if "jwks_uri" in description else "/")
 
 
 def test_a_service_that_is_down_or_says_no_sends_the_person_back_with_a_reason(on, firm):
@@ -587,6 +604,34 @@ def test_a_test_that_azure_cannot_keep_says_so_on_settings(boss, firm, monkeypat
     assert where(went) == "/#/settings/system" and "could not be confirmed" in view(boss)["failed"]["sentence"]
     # They are in use, and the page can tell: what was tested is what is saved.
     assert "in use" in view(boss)["failed"]["sentence"] and view(boss)["fields"] == view(boss)["failed"]["fields"]
+
+
+def test_a_refused_test_keeps_its_own_reason_when_azure_cannot_confirm(boss, firm, monkeypatch):
+    boss.app.state.azure_copies = True
+    monkeypatch.setattr("app.db.copies.can_write", lambda: True)
+    answers = iter([True, False])
+
+    async def confirmed() -> bool:
+        return next(answers, False)
+    monkeypatch.setattr("app.db.copies.write_confirmed", confirmed)
+    run_test(boss, firm, email="other@firm.com")
+    boss.app.state.azure_copies = False
+    assert view(boss)["failed"]["sentence"] == f"Log in with the firm account of {BOSS} to test."
+
+
+def test_an_admins_failed_test_is_shown_to_them_alone(boss, firm):
+    make_user("second@firm.com", is_admin=True)
+    run_test(boss, firm, email="other@firm.com")
+    assert view(boss)["failed"]
+    boss.post("/api/auth/logout")
+    login(boss, "second@firm.com")
+    assert view(boss)["failed"] is None
+
+
+def test_turning_off_what_is_off_saves_nothing(boss, firm):
+    assert boss.put("/api/admin/firm-account", json={"on": False}).status_code == 200
+    with db.connect() as conn:
+        assert conn.execute("SELECT 1 FROM settings WHERE key = 'firm_account'").fetchone() is None
 
 
 @pytest.mark.parametrize("host", ["999.1.1.1", "sign\u2026in.firm.com", "xn--"])
