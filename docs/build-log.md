@@ -1563,6 +1563,11 @@ first answer sent back. It fails when the gateway refuses a system message in mi
 machine are in `docs/gateway-check.md`. If the answer sent back is what fails, set `supports_inline_system_prompts`
 to False in the model's profile (`app/models/factory.py`): PydanticAI then sends that text with the opening system messages.
 
+**Pull request review (Greptile, 2 January 2027):** two of three findings fixed. Signing out while a new password was being
+checked no longer ends in a fresh session, and the browser tests' `ws` moved to 8.23.4, which has no known holes. Not
+taken: leaving an admin's reset alone when the start-up settings issue a password again. That happens only while no admin
+has a password of their own, and is then the one way back in.
+
 ## Log in with the firm account (31 December 2026)
 
 Go-live plan C4, on branch `firm-account-log-in`, on top of pull request 13. The owner approved the prototype and asked
@@ -1595,3 +1600,7 @@ to go on before IT has said which service the firm uses.
   could keep a temporary password as their own; an expired temporary password counted as a way in; settings in use but
   not confirmed on Azure were shown as not in use; and the app stayed blank if the question which log in to show was
   never answered.
+- **Third look (Greptile, 2 January 2027):** four findings, all fixed. An expired temporary password proved nothing at login but
+  still did when changing it from a firm session. With it off again, an admin who has no password could reset the only
+  password that lasts. A client secret changed after the test still counted as tested. And while the firm's service
+  hangs, everyone who began a log in held a call of their own open: now they share one.

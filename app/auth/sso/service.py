@@ -103,25 +103,39 @@ async def _ask(method: str, address: str, **sent: Any) -> tuple[int, dict]:
 # What the service says about itself, and its signing keys -----------------------------------------------
 
 _known: dict[str, tuple[float, Any]] = {}
+_asking: dict[str, asyncio.Task] = {}      # the one call under way for each address
 
 
 def forget() -> None:
     """For tests, and before a test of settings, which must not pass on something remembered."""
     _known.clear()
+    _asking.clear()
 
 
 async def _remembered(address: str, fetch) -> Any:
+    """What `fetch` gives for an address, asked once for everyone who wants it at the time: anyone can begin a log
+    in, and while the service hangs each of them would otherwise hold a call of their own open."""
     until, value = _known.get(address, (0.0, None))
     if time.monotonic() < until:
         if isinstance(value, ServiceError):
             raise ServiceError(value.code, value.sentence)
         return value
+    asking = _asking.get(address)
+    if asking is None or asking.done():
+        asking = _asking[address] = asyncio.create_task(_ask_and_keep(address, fetch))
     try:
-        value, keep = await fetch(address), _KEEP_SECONDS
+        return await asyncio.shield(asking)   # one person leaving does not end it for the rest
+    except ServiceError as exc:
+        raise ServiceError(exc.code, exc.sentence) from None
+
+
+async def _ask_and_keep(address: str, fetch) -> Any:
+    try:
+        value = await fetch(address)
     except ServiceError as exc:
         _known[address] = (time.monotonic() + _KEEP_FAILURE_SECONDS, exc)
         raise
-    _known[address] = (time.monotonic() + keep, value)
+    _known[address] = (time.monotonic() + _KEEP_SECONDS, value)
     return value
 
 

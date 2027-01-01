@@ -46,18 +46,21 @@ def _last_admin_refusal(conn, email: str) -> Optional[JSONResponse]:
 
 
 def _last_password_refusal(conn, user: store.User) -> Optional[JSONResponse]:
-    """The refusal when losing this account would leave no admin with a password, else None. With firm account log
-    in on it must be one they chose: the way in when the firm's service is down."""
-    if not firm_account.is_on(conn):
-        others = (u for u in store.list_users(conn) if u.is_admin and not u.disabled and u.email != user.email)
-        if not user.has_password or any(u.has_password and not sessions.temporary_password_ran_out(u) for u in others):
-            return None
-        return _error(409, f"{user.name or user.email} is the only admin with a password that works. Set one for another admin "
-                           "first.")
-    if store.has_settled_admin(conn, besides=user.email):
+    """The refusal when losing this account would leave no admin with a password that works, else None. With firm
+    account log in on it must be one they chose: the way in when the firm's service is down."""
+    if firm_account.is_on(conn):
+        return _last_own_password_refusal(conn, user)
+    others = (u for u in store.list_users(conn) if u.is_admin and not u.disabled and u.email != user.email)
+    if not user.has_password or any(u.has_password and not sessions.temporary_password_ran_out(u) for u in others):
         return None
-    if not store.has_settled_admin(conn):
-        return None   # there is none to lose
+    return _error(409, f"{user.name or user.email} is the only admin with a password that works. Set one for another "
+                       "admin first.")
+
+
+def _last_own_password_refusal(conn, user: store.User) -> Optional[JSONResponse]:
+    """The refusal when no other admin has a password they chose, else None."""
+    if store.has_settled_admin(conn, besides=user.email) or not store.has_settled_admin(conn):
+        return None   # someone else has one, or there is none to lose
     return _error(409, f"{user.name or user.email} is the only admin with their own password. Another admin must "
                        "set one first.")
 
@@ -128,7 +131,8 @@ def reset_password(email: str, admin: store.User = Depends(require_admin)):
         if not firm_account.may_use_password(conn, user):
             return _error(409, f"{user.name or user.email} logs in with the firm account, so there is no password to "
                                "reset.")
-        if firm_account.is_on(conn) and user.is_admin and not user.disabled and (refusal := _last_password_refusal(conn, user)) is not None:
+        # On or off: an admin who came in with the firm account may have no password, and a reset one can run out.
+        if user.is_admin and not user.disabled and (refusal := _last_own_password_refusal(conn, user)) is not None:
             return refusal
         store.set_password(conn, user.email, password_hash, must_change_password=True)
         store.add_audit(conn, admin.email, "password_reset", user.email)

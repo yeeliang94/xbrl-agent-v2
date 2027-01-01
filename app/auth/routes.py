@@ -184,10 +184,10 @@ def change_password(request: Request, body: ChangePasswordBody, user: store.User
     if (reason := passwords.refusal(body.new_password, user.email)) is not None:
         return _error(422, reason)
     with lockout.place(client_address(request)):
-        return _change_password(body, user, getattr(request.state, "session_method", store.PASSWORD))
+        return _change_password(body, user, request.state.session_id)
 
 
-def _change_password(body: ChangePasswordBody, user: store.User, method: str) -> Response:
+def _change_password(body: ChangePasswordBody, user: store.User, session_id: str) -> Response:
     with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
         allowed = account is not None and firm_account.may_use_password(conn, account)
@@ -199,6 +199,8 @@ def _change_password(body: ChangePasswordBody, user: store.User, method: str) ->
     came_with_temporary = user.must_change_password and account.must_change_password
     if not came_with_temporary and (refused := _check_current(account, body.current_password)) is not None:
         return refused
+    if not came_with_temporary and (expired := expired_temporary_password(account)) is not None:
+        return expired   # no good at login, so no proof here
     # However they came in: kept as it is, a password an admin gave out would count as their own.
     if account.must_change_password and passwords.verify_password(account.password_hash, body.new_password):
         return _error(422, "Choose a password different from the temporary one.")
@@ -207,9 +209,12 @@ def _change_password(body: ChangePasswordBody, user: store.User, method: str) ->
     with db.connect(immediate=True) as conn:
         if not unchanged(conn, account):
             return _error(409, "Your password was changed somewhere else. Sign in again.")
+        session = store.fetch_session(conn, session_id)
+        if session is None:   # signed out while the password was being checked
+            return _error(401, "Please sign in.")
         store.set_password(conn, account.email, new_hash, must_change_password=False)
         store.add_audit(conn, account.email, "password_changed", account.email)
-        cookie_value = sessions.create_session(conn, account.email, method)
+        cookie_value = sessions.create_session(conn, account.email, session.method)
     response = Response(status_code=204)
     sessions.set_session_cookie(response, cookie_value)
     return response

@@ -6,12 +6,15 @@ is in `.env`.
 """
 from __future__ import annotations
 
+import hashlib
+import hmac
 import json
 import logging
 import os
 import re
+import secrets
 import sqlite3
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from typing import Any, Optional
 from urllib.parse import urlsplit
 
@@ -65,10 +68,16 @@ class Saved:
     issuer: str = ""          # what the service called itself when these settings passed
     on: bool = False
     tested_at: Optional[str] = None
+    secret_mark: str = ""     # tells whether the client secret is still the one that passed (`_mark`)
 
 
 def secret() -> str:
     return os.environ.get(SECRET_NAME, "").strip()
+
+
+def _mark(salt: str) -> str:
+    """A salted hash of the client secret: enough to see that it changed, and no way back to it."""
+    return salt + ":" + hashlib.sha256(f"{salt}:{secret()}".encode()).hexdigest()
 
 
 def expect_secret() -> None:
@@ -126,7 +135,8 @@ def read(conn: sqlite3.Connection) -> Saved:
         fields = kept["service"]
         service = Service(fields["app_address"], fields["service_address"], fields["client_id"],
                           tuple(fields["email_domains"]))
-        return Saved(service, str(kept["issuer"]), kept["on"] is True, kept.get("tested_at"))
+        return Saved(service, str(kept["issuer"]), kept["on"] is True, kept.get("tested_at"),
+                     str(kept.get("secret_mark") or ""))
     except (ValueError, KeyError, TypeError):
         logger.warning("The saved firm account settings cannot be read, so firm account log in is off.")
         return Saved()
@@ -169,7 +179,7 @@ def save_passed(conn: sqlite3.Connection, service: Service, issuer: str, actor: 
     old = before.service.as_fields() if before.service else {}
     for name, value in service.as_fields().items():
         _audit(conn, actor, name, LABELS[name], old.get(name, ""), value)
-    _write(conn, Saved(service, issuer, before.on, db.now()), actor)
+    _write(conn, Saved(service, issuer, before.on, db.now(), _mark(secrets.token_hex(16))), actor)
 
 
 def switch(conn: sqlite3.Connection, on: bool, actor: str) -> None:
@@ -179,7 +189,9 @@ def switch(conn: sqlite3.Connection, on: bool, actor: str) -> None:
         raise Refused("Test and save the settings first.")
     if on:
         expect_secret()
+        if not hmac.compare_digest(saved.secret_mark, _mark(saved.secret_mark.partition(":")[0])):
+            raise Refused("The client secret has changed since the last test. Test and save again.")
     if on and not store.has_settled_admin(conn):
         raise Refused("One admin needs a password of their own first.")
     _audit(conn, actor, "on", "Log in with firm account", "on" if saved.on else "off", "on" if on else "off")
-    _write(conn, Saved(saved.service, saved.issuer, on, saved.tested_at), actor)
+    _write(conn, replace(saved, on=on), actor)

@@ -111,7 +111,6 @@ async def auth_middleware(request: Request, call_next):
         return _deny(403, "Choose a new password to continue.")
     request.state.user = user
     request.state.session_id = session.id
-    request.state.session_method = session.method
     response = await call_next(request)
     # The session was extended, so the browser's cookie is too. A route that
     # set or cleared the cookie itself (logout, password change) wins.

@@ -349,6 +349,30 @@ def test_a_service_that_never_finishes_its_answer_is_given_up_on(on, firm, monke
     assert where(on.get("/api/auth/sso/start")) == "/#/login/unavailable"
 
 
+def test_everyone_who_asks_while_the_service_hangs_shares_one_call(monkeypatch):
+    import asyncio
+
+    asked = []
+
+    async def slow(address: str) -> str:
+        asked.append(address)
+        await asyncio.sleep(0.05)
+        if len(asked) > 1:
+            raise service.ServiceError("unavailable", "Down.")
+        return "description"
+
+    async def many() -> None:
+        leaver = asyncio.create_task(service._remembered("a", slow))
+        rest = [asyncio.create_task(service._remembered("a", slow)) for _ in range(50)]
+        await asyncio.sleep(0.01)
+        leaver.cancel()
+        assert set(await asyncio.gather(*rest)) == {"description"} and len(asked) == 1
+        failed = await asyncio.gather(*(service._remembered("b", slow) for _ in range(50)), return_exceptions=True)
+        assert all(isinstance(e, service.ServiceError) for e in failed) and len(asked) == 2
+
+    asyncio.run(many())
+
+
 # Passwords while it is on ---------------------------------------------------------------------------------
 
 def test_only_an_admin_can_use_a_password_and_the_refusal_does_not_say_so(on):
@@ -383,6 +407,22 @@ def test_an_admin_in_by_firm_account_still_proves_a_temporary_password_before_ch
     assert on.get("/api/runs").status_code == 200
 
 
+def test_a_temporary_password_that_has_run_out_is_no_proof_either(on, firm):
+    add("second@firm.com", is_admin=True)
+    firm_log_in(on, firm, "second@firm.com")
+    on.post("/api/auth/logout")
+    login(on, BOSS)
+    temporary = on.post("/api/admin/users/second@firm.com/reset-password").json()["temporary_password"]
+    on.post("/api/auth/logout")
+    firm_log_in(on, firm, "second@firm.com")
+    with db.connect() as conn:
+        conn.execute("UPDATE users SET password_set_at = '2020-01-01T00:00:00.000000Z' WHERE email = 'second@firm.com'")
+    late = on.post("/api/auth/change-password", json={"current_password": temporary, "new_password": "maple-orbit-4821"})
+    assert late.status_code == 403 and "expired" in late.json()["detail"]
+    with db.connect() as conn:
+        assert store.fetch_user(conn, "second@firm.com").must_change_password
+
+
 def test_adding_and_resetting_people_gives_no_password_but_for_an_admin(on):
     login(on, BOSS)
     added = on.post("/api/admin/users", json={"email": ANA, "name": "Ana"}).json()
@@ -408,9 +448,15 @@ def test_with_it_off_again_the_last_admin_with_a_password_cannot_be_lost(on):
     add(ANA, is_admin=True)
     login(on, BOSS)
     on.put("/api/admin/firm-account", json={"on": False})
+    firm_admin = on.cookies.get("xbrl_session")
+    with db.connect() as conn:   # someone who came in with the firm account before it was turned off
+        conn.execute("UPDATE sessions SET email = ?, method = 'firm'", (ANA,))
+    assert firm_admin and on.post(f"/api/admin/users/{BOSS}/reset-password").status_code == 409
     for path, body in (("disable", None), ("admin", {"is_admin": False})):
         refused = on.post(f"/api/admin/users/{BOSS}/{path}", json=body)
         assert refused.status_code == 409 and "only admin with a password that works" in refused.json()["detail"], path
+    with db.connect() as conn:
+        conn.execute("UPDATE sessions SET email = ?, method = 'password'", (BOSS,))
     on.post(f"/api/admin/users/{ANA}/reset-password")
     with db.connect() as conn:   # a temporary password that has run out is no way in either
         given = store.fetch_user(conn, ANA).password_set_at
@@ -559,6 +605,18 @@ def test_a_missing_or_wrong_secret_is_named(boss, firm, monkeypatch):
     missing = boss.post("/api/admin/firm-account/test", json=FIELDS)
     assert missing.status_code == 422 and settings.SECRET_NAME in missing.json()["detail"]
     assert view(boss)["secret_found"] is False
+
+
+def test_a_secret_changed_since_the_test_needs_a_new_test_before_turning_on(boss, firm, monkeypatch):
+    run_test(boss, firm)
+    monkeypatch.setenv(settings.SECRET_NAME, "a-new-one-nobody-tried")
+    refused = boss.put("/api/admin/firm-account", json={"on": True})
+    assert refused.status_code == 409 and "secret has changed" in refused.json()["detail"]
+    monkeypatch.setenv(settings.SECRET_NAME, SECRET)
+    assert boss.put("/api/admin/firm-account", json={"on": True}).status_code == 200
+    with db.connect() as conn:
+        kept = conn.execute("SELECT value_json FROM settings WHERE key = 'firm_account'").fetchone()[0]
+    assert SECRET not in kept
 
 
 def test_it_cannot_be_turned_on_while_no_admin_has_a_password_of_their_own(boss, firm):

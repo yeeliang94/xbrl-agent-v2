@@ -3378,14 +3378,14 @@ Off until an admin sets it up on Settings, System. The client secret is `FIRM_AC
 - Someone still on a temporary password when it is turned on is logged out, and comes in with the firm account.
 
 While it is off, disabling or demoting the last enabled admin with a password that works is 409. A temporary one that
-has run out does not count.
+has run out does not count. Resetting the last one an admin chose is 409 whether it is on or off.
 
 ### Settings (admin)
 
 | Route | Body | Returns |
 |---|---|---|
 | `GET /api/admin/firm-account` | | `FirmAccount` |
-| `PUT /api/admin/firm-account` | `{"on"}` | `FirmAccount`. 409 with a sentence when it cannot be turned on: nothing saved, no secret, or no admin with their own password |
+| `PUT /api/admin/firm-account` | `{"on"}` | `FirmAccount`. 409 with a sentence when it cannot be turned on: nothing saved, no secret, a secret changed since the test, or no admin with their own password |
 | `POST /api/admin/firm-account/test` | `Fields` | `{"address"}`, the page to go to. 422 `{"detail","field"?}` when a value cannot be used or the service does not answer |
 
 `FirmAccount` is `{"on","fields": Fields,"secret_found","passed_at","failed","people_without_password"}`.
