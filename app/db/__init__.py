@@ -98,8 +98,9 @@ def init_db() -> None:
             conn.commit()
         _rebuild_runs_if_stale(conn, schema)
         _add_missing_columns(conn)
-        # After the columns: an older database gains reading_key above.
+        # After the columns: an older database gains these columns above.
         conn.execute("CREATE INDEX IF NOT EXISTS ix_pages_reading_key ON pages(reading_key)")
+        conn.execute("CREATE UNIQUE INDEX IF NOT EXISTS ix_users_firm_id ON users(firm_issuer, firm_id)")
     finally:
         conn.close()
 
@@ -137,6 +138,9 @@ _ADDED_COLUMNS = (
     ("pages", "reading_key", "TEXT"),
     ("jobs", "restarts", "INTEGER NOT NULL DEFAULT 0"),
     ("comments", "several", "INTEGER NOT NULL DEFAULT 0"),
+    ("users", "firm_issuer", "TEXT"),
+    ("users", "firm_id", "TEXT"),
+    ("sessions", "method", "TEXT NOT NULL DEFAULT 'password'"),
 )
 
 

@@ -4,10 +4,37 @@ import { Button } from "../../components/Button";
 import { Panel } from "../../components/Panel";
 import { Status } from "../../components/Status";
 import { TextInput } from "../../components/TextInput";
+import { useFirmAccountOn } from "../../firmAccount";
 import { roleName, roleOf } from "./words";
 
-/** Who is signed in, and a change of their own password. For everyone. */
+/** Who is signed in, and a change of their own password for someone who can use one. For everyone. */
 export function AccountTab({ user }: { user: User }) {
+  const firmOn = useFirmAccountOn();
+  const usesPassword = user.has_password && (!firmOn || user.is_admin);
+  return (
+    <>
+      <Panel title="Profile">
+        <div className="line">
+          <span>Email</span>
+          <span className="ctl">{user.email}</span>
+        </div>
+        <div className="line">
+          <span>Role</span>
+          <span className="ctl">{roleName(roleOf(user))}</span>
+        </div>
+        {firmOn && (
+          <div className="line">
+            <span>Log in with</span>
+            <span className="ctl">{usesPassword ? "Firm account or password" : "Firm account"}</span>
+          </div>
+        )}
+      </Panel>
+      {usesPassword && <PasswordPanel />}
+    </>
+  );
+}
+
+function PasswordPanel() {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [repeat, setRepeat] = useState("");
@@ -45,17 +72,6 @@ export function AccountTab({ user }: { user: User }) {
     error && (badFields === "all" || field === "new") ? { "aria-invalid": true, "aria-describedby": "account-password-error" } : {};
 
   return (
-    <>
-      <Panel title="Profile">
-        <div className="line">
-          <span>Email</span>
-          <span className="ctl">{user.email}</span>
-        </div>
-        <div className="line">
-          <span>Role</span>
-          <span className="ctl">{roleName(roleOf(user))}</span>
-        </div>
-      </Panel>
       <Panel title="Password">
         <form className="form" onSubmit={submit}>
           <label className="line">
@@ -86,6 +102,5 @@ export function AccountTab({ user }: { user: User }) {
           </Button>
         </form>
       </Panel>
-    </>
   );
 }

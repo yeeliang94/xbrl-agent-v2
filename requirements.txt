@@ -10,6 +10,8 @@ openai
 anthropic
 # argon2id password hashing.
 argon2-cffi
+# Checking the signed answer of the firm's sign-in service. It brings cryptography.
+joserfc
 # Trust the operating system's certificate store (the Windows company certificates).
 truststore
 python-multipart

@@ -17,11 +17,13 @@ from typing import Optional
 from fastapi import Response
 
 from app.auth import config, store
+from app.auth.sso import settings as firm_account
 
 # Rewrite last_seen_at at most this often; far below the idle timeout.
 _MIN_ACTIVITY_BUMP_S = 30
 # However active a session is, the person signs in again after this, so a stolen cookie does not last for ever.
 MAX_SESSION_DAYS = 7
+TEMPORARY_PASSWORD_HOURS = 72
 
 
 def _sign(session_id: str) -> str:
@@ -56,11 +58,20 @@ def set_session_cookie(response: Response, cookie_value: str) -> None:
     )
 
 
-def create_session(conn: sqlite3.Connection, email: str) -> str:
-    """Store a new session and return the signed cookie value."""
+def create_session(conn: sqlite3.Connection, email: str, method: str = store.PASSWORD) -> str:
+    """Store a new session and return the signed cookie value. `method` is how the person logged in."""
     session_id = secrets.token_hex(32)
-    store.create_session(conn, session_id, email)
+    store.create_session(conn, session_id, email, method)
     return sign_cookie(session_id)
+
+
+def open_session(conn: sqlite3.Connection, email: str, method: str, address: str, idle_seconds: int) -> str:
+    """Someone has logged in: a new session, and the record of it. Returns the signed cookie value."""
+    clear_ended(conn, idle_seconds)
+    cookie_value = create_session(conn, email, method)
+    store.record_sign_in(conn, email)
+    store.add_audit(conn, email, "sign_in", email, {"address": address, "method": method})
+    return cookie_value
 
 
 def _parse_time(value: str) -> Optional[datetime]:
@@ -81,6 +92,11 @@ def older_than(stamp: Optional[str], age: timedelta) -> bool:
     """True when the time is that long ago, or cannot be read."""
     when = _parse_time(stamp or "")
     return when is None or datetime.now(timezone.utc) - when > age
+
+
+def temporary_password_ran_out(user: store.User) -> bool:
+    """A temporary password in an old message stops working."""
+    return user.must_change_password and older_than(user.password_set_at, timedelta(hours=TEMPORARY_PASSWORD_HOURS))
 
 
 def is_expired(session: store.Session) -> bool:
@@ -120,5 +136,10 @@ def resolve(
         return None, None, None
     user = store.fetch_user(conn, session.email)
     if is_expired(session) or user is None or user.disabled:
+        return None, None, session_id
+    if session.method != store.PASSWORD:
+        user.must_change_password = False   # they did not come in with the temporary password
+    elif user.must_change_password and not firm_account.may_use_password(conn, user):
+        # Firm account log in was turned on meanwhile. They could neither choose a password nor go on without.
         return None, None, session_id
     return session, user, None

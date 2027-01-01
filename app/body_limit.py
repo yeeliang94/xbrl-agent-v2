@@ -15,7 +15,7 @@ from starlette.responses import JSONResponse
 from app import uploads
 
 KB, MB = 1024, 1024 * 1024
-LOGIN_PATH = "/api/auth/login/password"
+LOGIN_PATHS = ("/api/auth/login/password", "/api/auth/sso/connect")
 # The file's wrapping in the form. A file a little over its limit still reaches the route, which names it.
 _FORM_MARGIN = 1 * MB
 _IDLE_SECONDS = 30.0   # the longest wait for the next piece of a body
@@ -28,7 +28,7 @@ class Limit(NamedTuple):
 
 
 async def limit_for(method: str, path: str) -> Limit:
-    if path == LOGIN_PATH or not path.startswith("/api/"):
+    if path in LOGIN_PATHS or not path.startswith("/api/"):
         return Limit(16 * KB, 30.0, "This request is too large.")
     if kind := uploads.kind_for(method, path):
         megabytes = await asyncio.to_thread(uploads.limit_mb, kind)

@@ -3,6 +3,7 @@ import { api, errorMessage, type AdminUser } from "../../api";
 import { Button } from "../../components/Button";
 import { Dialog } from "../../components/Dialog";
 import { Status } from "../../components/Status";
+import { useFirmAccountOn } from "../../firmAccount";
 import { RoleChoice } from "./RoleOptions";
 import { firstName, roleOf, stamp, type Role } from "./words";
 
@@ -23,6 +24,9 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
   const [confirming, setConfirming] = useState<null | "reset" | "disable">(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const firmOn = useFirmAccountOn();
+  // With firm account log in on, only an admin has any use for a password.
+  const passwordHere = user.email !== ownEmail && (!firmOn || user.is_admin);
 
   /** Runs one change. The server's refusal (the last admin, say) is shown in the dialog. */
   async function act(work: () => Promise<void>) {
@@ -92,9 +96,9 @@ export function UserDialog({ user, ownEmail, onClose, onChanged, onReset }: User
       onClose={onClose}
       actions={
         <>
-          {user.email !== ownEmail && (
-            <Button disabled={busy} onClick={() => setConfirming("reset")}>
-              Reset password
+          {passwordHere && (
+            <Button disabled={busy} onClick={() => (user.has_password ? setConfirming("reset") : void reset())}>
+              {user.has_password ? "Reset password" : "Set password"}
             </Button>
           )}
           <Button disabled={busy} onClick={() => (user.disabled ? void toggle() : setConfirming("disable"))}>

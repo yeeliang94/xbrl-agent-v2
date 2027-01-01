@@ -5,6 +5,7 @@ import { Panel } from "../../components/Panel";
 import { Select, type SelectOption } from "../../components/Select";
 import { Spinner } from "../../components/Spinner";
 import { Status } from "../../components/Status";
+import { FirmAccountPanel } from "./FirmAccountPanel";
 import { SettingsLoading, type SettingsData } from "./useSettingsData";
 
 const ROLES: { role: ModelRole; label: string }[] = [
@@ -49,7 +50,7 @@ function modelOptions(models: Model[], current: string): SelectOption[] {
 
 type Test = { state: "idle" } | { state: "testing" } | { state: "done"; results: ConnectionResult[] } | { state: "failed"; message: string };
 
-/** Sign-in limits, models and the connection test. Admins only. */
+/** The firm account, sign-in limits, models and the connection test. Admins only. */
 export function SystemTab({ data }: { data: SettingsData }) {
   const { settings, models, save, failure } = data;
   const [test, setTest] = useState<Test>({ state: "idle" });
@@ -71,6 +72,8 @@ export function SystemTab({ data }: { data: SettingsData }) {
 
   return (
     <>
+      <FirmAccountPanel />
+
       <Panel title="Sign-in">
         {LOGIN.map(({ field, label, values, text }) => (
           <div className="line" key={field}>

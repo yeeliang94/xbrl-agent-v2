@@ -7,6 +7,8 @@ export interface User {
   name: string;
   is_admin: boolean;
   must_change_password: boolean;
+  /** False for someone who can log in with the firm account only. */
+  has_password: boolean;
 }
 
 export type Standard = "MFRS" | "MPERS";

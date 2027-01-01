@@ -1573,3 +1573,45 @@ threads kept for that. Not taken: false crash reports for requests that are too 
 Word style without an id that hides text (tried: such a file is refused as unreadable); keeping the upload limits in
 memory (one small read). For later: a large upload is held in memory several times on its way to a worker, where passing
 the file's path would do.
+
+## Log in with the firm account (31 December 2026)
+
+Go-live plan C4, on branch `firm-account-log-in`, on top of pull request 13. The owner approved the prototype and asked
+to go on before IT has said which service the firm uses.
+
+- **Built:** `app/auth/sso/` (settings, log ins under way, the service, routes), the login page, the Firm account
+  section on Settings, and what changes for users and passwords while it is on. `docs/api-contract.md`, "Firm account".
+- **No `Authlib`:** checking the signed answer is the hard part, and `joserfc` does that. The rest is two web calls.
+- **A returning person:** enabling a disabled user again forgets the firm account they were connected to. Without a way
+  to do that, someone who came back to the firm with a new account would be refused for good.
+- **A failed test keeps what was typed** in the server's memory, since the page is left and opened again on the way.
+- **The person returns to the screen they were on** after the trip to the firm's page, as after a password log in.
+- **Checks:** the tests use a stand-in service that signs real tokens. Each of 15 safety checks was removed in turn to see
+  a test fail; one did not, and its test was tightened. The real app was driven in Chrome against the stand-in: set-up, a
+  failed test, turning on, adding, refusals, both ways in, turning off, the audit log. No code was in the server log.
+- **Not checked:** any real sign-in service, Azure, Windows, Edge, and what Azure's own web logs keep of the callback's
+  address.
+- **Review:** big tier. Seven reviewers and Codex raised 30 points, and an independent checker scored them. Fixed: a log in
+  begun under settings since replaced still counted; a test could move an admin to another firm account; some failed tests
+  said nothing; with it off again the last admin with a password could be lost; a new client ID kept ids that may no
+  longer match; a second Enable cleared a connection; someone on a temporary password was stuck when it was turned on;
+  some refusals were in no log; the password form could flash first; the System tab jumped as it loaded; and smaller ones.
+  The fixes were not reviewed again.
+- **Not taken:** moving the shared password steps out of `app/auth/routes.py` (it would rewrite pull request 13's code);
+  hiding "Passed" while values are edited (the row is about the last test); `prompt=login` where there is no account
+  picker (a password and second step at every log in; asked IT instead).
+- **Libraries** (owner agreed, 1 January 2027): `joserfc` 1.8.0 and `cryptography` 51.0.1, in place of v1's 1.7.3 and
+  46.0.6. Those have published security holes, in parts this app does not use. The newer two have none known.
+- **Pull request review (pull request 15):** Codex found nothing. Greptile found four, all fixed: an admin in by firm account
+  could keep a temporary password as their own; an expired temporary password counted as a way in; settings in use but
+  not confirmed on Azure were shown as not in use; and the app stayed blank if the question which log in to show was
+  never answered.
+- **Third look (Greptile, 2 January 2027):** four findings, all fixed. An expired temporary password proved nothing at login but
+  still did when changing it from a firm session. With it off again, an admin who has no password could reset the only
+  password that lasts. A client secret changed after the test still counted as tested. And while the firm's service
+  hangs, everyone who began a log in held a call of their own open: now they share one.
+  Codes being swapped for an answer cannot be shared, so they have a limit, in all and for one address.
+- **Gemini's review (2 January 2027):** seven findings. Fixed: an admin who got in with a password was told again that the
+  firm account had failed; on Azure a refused test could be said to be in use; one admin's failed test was shown to all;
+  two odd answers of a service ended in a crash; turning off what was off saved an unreadable row. The secret sent in the
+  body, as Google takes it, is now tested. Not taken: guarding against an answer that arrives just as a test begins.

@@ -64,6 +64,8 @@ const filledName = (name: string) => name.replace(/(\.[^.]+)?$/, (ext) => ` fill
 export const api = {
   login: (email: string, password: string) =>
     request<{ user: User }>("POST", "/api/auth/login/password", { email, password }).then((r) => r.user),
+  logInMethods: () => request<{ firm_account: boolean }>("GET", "/api/auth/methods"),
+  connectFirmAccount: (password: string) => request<{ user: User }>("POST", "/api/auth/sso/connect", { password }).then((r) => r.user),
   me: () => request<{ user: User }>("GET", "/api/auth/me").then((r) => r.user),
   logout: () => request<void>("POST", "/api/auth/logout"),
   changePassword: (current_password: string, new_password: string) =>

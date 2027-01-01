@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api, errorMessage, setUnauthorizedHandler, type User } from "./api";
 import { AppShell } from "./components/AppShell";
 import { Button } from "./components/Button";
-import { ToastProvider } from "./components/Toast";
+import { ToastProvider, useToast } from "./components/Toast";
 import { AuthLayout } from "./pages/AuthLayout";
 import { ChangePasswordPage } from "./pages/ChangePasswordPage";
 import { LoginPage } from "./pages/LoginPage";
@@ -12,6 +12,8 @@ import { SettingsPage } from "./pages/SettingsPage";
 import { clearCommentDrafts, DraftUser } from "./pages/run/CommentBox";
 import { RunPage } from "./pages/run/RunPage";
 import { SetupPage } from "./pages/setup/SetupPage";
+import { logInResult, reasonFor, returnToPlace } from "./away";
+import { loadFirmAccount } from "./firmAccount";
 import { hrefFor, useRoute } from "./router";
 
 type Session =
@@ -25,19 +27,35 @@ export function App() {
   const [version, setVersion] = useState<string | null>(null);
   const route = useRoute();
 
+  const [notice, setNotice] = useState("");
+  const enter = useCallback((user: User) => {
+    // An answer of the firm's page that came back too late, to someone who is logged in all the same.
+    setNotice(reasonFor(logInResult()));
+    returnToPlace();
+    setSession({ state: "in", user });
+  }, []);
+
   useEffect(() => {
     // A session that timed out keeps the person's unsent comments (kept per user) for when they sign back in.
-    setUnauthorizedHandler(() => setSession({ state: "out" }));
+    // While the app opens, the answer to `me` decides below: it waits to know which log in to show.
+    setUnauthorizedHandler(() => setSession((cur) => (cur.state === "loading" ? cur : { state: "out" })));
+    const methods = loadFirmAccount();
     api
       .me()
-      .then((user) => setSession({ state: "in", user }))
-      .catch(() => setSession({ state: "out" }));
+      .then(async (user) => {
+        await methods;
+        enter(user);
+      })
+      .catch(async () => {
+        await methods;
+        setSession({ state: "out" });
+      });
     api
       .version()
       .then(setVersion)
       .catch(() => {}); // the shell then shows no version
     return () => setUnauthorizedHandler(() => {});
-  }, []);
+  }, [enter]);
 
   const logout = useCallback(async () => {
     setSession((cur) => (cur.state === "logout_failed" ? { ...cur, busy: true } : cur));
@@ -55,7 +73,7 @@ export function App() {
   }, []);
 
   if (session.state === "loading") return null;
-  if (session.state === "out") return <LoginPage onSignedIn={(user) => setSession({ state: "in", user })} />;
+  if (session.state === "out") return <LoginPage onSignedIn={enter} />;
   if (session.state === "logout_failed") {
     return (
       <AuthLayout
@@ -83,6 +101,7 @@ export function App() {
   return (
     <DraftUser.Provider value={user.email}>
       <ToastProvider>
+        <Notice text={notice} />
         <AppShell
           user={user}
           onLogout={logout}
@@ -102,4 +121,13 @@ export function App() {
       </ToastProvider>
     </DraftUser.Provider>
   );
+}
+
+/** Says one thing as the app opens. */
+function Notice({ text }: { text: string }) {
+  const toast = useToast();
+  useEffect(() => {
+    if (text) toast({ text });
+  }, [text, toast]);
+  return null;
 }

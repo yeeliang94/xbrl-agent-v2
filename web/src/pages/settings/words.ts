@@ -26,6 +26,8 @@ export const roleName = (role: Role) => (role === "admin" ? "Admin" : "User");
 const ACTIONS: Record<string, string> = {
   sign_in: "Signed in",
   sign_out: "Signed out",
+  sign_in_connected: "Connected firm account",
+  sign_in_refused: "Refused firm account",
   sign_in_locked: "Locked out of sign-in",
   password_check_locked: "Locked out of password change",
   user_added: "Added user",
@@ -45,6 +47,12 @@ const ACTIONS: Record<string, string> = {
   issue_reopened: "Reopened issue",
   issue_deleted: "Deleted issue",
   issue_traces_downloaded: "Downloaded traces",
+};
+
+const REFUSALS: Record<string, string> = {
+  "no-account": "No account here",
+  disabled: "Account is disabled",
+  "other-account": "Account is connected to another firm account",
 };
 
 /** The action as a person reads it. One the screen does not know yet is shown in its own words. */
@@ -69,10 +77,15 @@ export function auditDetail(entry: AuditEntry): string {
       return `${who}, ${role(detail.is_admin)}`;
     case "role_changed":
       return `${who}: ${role(!detail.is_admin)} to ${role(detail.is_admin)}`;
+    case "sign_in_refused":
+      return REFUSALS[String(detail.reason)] ?? "";
     case "sign_in":
+    case "sign_in_connected":
     case "sign_out":
     case "sign_in_locked":
-      return detail.address ? `From ${String(detail.address)}` : "";
+      return [detail.address && `From ${String(detail.address)}`, detail.method === "firm" && "firm account", detail.method === "password" && "password"]
+        .filter(Boolean)
+        .join(", ");
     case "password_changed":
     case "password_check_locked":
     case "records_logs_downloaded":
