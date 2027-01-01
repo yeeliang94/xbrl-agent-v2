@@ -273,6 +273,18 @@ def test_the_code_is_in_no_log(on, firm, caplog):
     assert ours and answer["code"] not in ours and answer["state"] not in ours and SECRET not in ours
 
 
+def test_codes_being_swapped_at_once_are_limited_and_the_place_is_given_back(on, firm, monkeypatch):
+    add(ANA)
+    monkeypatch.setattr(service, "SWAPS_EACH", 0)
+    assert where(firm_log_in(on, firm, ANA)) == "/#/login/unavailable"
+    assert not any(call.method == "POST" for call in firm.calls)
+    monkeypatch.setattr(service, "SWAPS_EACH", 1)
+    firm.claims = {"aud": "another-app"}
+    firm_log_in(on, firm, ANA)   # one that fails gives its place back too
+    firm.claims = {}
+    assert where(firm_log_in(on, firm, ANA)) == "/" and not service._swapping
+
+
 # Changes while a log in is under way ----------------------------------------------------------------------
 
 def change(**fields) -> None:

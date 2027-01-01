@@ -10,6 +10,7 @@ import base64
 import hashlib
 import logging
 import time
+from collections import Counter
 from dataclasses import dataclass
 from typing import Any, Optional
 from urllib.parse import quote, urlencode, urlsplit
@@ -20,6 +21,7 @@ from joserfc.errors import InvalidKeyIdError, JoseError
 from joserfc.jwk import KeySet
 
 from app.auth import store
+from app.auth.lockout import site
 from app.auth.sso import settings
 from app.auth.sso.attempts import Attempt
 from app.auth.sso.settings import Service
@@ -30,6 +32,9 @@ TIMEOUT = httpx.Timeout(10.0, connect=5.0)   # for each wait
 _CALL_SECONDS = 20.0                          # for a whole call, however slowly it answers
 _KEEP_SECONDS = 3600.0        # how long the service's description and keys are reused
 _KEEP_FAILURE_SECONDS = 5.0   # after a failure the open `start` route does not ask again on every request
+# Codes being swapped at once, in all and for one address. A swap takes a moment, so an office logging in together
+# stays under it; while the service hangs, nobody can hold more calls open than this.
+SWAPS_AT_ONCE, SWAPS_EACH = 100, 30
 _MAX_ANSWER = 512 * 1024
 _MAX_TOKEN = 32 * 1024
 _CLOCK_LEEWAY = 60
@@ -104,6 +109,7 @@ async def _ask(method: str, address: str, **sent: Any) -> tuple[int, dict]:
 
 _known: dict[str, tuple[float, Any]] = {}
 _asking: dict[str, asyncio.Task] = {}      # the one call under way for each address
+_swapping: Counter[str] = Counter()        # codes being swapped, by who sent them
 
 
 def forget() -> None:
@@ -208,7 +214,17 @@ async def _swap(told: _Description, attempt: Attempt, code: str) -> str:
         extra: dict[str, Any] = {"data": {**sent, "client_id": client_id, "client_secret": secret}}
     else:
         extra = {"data": sent, "auth": (quote(client_id, safe=""), quote(secret, safe=""))}
-    status, answer = await _ask("POST", told.token, headers={"Accept": "application/json"}, **extra)
+    where = site(attempt.address)
+    if _swapping[where] >= SWAPS_EACH or _swapping.total() >= SWAPS_AT_ONCE:
+        logger.warning("Too many firm account log ins are waiting for an answer, so one more was refused.")
+        raise _down("The firm's service is slow to answer. Try again in a minute.")
+    _swapping[where] += 1
+    try:
+        status, answer = await _ask("POST", told.token, headers={"Accept": "application/json"}, **extra)
+    finally:
+        _swapping[where] -= 1
+        if not _swapping[where]:
+            del _swapping[where]
     token = answer.get("id_token")
     if status == 200 and isinstance(token, str) and len(token) <= _MAX_TOKEN:
         return token

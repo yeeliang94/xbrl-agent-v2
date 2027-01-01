@@ -1604,3 +1604,4 @@ to go on before IT has said which service the firm uses.
   still did when changing it from a firm session. With it off again, an admin who has no password could reset the only
   password that lasts. A client secret changed after the test still counted as tested. And while the firm's service
   hangs, everyone who began a log in held a call of their own open: now they share one.
+  Codes being swapped for an answer cannot be shared, so they have a limit, in all and for one address.
