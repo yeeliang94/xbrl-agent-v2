@@ -1562,3 +1562,8 @@ lxml and python-dotenv have advisories too, in parts the app does not use.
 first answer sent back. It fails when the gateway refuses a system message in mid-conversation. The steps for the company
 machine are in `docs/gateway-check.md`. If the answer sent back is what fails, set `supports_inline_system_prompts`
 to False in the model's profile (`app/models/factory.py`): PydanticAI then sends that text with the opening system messages.
+
+**Pull request review (Greptile, 2 January 2027):** two of three findings fixed. Signing out while a new password was being
+checked no longer ends in a fresh session, and the browser tests' `ws` moved to 8.23.4, which has no known holes. Not
+taken: leaving an admin's reset alone when the start-up settings issue a password again. That happens only while no admin
+has a password of their own, and is then the one way back in.

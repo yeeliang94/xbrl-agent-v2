@@ -83,6 +83,21 @@ def test_a_password_reset_during_the_check_refuses_the_sign_in(client, monkeypat
     assert login(client, ANA).status_code == 401
 
 
+def test_signing_out_while_a_new_password_is_being_checked_is_not_undone(client, monkeypatch):
+    make_user(ANA)
+    login(client, ANA)
+    real = passwords.hash_password
+
+    def signed_out_meanwhile(password):
+        _run_sql("DELETE FROM sessions WHERE email = ?", ANA)
+        return real(password)
+
+    monkeypatch.setattr(passwords, "hash_password", signed_out_meanwhile)
+    changed = client.post("/api/auth/change-password", json={"current_password": PASSWORD, "new_password": "maple-orbit-4821"})
+    assert changed.status_code == 401 and client.get("/api/auth/me").status_code == 401
+    assert login(client, ANA).status_code == 200   # the old password still stands
+
+
 def test_when_too_many_passwords_are_being_checked_the_rest_are_told_to_wait(client, monkeypatch):
     make_user(ANA)
     monkeypatch.setattr(passwords, "_WAIT_SECONDS", 0.01)
