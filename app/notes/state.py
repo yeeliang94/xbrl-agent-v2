@@ -44,8 +44,11 @@ class NotesOutline(Outline):
     note_ids: dict[str, str] = field(default_factory=dict)          # node_uuid -> id
 
     def note_field(self, field_id: str) -> Optional[NoteField]:
+        """The note field of an id. The two numeric notes' own text has a row among the figures too, so its figure
+        id (SC- or RP-) stands for the note field in every tool."""
         key = "".join(str(field_id).split()).upper()
-        return self.notes.get(key)
+        figure = self.get(key) if key not in self.notes else None
+        return self.notes.get(self.note_ids.get(figure.concept_uuid, "") if figure else key)
 
     def note_name(self, f: NoteField) -> str:
         return f.label

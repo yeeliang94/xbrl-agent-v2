@@ -1627,4 +1627,5 @@ with last year's total is taken for last year's.
 - **Pull request review (Greptile, 2 January 2027):** four findings, all fixed. Naming a field's own category and leaving it
   out are seen as one place, so an amount saved over is not reported saved. A figure a person confirmed is not asked
   about again. A row headed "Group 2025" is not taken for the Company's. The text of the two numeric notes is offered as
-  a note only.
+  a note only. A second look found two faults in those fixes, both fixed: that text's figure id now stands for the note
+  in every tool, so it can be reported missing, and a row's own "Group" has the last word over a heading above its table.

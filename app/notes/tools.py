@@ -189,9 +189,6 @@ def show_note_fields(ctx: RunContext[NotesDeps], fields: list[str]) -> str:
     for fid in fields:
         f = deps.outline.note_field(fid)
         figure = deps.outline.get(fid) if f is None else None
-        if figure is not None and figure.concept_uuid in deps.outline.note_ids:
-            # The note's own text has a row among the figures too. Its words go in the note field.
-            f, figure = deps.outline.notes[deps.outline.note_ids[figure.concept_uuid]], None
         if figure is not None:
             deps.defined.add(figure.id)
             meaning = definitions.definition_of(deps.family.standard, figure.primary_concept)

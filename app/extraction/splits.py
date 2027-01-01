@@ -67,8 +67,9 @@ def _anothers(row: PrintedRow, column: int, write: FigureWrite, year: Optional[i
     """Whether the headings say an amount is the other entity's, or another year's: the Group can print the same
     total as the Company, and one year the same as the next. A merged heading stands over the columns after it. What
     no heading says is not guessed at. The year before is any other than this one: a year end can have changed."""
-    whose = [names for at, names in row.whose if at <= column]
     named, year_named = stated(row.label)   # a row can say it too: "Group 2025"
+    # It then has the last word over what stands above the whole table (from column 0), not over a column's heading.
+    whose = [names for at, names in row.whose if at <= column and (at or not named)]
     entity = write.entity_scope.lower()
     if whose and entity not in whose[-1].split() or named and entity not in named.split():
         return True

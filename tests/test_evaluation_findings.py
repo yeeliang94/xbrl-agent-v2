@@ -147,6 +147,10 @@ def test_a_notes_own_text_is_offered_as_a_note_and_never_as_a_figure():
         assert f"- {note} " in found and f"- {f.id} " not in found
         shown = note_tools.show_note_fields(ctx, [f.id])
         assert shown.startswith(note) and "holds a figure" not in shown
+        if outline.notes[note].mandatory:   # by either id it is a note that can be reported missing
+            said = coverage.report_missing_field(ctx, [coverage.MissingField(field=f.id, reason="None printed.")])
+            assert "needs no report" not in said and "holds a figure" not in said
+    assert any(outline.notes[outline.note_ids[f.concept_uuid]].mandatory for f in texts)
 
 
 # A split the agent keeps whole ----------------------------------------------------------
