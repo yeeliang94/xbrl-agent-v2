@@ -17,6 +17,7 @@ from app.extraction.feedback import face_row_of
 from app.extraction.outline import LINE, Outline
 from app.extraction.state import FiguresDeps
 from app.figures import store
+from app.figures.redo import confirmed_by_person
 from app.figures.store import FigureWrite, Line
 from app.figures.sums import fmt_amount
 from app.reading.printed import PrintedRow, find_row, printed_rows, stated
@@ -67,9 +68,11 @@ def _anothers(row: PrintedRow, column: int, write: FigureWrite, year: Optional[i
     total as the Company, and one year the same as the next. A merged heading stands over the columns after it. What
     no heading says is not guessed at. The year before is any other than this one: a year end can have changed."""
     whose = [names for at, names in row.whose if at <= column]
-    if whose and write.entity_scope.lower() not in whose[-1].split():
+    named, year_named = stated(row.label)   # a row can say it too: "Group 2025"
+    entity = write.entity_scope.lower()
+    if whose and entity not in whose[-1].split() or named and entity not in named.split():
         return True
-    dated = stated(row.label)[1] or next((y for at, y in reversed(row.dated) if at <= column), 0)
+    dated = year_named or next((y for at, y in reversed(row.dated) if at <= column), 0)
     return bool(year and dated) and (dated == year) != (write.period == "CY")
 
 
@@ -167,10 +170,11 @@ def still_whole(deps: FiguresDeps) -> dict[str, tuple[FigureWrite, Split]]:
     faces: dict[int, list[PrintedRow]] = {}
     with db.connect() as conn:
         rows = store.run_figures(conn, deps.run_id)
+        confirmed = confirmed_by_person(conn, deps.run_id)
     for r in rows:
         f = deps.outline.for_uuid(r["concept_uuid"])
         if (r["entity_scope"] != deps.entity or r["dimension_key"] or r["value"] is None or not deps.owns(f) or f.id in out
-                or settled(r) or (r["concept_uuid"], r["period"]) in deps.kept_by_person):
+                or settled(r) or r["id"] in confirmed or (r["concept_uuid"], r["period"]) in deps.kept_by_person):
             continue
         write = FigureWrite(r["concept_uuid"], r["period"], deps.entity, r["value"],
                             [Line(n["printed_label"], n["page"], n["amount"]) for n in r["lines"]])

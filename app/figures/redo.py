@@ -33,7 +33,7 @@ def _filled(conn: sqlite3.Connection, run_id: int, template_id: str) -> list[sql
         (run_id, template_id)).fetchall()
 
 
-def _confirmed(conn: sqlite3.Connection, run_id: int) -> set[int]:
+def confirmed_by_person(conn: sqlite3.Connection, run_id: int) -> set[int]:
     """Figures a person confirmed and nobody has changed since."""
     marks = ", ".join("?" * len(_CHANGES))
     return {r[0] for r in conn.execute(
@@ -45,7 +45,7 @@ def _confirmed(conn: sqlite3.Connection, run_id: int) -> set[int]:
 def kept_by_person(conn: sqlite3.Connection, run_id: int, template_id: str) -> list[dict]:
     """The statement's figures a person edited or confirmed: `{figure_id, concept_uuid, period, entity_scope,
     label, how}` with `how` "edited" or "confirmed", in the order they were first saved."""
-    confirmed = _confirmed(conn, run_id)
+    confirmed = confirmed_by_person(conn, run_id)
     out = []
     for row in _filled(conn, run_id, template_id):
         how = "edited" if row["person_edited"] else "confirmed" if row["id"] in confirmed else None

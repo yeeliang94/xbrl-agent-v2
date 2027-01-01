@@ -97,11 +97,18 @@ def _dimensions(deps: NotesDeps, f, category: Optional[str]) -> tuple[Optional[d
     return {axis: member}, None
 
 
-def _held(conn, deps: NotesDeps, write: store.FigureWrite) -> Optional[float]:
-    """The amount saved now where this write goes. A category the field does not take is the store's to refuse."""
+def _place(conn, write: store.FigureWrite) -> Optional[str]:
+    """Where the store keeps this write among the field's categories: naming a field's own category is the same place
+    as leaving it out. None for a category the field does not take, which is the store's to refuse."""
     try:
-        key = instance_key(conn, write.concept_uuid, write.dimensions)
+        return instance_key(conn, write.concept_uuid, write.dimensions)
     except DimensionError:
+        return None
+
+
+def _held(conn, deps: NotesDeps, write: store.FigureWrite, key: Optional[str]) -> Optional[float]:
+    """The amount saved now where this write goes."""
+    if key is None:
         return None
     row = conn.execute("SELECT value FROM figures WHERE run_id = ? AND concept_uuid = ? AND period = ? AND entity_scope = ? "
                        "AND dimension_key = ?", (deps.run_id, write.concept_uuid, write.period, write.entity_scope, key)).fetchone()
@@ -146,9 +153,10 @@ def save_figures(ctx: RunContext[NotesDeps], figures: list[NoteFigure], note: Op
         with db.connect(immediate=True) as conn:
             if setup_changed(conn, deps.run_id, deps.setup_version):
                 return STALE_SETUP
-            before = [_held(conn, deps, write) for *_, write in planned]
+            places = [_place(conn, write) for *_, write in planned]
+            before = [_held(conn, deps, write, key) for (*_, write), key in zip(planned, places)]
             results = store.save_figures(conn, deps.run_id, [w for *_, w in planned], actor(deps))
-        lost = overtaken([(w.concept_uuid, period, str(w.dimensions)) for *_, period, w in planned], results)
+        lost = overtaken([(w.concept_uuid, period, key) for (*_, period, w), key in zip(planned, places)], results)
         for i, ((f, category, period, write), old, result) in enumerate(zip(planned, before, results)):
             where = f"{f.id} {f.name}" + (f" ({category})" if category else "")
             if i in lost:

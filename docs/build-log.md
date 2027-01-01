@@ -1617,3 +1617,7 @@ counted. Now a heading counts only when it says nothing but whose or when (`stat
 balance at 1 January is the year before's, and a heading inside a table starts again. Where no heading says, the check
 works as before. Its answers on 19 sets of saved runs did not change. Known limit: an opening balance of two years ago
 with last year's total is taken for last year's.
+- **Pull request review (Greptile, 2 January 2027):** four findings, all fixed. Naming a field's own category and leaving it
+  out are seen as one place, so an amount saved over is not reported saved. A figure a person confirmed is not asked
+  about again. A row headed "Group 2025" is not taken for the Company's. The text of the two numeric notes is offered as
+  a note only.

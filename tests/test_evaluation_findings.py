@@ -11,6 +11,7 @@ from app import db
 from app.catalog import definitions
 from app.extraction import agent as figures_agent, checking, job, splits, tools
 from app.extraction.tools import FigureSave, PrintedLine
+from app.figures import store
 from app.notes import agent as notes_agent, coverage, figure_tools, tools as note_tools
 from app.reading import store as reading
 from app.review.needs_you import needs_you
@@ -127,6 +128,27 @@ def test_an_entry_that_was_refused_is_not_the_one_checked_for_a_split(run_id, mo
     assert seen == [200]
 
 
+def test_naming_a_fields_own_category_is_the_same_place_as_leaving_it_out(monkeypatch):
+    ctx = _numeric()
+    monkeypatch.setattr(figure_tools, "instance_key", lambda conn, uuid, dims: "")   # a field of one category
+    monkeypatch.setattr(figure_tools.store, "save_figures", lambda conn, run_id, writes, actor: [{"ok": True}] * len(writes))
+    out = figure_tools.save_figures(ctx, [_shares(5), _shares(7, category=None)])
+    assert out.startswith("Saved 1 of 2") and "CY 5 not kept" in out
+
+
+def test_a_notes_own_text_is_offered_as_a_note_and_never_as_a_figure():
+    ctx = _numeric()
+    outline = ctx.deps.outline
+    texts = [f for f in outline.fields.values() if f.concept_uuid in outline.note_ids]
+    assert texts   # the numeric templates hold them too
+    for f in texts:
+        note = outline.note_ids[f.concept_uuid]
+        found = note_tools.find_note_fields(ctx, [outline.notes[note].label])
+        assert f"- {note} " in found and f"- {f.id} " not in found
+        shown = note_tools.show_note_fields(ctx, [f.id])
+        assert shown.startswith(note) and "holds a figure" not in shown
+
+
 # A split the agent keeps whole ----------------------------------------------------------
 
 def _saved_whole(run_id):
@@ -156,6 +178,11 @@ def test_a_line_split_since_or_settled_by_a_person_is_not_asked_about(run_id):
     ctx.deps.kept_by_person.add((uuid, "CY"))   # a redo that keeps what a person confirmed
     assert splits.still_whole(ctx.deps) == {}
     ctx.deps.kept_by_person.clear()
+    with db.connect() as conn:   # confirmed while the agent was paused, outside any redo
+        [figure] = [r for r in store.run_figures(conn, run_id) if r["concept_uuid"] == uuid and r["period"] == "CY"]
+        store.confirm_figure(conn, run_id, figure["id"], store.Actor("person", "ana@firm.com"))
+    still = splits.still_whole(ctx.deps)
+    assert not any(write.period == "CY" for write, _ in still.values())
     tools.save_figures(ctx, [FigureSave(field="FP-s28", lines=[PrintedLine(label="Machinery", page=3, cy=200)])])
     assert splits.still_whole(ctx.deps) == {}
 

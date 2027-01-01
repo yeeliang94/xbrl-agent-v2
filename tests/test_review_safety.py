@@ -252,6 +252,9 @@ def test_a_breakdown_headed_with_the_other_entity_or_another_year_is_not_this_am
                           ("Balance at 31 December 2025", "CY")):
         assert split("Company", period, _table(across, [label, "200", "1,000", "1,200"]))
         assert not split("Company", "CY" if period == "PY" else "PY", _table(across, [label, "200", "1,000", "1,200"]))
+    # A row can say whose it is as well.
+    both = _table(across, ["Group 2025", "200", "1,000", "1,200"], ["Company 2025", "-", "1,200", "1,200"])
+    assert split("Group", "CY", both) and not split("Company", "CY", both)
     # A year in a heading that says more is not the amounts' year.
     maturing = ["", "Cash in hand", "Deposits maturing 2027", "Total"]
     assert split("Company", "CY", _table(maturing, ["At 31 December 2025", "200", "1,000", "1,200"]))
