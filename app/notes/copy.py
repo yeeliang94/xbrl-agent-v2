@@ -22,7 +22,7 @@ from typing import Iterable, Optional, Sequence
 
 from app.notes.blocks import (Cell, Column, Heading, ListBlock, ListItem, NoteBlock, Paragraph, Row, Source,
                               Table)
-from app.reading.content import clean_text
+from app.reading.content import cell_span, clean_text, too_many_cells
 
 __all__ = ["NotFromRun", "block_id", "copy_block", "copy_blocks", "table_grid", "page_blocks"]
 
@@ -69,9 +69,8 @@ class _SpanReader(HTMLParser):
         if tag == "tr":
             self.rows.append([])
         elif tag in ("td", "th"):
-            spans = {name: int(value) for name, value in attrs
-                     if name in ("rowspan", "colspan") and (value or "").isdigit() and int(value) >= 1}
-            self._cell = _Cell("", tag == "th", spans.get("rowspan", 1), spans.get("colspan", 1))
+            spans = dict(attrs)
+            self._cell = _Cell("", tag == "th", cell_span(spans.get("rowspan")), cell_span(spans.get("colspan")))
             self._parts = []
         elif tag == "br" and self._cell is not None:
             self._parts.append(" ")
@@ -90,10 +89,14 @@ class _SpanReader(HTMLParser):
 
 def table_grid(html: str) -> _Grid:
     """Rows of cell texts on one grid. A merged cell's text goes in its
-    top-left cell; the cells it covers are empty. Short rows are padded."""
+    top-left cell; the cells it covers are empty. Short rows are padded. The merges of a table that would cover too
+    many cells are left out: the Reader refuses such a table, but pages read before it did are still stored."""
     reader = _SpanReader()
     reader.feed(html or "")
     reader.close()
+    if too_many_cells([[(cell.rowspan, cell.colspan) for cell in cells] for cells in reader.rows]):
+        for cell in (cell for cells in reader.rows for cell in cells):
+            cell.rowspan = cell.colspan = 1
     taken: dict[tuple[int, int], str] = {}
     covered: set[tuple[int, int]] = set()
     header: list[bool] = []

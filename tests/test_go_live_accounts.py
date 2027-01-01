@@ -32,7 +32,7 @@ def test_every_user_action_an_admin_takes_is_in_the_audit_log(admin):
     reset = admin.post(f"/api/admin/users/{email}/reset-password").json()
     assert reset["temporary_password"] and reset["user"]["must_change_password"] is True
 
-    log = _audit(admin)
+    log = _audit(admin, group="users")
     assert [e["action"] for e in log["events"]] == [
         "password_reset", "user_enabled", "user_disabled", "role_changed", "role_changed", "user_added"]
     assert all(e["actor_name"] == "Mira Quillfeather" and e["target_name"] == "Odell Brambleworth"
@@ -46,7 +46,7 @@ def test_the_last_admin_cannot_be_removed_or_disabled_and_the_refusal_names_them
     assert refused.status_code == 409
     assert refused.json()["detail"] == "Mira Quillfeather is the only admin. Make someone else an admin first."
     assert admin.post(f"/api/admin/users/{email}/disable").status_code == 409
-    assert _audit(admin)["events"] == []
+    assert _audit(admin, group="users")["events"] == []
 
     # With a second admin, the first can step down.
     make_user("tobin@samplefirm.example", is_admin=True)
@@ -68,11 +68,11 @@ def test_the_audit_log_filters_by_person_and_action_and_pages(admin):
         store.add_audit(conn, "tobin@samplefirm.example", "issue_closed", "11")
         store.add_audit(conn, "mira@samplefirm.example", "run_deleted", "7")
 
-    first = _audit(admin, limit=20)
-    assert first["total"] == 28 and len(first["events"]) == 20 and first["has_more"] is True
+    first = _audit(admin, limit=20)   # these 28 and the admin's own sign-in
+    assert first["total"] == 29 and len(first["events"]) == 20 and first["has_more"] is True
     assert first["events"][0]["action"] == "run_deleted"   # newest first
     second = _audit(admin, limit=20, offset=20)
-    assert len(second["events"]) == 8 and second["has_more"] is False
+    assert len(second["events"]) == 9 and second["has_more"] is False
     assert not {e["id"] for e in first["events"]} & {e["id"] for e in second["events"]}
 
     assert _audit(admin, actor="tobin@samplefirm.example")["total"] == 2

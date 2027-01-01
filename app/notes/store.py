@@ -231,8 +231,16 @@ def _placement_checked(row: sqlite3.Row, actor: Actor) -> dict[str, Any]:
             "certainty_reason": mark + what}
 
 
-# An agent that puts a note in another field undoes any person's check: nobody has looked at the new field.
+# An agent that puts a note in another field, or gives it other words, undoes any person's check: nobody has
+# looked at what is there now.
 _UNCHECKED: dict[str, Any] = {"confirmed_by": None, "confirmed_at": None}
+
+
+def _check_kept(row: sqlite3.Row, body: NoteBody, node_uuid: str, actor: Actor) -> dict[str, Any]:
+    """What a new copy of the blocks does to a person's check: an agent's copy keeps it only when it has the same
+    words in the same field."""
+    same = node_uuid == row["node_uuid"] and words(body) == words(rows.body(row))
+    return {} if same or actor.kind == "person" else _UNCHECKED
 
 
 FIELD_ONLY = "The field is right."   # the reason of a confirm that says nothing about the note's words
@@ -278,9 +286,8 @@ def replace_sources(conn: sqlite3.Connection, run_id: int, note_id: int, sources
                                                                                         note_id)
     new = {"blocks": body.model_dump(mode="json"), "pages": _pages(body), "node_uuid": node_uuid,
            "template_id": field["template_id"], "position": int(position),
-           "format_state": rows.format_state_for(body, "fine"), "format_reason": ""}
-    if node_uuid != row["node_uuid"] and actor.kind != "person":
-        new.update(_UNCHECKED)
+           "format_state": rows.format_state_for(body, "fine"), "format_reason": "",
+           **_check_kept(row, body, node_uuid, actor)}
     label = rows.field_label(conn, node_uuid)
     return _save(conn, run_id, note_id, new, "place", actor, reason,
                  f"Placed {rows.note_name(row)} again, from other blocks, in {label}.")
@@ -323,7 +330,8 @@ def redo_from_source(conn: sqlite3.Connection, run_id: int, note_id: int, actor:
     body = _copy(conn, run_id, sources)
     return _save(conn, run_id, note_id, {"blocks": body.model_dump(mode="json"), "pages": _pages(body),
                                           "format_state": rows.format_state_for(body, "fine"),
-                                          "format_reason": ""}, "redo", actor, reason,
+                                          "format_reason": "", **_check_kept(row, body, row["node_uuid"], actor)},
+                 "redo", actor, reason,
                  f"Copied {rows.note_name(row)} again from its pages.")
 
 

@@ -6,6 +6,7 @@ import shutil
 import sqlite3
 
 import pytest
+from fastapi.routing import iter_route_contexts
 from fastapi.testclient import TestClient
 
 from app import db
@@ -20,6 +21,13 @@ _ENV_NAMES = (
 )
 
 PASSWORD = "correct-horse-1"
+
+
+def every_route(app) -> list:
+    """Every route the app answers. `app.routes` alone holds only the few added to the app itself, not its routers'."""
+    routes = [route for route in iter_route_contexts(app.routes) if route.methods]
+    assert len(routes) > 100
+    return routes
 
 
 @pytest.fixture(scope="session")

@@ -2,8 +2,10 @@
 
 Copied from v1 `mtool/offline_fill.py` (`load_workbook_entries`,
 `get_sheet_paths`, `get_shared_strings`, `read_sheet_cells`, `split_ref`,
-`col_to_idx`, `idx_to_col`, `resolve_sheet_name`) and the upload limits of
-v1 `api/mtool.py` (`_assert_zip_within_budget`). Nothing here writes.
+`col_to_idx`, `idx_to_col`, `resolve_sheet_name`). Nothing here writes.
+
+`read_workbook` opens a file a person uploaded, so it reads it in a worker
+process with a deadline (`app/utils/file_worker.py`), within the limits below.
 
 A sheet's cells are `{row: {column: (kind, text)}}` with kinds `F` formula
 (text is the cached result, never trusted), `S` text, `N` number and `E` a
@@ -15,13 +17,21 @@ import re
 import xml.etree.ElementTree as ET
 import zipfile
 
-MAX_UNCOMPRESSED_BYTES = 200 * 1024 * 1024   # an honest workbook is a few MB unpacked
-MAX_ZIP_MEMBERS = 5000
+from app.utils import file_worker
+from app.workbook import offline_fill
+from app.workbook.offline_fill import UnpacksTooLarge, unpack
+
+# ElementTree makes an object of 100 bytes or more for each XML element, so 10 MB of empty ones would take 240 MB.
+# A genuine mTool workbook has about 50,000 elements and 32 sheets.
+MAX_ELEMENTS = 1_000_000
+MAX_SHEETS = 250
+READ_SECONDS = 30
 
 Cells = dict[int, dict[str, tuple[str, str]]]
 
-# A taxonomy reference as mTool stores it: `<file>.xsd#<element id>`.
-TAXONOMY_HREF = re.compile(r"[A-Za-z0-9_.-]+\.xsd#([A-Za-z_][A-Za-z0-9_.-]*)")
+# A taxonomy reference as mTool stores it: `<file>.xsd#<element id>`. The first part starts the search only where a
+# name starts: from every letter of a long one, a cell of a million letters would take minutes.
+TAXONOMY_HREF = re.compile(r"(?<![A-Za-z0-9_.-])[A-Za-z0-9_.-]+\.xsd#([A-Za-z_][A-Za-z0-9_.-]*)")
 
 # Native MPERS sheet names differ from the template's. Accepted only when the
 # sheet carries its MPERS role marker (v1 `_MPERS_SHEET_NAMES`).
@@ -71,17 +81,18 @@ def _local(tag: str) -> str:
 
 
 def load_entries(path: str) -> dict[str, bytes]:
-    """Every zip member of the workbook, after checking its size limits."""
+    """Every zip member of the workbook, within its size limits."""
     try:
         with zipfile.ZipFile(path) as zf:
-            infos = zf.infolist()
-            if len(infos) > MAX_ZIP_MEMBERS or sum(i.file_size for i in infos) > MAX_UNCOMPRESSED_BYTES:
-                raise WorkbookUnreadable("This workbook is too large to read once unpacked.")
-            data = {i.filename: zf.read(i.filename) for i in infos}
+            data = {info.filename: payload for info, payload in unpack(zf)}
+    except UnpacksTooLarge as exc:
+        raise WorkbookUnreadable("This workbook is too large to read once unpacked.") from exc
     except (zipfile.BadZipFile, OSError, EOFError) as exc:
         raise WorkbookUnreadable("This file could not be read as an Excel workbook.") from exc
     if "xl/workbook.xml" not in data or "xl/_rels/workbook.xml.rels" not in data:
         raise WorkbookUnreadable("This file could not be read as an Excel workbook.")
+    if sum(payload.count(b"</") + payload.count(b"/>") for payload in data.values()) > MAX_ELEMENTS:
+        raise WorkbookUnreadable("This workbook is too large to read once unpacked.")
     return data
 
 
@@ -99,6 +110,12 @@ def sheet_paths(data: dict[str, bytes]) -> dict[str, str]:
         if target:
             out[el.get("name")] = target.lstrip("/") if target.startswith("/") else "xl/" + target
     return out
+
+
+def protected_cells(data: dict[str, bytes]) -> dict:
+    """What the workbook locks (`offline_fill.is_locked_input` reads it). Run in a file worker, as it goes through the
+    uploaded workbook's own XML."""
+    return offline_fill.protected_input_cells(data, sheet_paths(data))
 
 
 def shared_strings(data: dict[str, bytes]) -> list[str]:
@@ -141,13 +158,19 @@ def read_sheet_cells(sheet_xml: bytes, sst: list[str]) -> Cells:
     return rows
 
 
+@file_worker.in_worker(seconds=READ_SECONDS, refusals=(WorkbookUnreadable,), refuse_as=WorkbookUnreadable, slow=True)
 def read_workbook(path: str) -> tuple[dict[str, bytes], dict[str, Cells]]:
     """The zip members and every sheet's cells. Raises WorkbookUnreadable."""
     data = load_entries(path)
     try:
         sst = shared_strings(data)
+        paths = sheet_paths(data)
+        if len(paths) > MAX_SHEETS:
+            raise WorkbookUnreadable(f"This workbook has more than {MAX_SHEETS} sheets, so it cannot be read.")
+        if len(set(paths.values())) < len(paths):   # Excel never does this; each name would cost another reading
+            raise WorkbookUnreadable("This file could not be read as an Excel workbook.")
         return data, {name: read_sheet_cells(data[member], sst)
-                      for name, member in sheet_paths(data).items() if member in data}
+                      for name, member in paths.items() if member in data}
     except (ET.ParseError, KeyError, ValueError) as exc:
         raise WorkbookUnreadable("This file could not be read as an Excel workbook.") from exc
 

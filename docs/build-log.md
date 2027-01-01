@@ -1446,3 +1446,130 @@ Group filing has been read live.
 **Review:** one independent reviewer on the fixes, before the push. Three required findings, all fixed: the note was
 first found by its pages, which two notes often share; the Reviewer had lost the advice; and a table with no headings
 still took the first table's order.
+
+## Security audit and hardening (30 December 2026; branch `security-hardening`)
+
+The owner asked for a security audit against the usual attacks (OWASP), with the findings fixed. Six auditors
+each took one area: sign-in and permissions, uploaded files, injection and the browser, the AI agents,
+overload and races, and data and deployment. They found no way past the sign-in, no way for a person to become an
+admin, no script, SQL or path injection, and no key in the repository or its history. What they did find was
+mostly ways to freeze the server, and gaps in the sign-in.
+
+**Built**
+
+- **Sign-in.** A password is checked outside the database's write lock, a few at a time. Attempts are counted before
+  the check, per email and address, and per address across all emails. New passwords need 12 characters and are not
+  common ones. Changing a password ends every other session, a sign-in lasts 7 days at most, and an unused temporary
+  password 72 hours. Once an admin has chosen a password, the start-up admin settings only add
+  an admin whose email has never had an account, the way back in for a sole admin who forgot theirs.
+- **Requests.** `app/body_limit.py` limits what a request may send, and for how long. Changes asked for by another website
+  are refused. Bad input gets one plain sentence, never a crash or an echo. More browser protection headers.
+- **Uploaded files.** Parsing and drawing run in worker processes with a deadline and no secrets
+  (`app/utils/file_worker.py`), because a C library that hangs holds up everything in its process. Zip files are
+  measured by what they unpack to. Slow text patterns are gone.
+- **AI agents.** Text on a PDF page that nobody can see is not given to the page reader
+  (`app/documents/visible_text.py`), and hidden Word text is left out. One agent run may ask 20 page questions, and one
+  reply may bring in 30 pictures. An agent that changes a note's words clears the person's check on it.
+- **Records.** Sign-ins, lockouts and downloads are in the audit log. Tracebacks in the server log leave out the
+  error's own words, which can quote the document. Files the app writes are private to its account.
+
+**Decided on the way.** There is no lock on an email across all addresses: anyone could use it to lock a colleague
+out. White text in Word files stays, because it may sit on a dark cell. The reading version was not raised: the new
+text rule is part of the reading key only for pages that have text, so plain scans keep their stored readings.
+
+**Before the next Azure deploy:** `SESSION_SECRET` must have at least 32 characters, or the app does not start. Turn on
+"HTTPS Only" (`azure-deploy.md`). The commit and the state of the database copies moved from `/api/health` to
+`/api/admin/status`, for admins.
+
+**First review round** (four fresh reviewers and Gemini Neon). Nobody got in. They proved that the first version could
+still be frozen, and that some of its protections got in the way of ordinary use. Fixed:
+
+- A 10 KB PDF of slow pages used up the threads that check sign-ins. Waiting for a file worker now has threads of its
+  own, and a document is given up after five such pages. With the same file, other people's requests went from 7 to 20
+  seconds to 0.04.
+- A long name in a workbook cell made the search for SSM names run for minutes. It now takes one pass.
+- Confirming a setup read the starting workbook while nobody else could save. It is now read first.
+- "The server is busy" is no longer told as "this file is bad" (`file_worker.Busy` is not a `NotRead`), and background
+  jobs wait their turn instead of failing.
+- Hidden text is judged word by word, so half-page scans and unusual fonts keep their words.
+- A worker's memory limit follows the machine's memory, and a worker that has grown large is replaced.
+- One address can no longer hold every place in the password line, and a server error is not counted as a wrong password.
+- The upload limits and the reading of uploads have one home, `app/uploads.py`.
+
+Not taken: joining a fill's steps into one worker call (jobs now wait, which was the harm); keeping what a crashed
+worker prints (it can quote the document); a refused request filling the log (tried: it writes nothing); saved settings
+of the wrong kind (only a hand-edited database has them, and the limits check their own).
+
+
+**Second review round** (Codex and Gemini Neon, after the fixes above). Fixed:
+
+- Issuing the start-up admin's temporary password again left whoever was signed in with the old one signed in, free to
+  choose the new password. Setting a password now always ends the account's sessions, in `store.set_password`.
+- The investigating agent, the notes agent and the reviewer read a workbook on the thread that serves everyone. They no
+  longer do, and `file_worker.run` refuses to work there, so a new one is found by its first test.
+- All file workers together now share 70% of the machine's memory. Before, each could take half. There are two workers
+  under 4 GB.
+- A starting workbook replaced while its setup is being confirmed gets "confirm again" (409), instead of being read while
+  nobody else can save.
+- A filled workbook that fails its last check is deleted.
+
+Not taken: letting emails longer than 254 characters sign in (no real address is); a cap on open connections in the
+start command (it would turn everyone away, not only the attacker); caching the owner check before a save (a sign-in
+writes to the database, so it needs the check; paths outside `/api/` now skip it); accepting only known mTool templates
+(the owner's templates vary, so the app warns instead).
+
+Their last check of these fixes found two more, also fixed: a failed fill is recorded before its file is deleted, so a
+file that cannot be deleted never blocks the next fill; and a confirm checks that the starting workbook is still there.
+Not taken: a budget for a machine of 1 GB. The app needs 1.75 GB or more, the smallest paid Azure plan.
+
+**From the pull request's reviews** (Greptile and Codex). Planning a fill's report fields, and finding what a workbook locks for
+the investigating agent, still went through the uploaded file's XML in the server's own process. Both now happen in a worker, and a
+test fails when anything in a fill parses the file in the server. Word and Excel files whose XML defines entities or
+default attributes are refused, because a few MB of them can become gigabytes. A drawing (.svg) may name plain text, as drawing
+programs do, but what the names become counts toward the size limit, because a workbook can call an .svg a sheet. A drawing that
+gives default attributes, as some very old ones do, is still refused: a known limit. Not taken: treating hidden Word styles that
+are based on each other as cancelling out. Word 16.115 was asked for each case and does what the app does.
+
+**Libraries with published security holes** (owner agreed, 30 December 2026). These seven now differ from v1's versions: anyio 4.14.2,
+urllib3 2.8.1, soupsieve 4.1.6, pytest 9.0.3, vite 6.4.6, vitest 4.1.12 and jsdom 27.0.1 (for parse5 8.1.1). Check a library's own
+GitHub advisories as well as osv.dev, which had not yet listed nine of soupsieve's. The newer jsdom hides every popover but
+cannot open one, so the test setup shows an opened one.
+
+Still open in anyio: GHSA-g36m-r6gw-cj73 (a program path run through the shell) and GHSA-rj4j-hmqp-rh3q (a link that
+changes another file's access). Both are fixed only in 4.17.0, released the day before and changing worker threads. The
+app starts no program and opens no Unix socket through anyio, and never uses the parts of pydantic-ai and anthropic that
+start programs.
+
+**The server's libraries** (owner agreed, 30 December 2026). Seven more had advisories on their own GitHub pages that osv.dev does not
+list: fastapi 0.163.2, starlette 1.11.2, python-multipart 0.0.37, truststore 0.10.5, httpx2 2.18.4, pydantic 2.14.2 and
+pydantic-ai 2.80.0. They cannot install without openai 3.50.0, genai-prices 0.2.4, typing_extensions 4.16.0,
+typing-inspection 0.4.4, httpcore2, pydantic_core and pydantic-graph, so those moved too. Two of the holes were real here: one
+request from a signed-in person could freeze the server, and on Windows and Mac several AI connections opened at once could switch
+off certificate checks.
+
+- openai now refuses an httpx time limit, so both providers take an httpx2 one.
+- `app.routes` no longer lists the routers' routes. The test that every route needs a sign-in would have checked 4 of 123
+  and passed. Tests walk `every_route` in `tests/conftest.py`, which fails when there are too few.
+- Requests to the AI services were compared between the versions with a stand-in service. They are the same but for two
+  things. Claude's ask for a summary of its thinking. And when an answer is sent back to be done again, PydanticAI now adds
+  a system message in mid-conversation, saying that text in a document has no authority. GPT and Claude on the gateway
+  both get it; only a run there in which an answer is sent back can show that the gateway takes it. For Claude directly
+  it goes before the fixed instructions, so that run pays once more to cache them. All 1,095 kept conversations still open.
+
+lxml and python-dotenv have advisories too, in parts the app does not use.
+
+**Checking the gateway** (30 December 2026). `scripts/check_gateway.py` has a step 3: the app's own agent on the gateway, with its
+first answer sent back. It fails when the gateway refuses a system message in mid-conversation. The steps for the company
+machine are in `docs/gateway-check.md`. If the answer sent back is what fails, set `supports_inline_system_prompts`
+to False in the model's profile (`app/models/factory.py`): PydanticAI then sends that text with the opening system messages.
+
+**Pull request review (Greptile, 2 January 2027):** two of three findings fixed. Signing out while a new password was being
+checked no longer ends in a fresh session, and the browser tests' `ws` moved to 8.23.4, which has no known holes. Not
+taken: leaving an admin's reset alone when the start-up settings issue a password again. That happens only while no admin
+has a password of their own, and is then the one way back in.
+
+**Gemini's review (2 January 2027):** five findings. Fixed: the notes stage's last step now waits for a file worker in the
+threads kept for that. Not taken: false crash reports for requests that are too large (sent, and nothing was logged); a
+Word style without an id that hides text (tried: such a file is refused as unreadable); keeping the upload limits in
+memory (one small read). For later: a large upload is held in memory several times on its way to a worker, where passing
+the file's path would do.

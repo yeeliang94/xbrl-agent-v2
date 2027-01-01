@@ -215,7 +215,7 @@ def test_a_field_too_long_for_mtool_is_a_needs_you_item(client, monkeypatch):
     note = place(run_id, PPE)
     monkeypatch.setattr(fit, "EXCEL_CELL_CHAR_LIMIT", 100)
     from app.notes import field_text
-    field_text._KEPT.clear()
+    monkeypatch.setattr(field_text, "_KEPT", type(field_text._KEPT)())   # no text kept under the small limit outlives this test
     found = [i for i in client.get(f"/api/runs/{run_id}/needs-you").json()["items"] if i["kind"] == "note_too_long"]
     assert [(i["note_id"], i["node_uuid"], i["title"]) for i in found] == [
         (note["id"], "test-ppe", "Disclosure of property, plant and equipment")]

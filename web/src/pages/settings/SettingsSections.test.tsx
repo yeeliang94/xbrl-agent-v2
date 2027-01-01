@@ -215,6 +215,9 @@ describe("Audit log", () => {
   });
   const people = [{ email: mira.email, name: mira.name }, { email: odell.email, name: odell.name }];
   const events = [
+    entry(12, { action: "sign_in_locked", actor_email: "unknown", actor_name: "", target: "203.0.113.7", target_name: "", detail: { address: "203.0.113.7" } }),
+    entry(11, { action: "sign_in", target: mira.email, target_name: mira.name, detail: { address: "203.0.113.7" } }),
+    entry(10, { action: "records_logs_downloaded", target: "Server logs", target_name: "", detail: null }),
     entry(9, { action: "setting_changed", target: "login.max_attempts", target_name: "", detail: { setting: "Attempts before lockout", from: "5", to: "10" } }),
     entry(8, { action: "drafts_cleared", target: "2 runs", target_name: "", detail: null }),
     entry(7, { action: "issue_closed", target: "11", target_name: "", detail: null }),
@@ -225,10 +228,13 @@ describe("Audit log", () => {
   ];
 
   it("lists what was done in plain words, newest first as the server sends it", async () => {
-    show(mira, "Audit log", { "GET /api/admin/audit": { body: { events, total: 7, has_more: false, people } } });
+    show(mira, "Audit log", { "GET /api/admin/audit": { body: { events, total: 10, has_more: false, people } } });
     await screen.findByText("Changed setting");
     const rows = screen.getAllByRole("row").slice(1).map((r) => within(r).getAllByRole("cell").slice(1).map((c) => c.textContent));
     expect(rows).toEqual([
+      ["Unknown", "Locked out of sign-in", "From 203.0.113.7"],
+      ["Mira Quillfeather", "Signed in", "From 203.0.113.7"],
+      ["Mira Quillfeather", "Downloaded server logs", ""],
       ["Mira Quillfeather", "Changed setting", "Attempts before lockout: 5 to 10"],
       ["Mira Quillfeather", "Cleared abandoned drafts", "2 runs"],
       ["Mira Quillfeather", "Closed issue", "Issue 11"],
@@ -237,7 +243,7 @@ describe("Audit log", () => {
       ["Mira Quillfeather", "Run archived", "12"],
       ["Mira Quillfeather", "Added user", "Wren Dapplemoor, user"],
     ]);
-    expect(screen.getByText("1–7 of 7")).toBeInTheDocument();
+    expect(screen.getByText("1–10 of 10")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Previous" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Next" })).toBeNull();
   });

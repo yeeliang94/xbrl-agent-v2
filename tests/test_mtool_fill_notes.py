@@ -10,6 +10,7 @@ from app.filing.fill import fill_workbook
 from app.filing.identify import identify
 from app.filing.notes import plan_notes
 from app.notes import field_text, store
+from app.utils import file_worker
 from app.workbook.mtool_layout import index_taxonomy
 from app.workbook.offline_fill import read_note_payloads, wrap_footnote_html
 from app.workbook.xlsx_cells import read_workbook
@@ -106,6 +107,7 @@ def test_patcher_errors_are_kept_as_detail_and_a_note_key_held_twice_is_not_writ
         report["errors"].append({"key": key, "rows": [4, 9], "error": f"duplicate note key {key} on rows [4, 9]"})
         return report
 
+    monkeypatch.setattr(file_worker, "IN_WORKER", True)      # so the stand-in below is the one called
     monkeypatch.setattr(offline_fill, "fill_workbook", numbers_with_an_error)
     monkeypatch.setattr(offline_fill, "fill_footnotes", notes_with_a_key_held_twice)
     with caplog.at_level(logging.WARNING):

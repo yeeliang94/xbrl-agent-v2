@@ -8,7 +8,7 @@ from __future__ import annotations
 import re
 import sqlite3
 from dataclasses import dataclass, field
-from typing import Optional
+from typing import Iterable, Optional
 
 from app.catalog.parser import derive_template_id
 from app.catalog.statements import StatementType, numeric_note_path, template_path
@@ -78,14 +78,20 @@ def run_family(conn: sqlite3.Connection, run_id: int) -> Optional[RunFamily]:
         # Still being read: setup has not chosen the standard or level, so the
         # run has no templates yet.
         return RunFamily(run_id, "", "", bool(run["first_statements"]))
-    family = RunFamily(run_id, run["standard"].lower(), run["level"].lower(), bool(run["first_statements"]))
     # A statement switched off at setup has no template: nothing is extracted or checked for it.
-    for row in conn.execute("SELECT statement, variant FROM run_statements WHERE run_id = ? AND included = 1",
-                            (run_id,)):
-        statement = StatementType(row["statement"])
-        family.variants[statement] = row["variant"]
+    return family_of(run_id, run["standard"], run["level"], bool(run["first_statements"]), conn.execute(
+        "SELECT statement, variant FROM run_statements WHERE run_id = ? AND included = 1", (run_id,)))
+
+
+def family_of(run_id: int, standard: str, level: str, first_statements: bool,
+              statements: Iterable[tuple[str, str]]) -> RunFamily:
+    """The family for a setup, saved or about to be: `statements` are its (statement, layout) pairs."""
+    family = RunFamily(run_id, standard.lower(), level.lower(), first_statements)
+    for name, variant in statements:
+        statement = StatementType(name)
+        family.variants[statement] = variant
         try:
-            path = template_path(statement, row["variant"], family.level, family.standard)
+            path = template_path(statement, variant, family.level, family.standard)
         except (ValueError, KeyError):
             continue  # NotPrepared or a layout this standard does not have
         family.template_ids[statement] = derive_template_id(path)

@@ -45,6 +45,7 @@ from pydantic import BaseModel, Field
 
 from app.reading import closer_look, part_read
 from app.reading.content import TURN_FOR_TEXT_TOP, PageContent, TextTop, blank_page
+from app.utils import file_worker
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
 from app.utils.paths import output_dir
@@ -155,7 +156,7 @@ async def _checked_turn(agent, model_id: str, pdf_path: str, page: int, total: i
     spec = loop.AgentSpec(name=SOURCE, model_id=model_id, instructions=CHECK_INSTRUCTIONS, output_type=UprightCheck,
                           retries=1, thinking=THINKING, cache_history=False)
     checker, _ = loop.build_agent(spec, agent.model)
-    png = await asyncio.to_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
+    png = await file_worker.in_thread(pdf_viewer.render_page_png, pdf_path, page, cap=CHECK_DPI, rotate=turn)
     with capture_run_messages() as messages:   # its own context: the page's keeps only the transcription
         try:
             run = await asyncio.wait_for(checker.run([f"PDF page {page} of {total}, turned {turn} degrees clockwise.",
@@ -285,9 +286,11 @@ async def _check_turn(agent, model_id: str, pdf_path: str, page: int, total: int
 
 
 _WITH_TEXT_LAYER = (
-    "\n\nThis page also has an embedded PDF text layer below. Take exact words and figures from it where it is "
-    "clear; check it against the picture, and add what only the eye sees (stamps, signatures, handwriting, "
-    "layout, rules). Record any disagreement between text and picture in uncertain.\n----\n{text}\n----"
+    "\n\nThis page also has an embedded PDF text layer below. The picture is the authority, because it is what a "
+    "person reading the report sees. The text layer only helps you spell exactly the words and figures the picture "
+    "shows. Add what only the eye sees (stamps, signatures, handwriting, layout, rules). Leave out words and figures "
+    "that are in the text layer but cannot be seen in the picture, and name them in uncertain, with any other "
+    "disagreement between the two.\n----\n{text}\n----"
 )
 
 
@@ -296,7 +299,8 @@ def reading_key(model_id: str, jpg: bytes, text_layer: str) -> str:
     digest = hashlib.sha256(f"{READING_VERSION}|{model_id}|{THINKING}|{INSTRUCTIONS}|{CHECK_INSTRUCTIONS}|"
                             f"{closer_look.fingerprint()}".encode())
     digest.update(jpg)
-    digest.update((text_layer or "").encode())
+    if text_layer:   # how the text is used counts only where there is some, so a plain scan keeps its reading
+        digest.update(f"{_WITH_TEXT_LAYER}{text_layer}".encode())
     return digest.hexdigest()
 
 
@@ -313,7 +317,7 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
     log = loop.CallLog(run_id, SOURCE, model_id, page=page, on_wait=on_wait)
     with loop.recording(log), capture_run_messages() as messages:
         try:
-            blank, jpg, text_layer = await asyncio.to_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
+            blank, jpg, text_layer = await file_worker.in_thread(pdf_viewer.render_page_for_reading, pdf_path, page)
             if blank:
                 logger.info("Run %s page %s: blank, no model call.", run_id, page)
                 return PageResult(page, content=blank_page(), blank=True)
@@ -358,6 +362,12 @@ async def transcribe_page(agent, model_id: str, pdf_path: str, page: int, total:
         except (asyncio.TimeoutError, resilience.CallTookTooLong):
             result.error = "The model took too long to read this page."
             result.error_detail = f"No answer within {PAGE_TIMEOUT_SECONDS:g} seconds."
+        except (file_worker.NotRead, file_worker.Busy) as exc:
+            result.error = ("This page took too long to draw, so it was not read."
+                            if isinstance(exc, file_worker.TookTooLong) else
+                            "This page could not be drawn, so it was not read.")
+            result.error_detail = f"{type(exc).__name__}: {exc}"
+            logger.warning("Run %s page %s could not be drawn (%s).", run_id, page, type(exc).__name__)
         except UnexpectedModelBehavior as exc:
             result.error = "The model's answer for this page was malformed twice, so the page was not read."
             result.error_detail = mask(f"{type(exc).__name__}: {exc}")

@@ -6,11 +6,14 @@ through the copies saved on /home, so these tests check what a restart brings ba
 """
 from __future__ import annotations
 
+import asyncio
 import gzip
 import logging
 import shutil
 import sqlite3
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -337,8 +340,8 @@ def test_azure_start_up_restores_first_claims_last_and_survives_a_new_container(
     monkeypatch.setenv("BOOTSTRAP_ADMIN_PASSWORD", PASSWORD)
 
     with TestClient(create_app(start_worker=False)) as client:
-        health = client.get("/api/health").json()
-        assert health["database_copy"]["saving"] is True
+        assert client.get("/api/health").json().keys() == {"status", "version"}
+        assert copies.status()["saving"] is True
         assert copies.read_owner(folder) != "previous"
     assert copies.status() is None   # stopped at shut-down, after one last copy
     assert any(copies.read_owner(folder) in p.name for p in _saved(folder))
@@ -419,3 +422,21 @@ def test_azure_refuses_to_confirm_a_write_when_the_copy_fails(tmp_path, monkeypa
         assert response.status_code == 503
         assert "Reload and check" in response.json()["detail"]
         assert client.get("/api/health").status_code == 200
+
+
+def test_saves_waiting_for_a_copy_leave_the_servers_threads_free(monkeypatch):
+    """Sign-in checks share the server's threads, so a slow copy must not use them up."""
+    release = threading.Event()
+    monkeypatch.setattr(copies, "confirm_write", lambda: release.wait(10))
+
+    async def busy_server():
+        asyncio.get_running_loop().set_default_executor(ThreadPoolExecutor(max_workers=2))
+        waiting = [asyncio.create_task(copies.write_confirmed()) for _ in range(8)]
+        await asyncio.sleep(0.05)
+        try:
+            return await asyncio.wait_for(asyncio.to_thread(lambda: "signed in"), timeout=3)
+        finally:
+            release.set()
+            await asyncio.gather(*waiting)
+
+    assert asyncio.run(busy_server()) == "signed in"

@@ -14,6 +14,7 @@ from pydantic_ai import ModelRetry, RunContext
 from app import db
 from app.filing.investigate import store
 from app.runs.events import add_event, clean_note
+from app.utils.file_worker import Busy, NotRead
 from app.workbook.toolkit import compare as compare_script
 from app.workbook.toolkit import find as find_script
 from app.workbook.toolkit import identify as identify_script
@@ -21,6 +22,7 @@ from app.workbook.toolkit import list_rows as list_script
 from app.workbook.toolkit import read as read_script
 from app.workbook.toolkit import trial_fill as trial_script
 from app.workbook.toolkit.book import Book, NotFound, describe, parse_ref, row_label
+from app.workbook.xlsx_cells import WorkbookUnreadable
 
 logger = logging.getLogger(__name__)
 
@@ -79,7 +81,7 @@ def figure_line(fid: str, line: dict) -> str:
 def _do(work):
     try:
         return work()
-    except NotFound as exc:
+    except (NotFound, NotRead, Busy, WorkbookUnreadable) as exc:   # each says in one sentence what went wrong
         return str(exc)
 
 
@@ -89,7 +91,7 @@ def identify_template(ctx: RunContext[InvestigateDeps], note: Optional[str] = No
     """Which known template this is, or why it is not one.
     `note`: one plain sentence for the person following the run: what you are doing and why."""
     _said(ctx.deps, note)
-    return identify_script.run(ctx.deps.book)
+    return _do(lambda: identify_script.run(ctx.deps.book))
 
 
 def list_rows(ctx: RunContext[InvestigateDeps], sheet: Optional[str] = None, start: int = 1, rows: int = 60,
@@ -111,7 +113,7 @@ def find_rows(ctx: RunContext[InvestigateDeps], words: list[str], sheet: Optiona
 def read_cells(ctx: RunContext[InvestigateDeps], cells: list[str], note: Optional[str] = None) -> str:
     """What cells such as SOFP-CuNonCu!E30 hold, and whether the template locks them. `note`: one plain sentence."""
     _said(ctx.deps, note)
-    return read_script.run(ctx.deps.book, cells)
+    return _do(lambda: read_script.run(ctx.deps.book, cells))
 
 
 class TrialWrite(BaseModel):
@@ -130,7 +132,7 @@ def trial_fill(ctx: RunContext[InvestigateDeps], writes: list[TrialWrite], note:
             out.append(f"{w.figure}: there is no figure with that id and a value; show_figures lists them.")
         else:
             doc.append((w.cell, float(line["value"])))
-    return "\n".join(out + ([trial_script.run(deps.book, doc)] if doc else []))
+    return "\n".join(out + ([_do(lambda: trial_script.run(deps.book, doc))] if doc else []))
 
 
 def compare_with_filled(ctx: RunContext[InvestigateDeps], sheet: Optional[str] = None,
@@ -221,7 +223,7 @@ def propose_places(ctx: RunContext[InvestigateDeps], places: list[Place], note: 
                 continue
             sheet, row, col = parse_ref(p.cell)
             sheet = deps.book.sheet_name(sheet)
-        except NotFound as exc:
+        except (NotFound, NotRead, Busy, WorkbookUnreadable) as exc:
             out.append(f"{fid}: not proposed. {exc}")
             continue
         with db.connect(immediate=True) as conn:

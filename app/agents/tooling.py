@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import json
 import logging
-import traceback
 from typing import Any, Optional, Sequence
 
 from pydantic import ValidationError
@@ -24,6 +23,7 @@ from pydantic_ai.capabilities import Hooks
 from pydantic_ai.exceptions import ModelRetry
 
 from app.agents import file_tools, pages
+from app.records.server_log import safe_traceback
 
 logger = logging.getLogger(__name__)
 
@@ -123,13 +123,6 @@ def _refusal(tool: str, error: Exception) -> str:
         return f"{tool}: refused"
     where = [f"{'.'.join(map(str, e['loc']))} {e['type']}" for e in error.errors(include_input=False)[:3]]
     return f"{tool}: {'; '.join(where)}"
-
-
-def safe_traceback(exc: BaseException) -> str:
-    """Stack frames and exception type without the message text, so server logs keep a full
-    traceback while document text stays out of the log (AGENTS.md, Record everything)."""
-    frames = "".join(traceback.format_tb(exc.__traceback__))
-    return f"{frames}{type(exc).__name__} (message kept in run transcript)"
 
 
 def hooks(agent_name: str, tool_errors: list[str], refused_calls: Optional[list[str]] = None) -> Hooks:

@@ -79,16 +79,22 @@ def run_event(run_id: int, event_id: int, user: User = Depends(current_user)):
 def confirm_setup(run_id: int, body: Any = Body(None), user: User = Depends(current_user)):
     from app.documents import store as documents
 
-    with db.connect(immediate=True) as conn:
-        try:
-            run = store.open_run(conn, run_id, user)
-            _, page_count = documents.pdf_path(conn, run_id)
-            company = setup.confirm(conn, run, body, page_count, user.email)
-        except (store.RunNotFound, documents.NoDocument) as exc:
-            return _not_found(str(exc))
-        except setup.SetupRefused as exc:
-            return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
-        return {"run": run_dicts(conn, [store.run_row(conn, run_id)])[0], "company": company}
+    def ready(conn):
+        return store.open_run(conn, run_id, user), documents.pdf_path(conn, run_id)[1]
+
+    try:
+        with db.connect() as conn:
+            run, page_count = ready(conn)
+            ahead = setup.read_ahead(conn, run, body, page_count)
+        with db.connect(immediate=True) as conn:
+            run, page_count = ready(conn)
+            company = setup.confirm(conn, run, body, page_count, user.email, ahead)
+            confirmed = run_dicts(conn, [store.run_row(conn, run_id)])[0]
+    except (store.RunNotFound, documents.NoDocument) as exc:
+        return _not_found(str(exc))
+    except setup.SetupRefused as exc:
+        return JSONResponse(status_code=exc.status, content={"detail": str(exc)})
+    return {"run": confirmed, "company": company}
 
 
 @router.get("/runs/{run_id}/deletion")

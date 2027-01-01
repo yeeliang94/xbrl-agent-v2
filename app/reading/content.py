@@ -45,9 +45,29 @@ def clean_text(text: str) -> str:
     return re.sub(r"[ \t]+", " ", text).strip()
 
 
-def _span(value: Optional[str]) -> int:
+MAX_SPAN = 100
+MAX_TABLE_CELLS = 20_000       # merged cells counted by the places they cover; a dense page has under 1,000
+
+
+def _whole_number(value: Optional[str]) -> bool:
+    """Digits 0 to 9 only: other scripts' digits pass `isdecimal`, and their zeros are not stripped as zeros."""
+    return bool(value) and value.isascii() and value.isdecimal() and bool(value.strip("0"))
+
+
+def cell_span(value: Optional[str]) -> int:
     """How many rows or columns a cell covers. No statement or note is 100 wide, so a wild number stops there."""
-    return min(int(value), 100) if (value or "").isdigit() and int(value) else 1
+    if not _whole_number(value):
+        return 1
+    digits = value.lstrip("0")
+    return MAX_SPAN if len(digits) > 3 else min(int(digits), MAX_SPAN)
+
+
+def too_many_cells(spans: list[list[tuple[int, int]]]) -> bool:
+    """Whether a table given as each row's (rowspan, colspan) pairs takes more than `MAX_TABLE_CELLS` places once
+    its merged cells are split and its short rows filled out."""
+    covered = sum(down * across for row in spans for down, across in row)
+    widest = max((sum(across for _, across in row) for row in spans), default=0)
+    return max(covered, widest * len(spans)) > MAX_TABLE_CELLS
 
 
 class _TableReader(HTMLParser):
@@ -86,14 +106,14 @@ class _TableReader(HTMLParser):
             if not self.stack or self.stack[-1] != "tr":
                 self.problems.append(f"Each <{tag}> must sit directly inside a <tr>.")
             self._cell = []
-            self._span = tuple(_span(dict(attrs).get(name)) for name in ("rowspan", "colspan"))
+            self._span = tuple(cell_span(dict(attrs).get(name)) for name in ("rowspan", "colspan"))
         kept = []
         for name, value in attrs:
             if name in _CELL_ATTRS and tag in ("td", "th"):
-                if not (value or "").isdigit() or int(value) < 1:
+                if not _whole_number(value):
                     self.problems.append(f"{name} must be a whole number of 1 or more, not {value!r}.")
                     continue
-                kept.append(f' {name}="{int(value)}"')
+                kept.append(f' {name}="{cell_span(value)}"')
         self.stack.append(tag)
         self.out.append(f"<{tag}{''.join(kept)}>")
 
@@ -131,6 +151,9 @@ def read_table(html: str) -> tuple[str, list[list[str]], list[str]]:
         problems.append("Each table block must hold exactly one <table>.")
     if not reader.rows:
         problems.append("A table needs at least one <tr> row.")
+    if too_many_cells(reader.spans):
+        problems.append(f"This table covers more than {MAX_TABLE_CELLS:,} cells once its merged cells are counted, so "
+                        "give each rowspan and colspan as printed.")
     return "".join(reader.out), reader.rows, problems
 
 

@@ -219,6 +219,8 @@ async def test_an_unexpected_error_stops_every_page_before_the_stage_fails(monke
         started.append(page)
         if page != 1:
             await asyncio.sleep(30)          # still reading when page 1 fails to save
+        while len(started) < 3:              # each page is drawn in a process of its own, so in any order
+            await asyncio.sleep(0.01)
         return fakes.transcriber().function(messages, info)
 
     def broken_save(*args, **kwargs):

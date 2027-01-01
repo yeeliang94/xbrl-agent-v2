@@ -21,6 +21,7 @@ from app.filing import receipts, starting_fill
 from app.filing.fill import FillError, fill_workbook
 from app.jobs import worker
 from app.starting import store as starting
+from app.utils import file_worker
 from app.workbook import report_cells
 from app.workbook.xlsx_cells import load_entries, read_workbook, sheet_paths
 from tests.conftest import OWNER, login, make_run
@@ -166,6 +167,7 @@ def test_a_tampered_imported_cell_refuses_release(tmp_path, monkeypatch):
         _set_cell(type(path)(output), cell[(OTHER_PPE, "PY")], "<v>901</v>")
         return result
 
+    monkeypatch.setattr(file_worker, "IN_WORKER", True)      # so the stand-in below is the one called
     monkeypatch.setattr(report_cells, "fill_report_fields", tampering)
     out = tmp_path / "filled.xlsx"
     with pytest.raises(FillError, match="A figure imported from the starting workbook changed during the fill"):
@@ -209,9 +211,9 @@ def test_a_starting_workbook_changed_on_disk_is_refused(tmp_path):
 
 
 async def test_the_route_fills_the_starting_workbook_without_an_upload(client, tmp_path):
-    path, _cell = _last_year(tmp_path, [(OTHER_PPE, "PY", 900)])
+    path, _cell = await file_worker.in_thread(_last_year, tmp_path, [(OTHER_PPE, "PY", 900)])
     run = make_run([("SOFP", "CuNonCu")])
-    _import(run, path)
+    await file_worker.in_thread(_import, run, path)
     with db.connect() as conn:
         conn.execute("UPDATE runs SET status = 'in_review' WHERE id = ?", (run,))
     assert login(client, OWNER).status_code == 200

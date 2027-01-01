@@ -18,6 +18,8 @@ if (dom) {
 import { configure } from "@testing-library/dom";
 // A popover the app has opened carries data-open (the toast), so its text can be read.
 configure({ defaultIgnore: "script, style, [popover]:not([data-open]), [popover]:not([data-open]) *" });
+// jsdom hides every popover but cannot open one, so an opened one is shown here as the browser would.
+document.head.append(Object.assign(document.createElement("style"), { textContent: "[popover][data-open] { display: block !important; }" }));
 
 // jsdom has no dialog methods. This stands in for what the browser does with showModal(): open, start on
 // the first field or button, close on Escape (a close request, with its cancel event) and give focus back

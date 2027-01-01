@@ -3,6 +3,8 @@ enterprise machine. Adapted from the Document Agent's `proxy_check.py`.
 
 It sends only a tiny made-up input (the numbers 41 and 1) and prints PASS or
 FAIL per step, then a short summary. No document data is used or printed.
+It exits with 0 only when every step the app depends on passed. A copy without the
+app checks only steps 1, 1b and 2, and says so.
 
   Windows:      venv\\Scripts\\python.exe scripts\\check_gateway.py
   macOS/Linux:  venv/bin/python scripts/check_gateway.py
@@ -18,29 +20,40 @@ Steps:
      cache breakpoint after the instructions. The app works without them (it drops
      both if the gateway refuses), but pages and agent steps cost more
   2  one Claude call (OpenAI-style chat)
+  3  the app's own GPT agent, whose first answer is sent back to be done again. PydanticAI
+     then puts a system message in mid-conversation, which a gateway may refuse
+  3b the same with Claude
   A  a sandbox the app creates: create, upload, run code, list, download, delete
   B  an automatic sandbox: upload through the Files interface, run code with
      the file attached, download the result
 
-Standard library and the `openai` package only. `truststore` is used when
+Standard library and the `openai` package only, but for step 3, which is skipped where the
+app is missing. `truststore` is used when
 installed (it is in the app's environment) so the Windows certificate store,
 which holds the company's certificates, is trusted.
 """
 from __future__ import annotations
 
 import argparse
+import asyncio
+import logging
 import os
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from openai import OpenAI
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(PROJECT_ROOT))
 RESULTS: list[tuple[str, bool | None, str]] = []  # ok is None: not tried
 # Per optional-settings step that failed: whether the app's fallback would drop the setting and carry on.
 REFUSAL_HANDLED: dict[str, bool] = {}
 SAMPLE = b"label,value\nsample,41\n"  # made up; no document data
 EXPECTED = "42"
+# What docs/gateway-check.md asks for. The last two need the app, so a copy of this script on its own leaves them out.
+NEEDED = ("1", "1b", "2")
+NEEDED_WITH_APP = ("3", "3b")
 # Copied on purpose from app/models/factory.py (Luna and Terra settings): this script travels alone.
 APP_GPT_EXTRAS = {
     # "context": what PydanticAI adds by itself for these models.
@@ -56,8 +69,19 @@ def record(step: str, ok: bool | None, detail: str = "") -> None:
 
 
 def failed(step: str, error: Exception) -> None:
-    # The error type and message only: never a request or response body.
-    record(step, False, f"{type(error).__name__}: {str(error)[:300]}")
+    # A gateway's message can quote the key or its own address, and these lines are sent on.
+    record(step, False, f"{type(error).__name__}: {masked(str(error))[:300]}")
+
+
+def masked(text: str) -> str:
+    try:
+        from app.utils.masking import mask
+    except Exception:  # noqa: BLE001 - this script may travel without the app
+        address = os.environ.get("LLM_PROXY_URL", "").strip()
+        for secret in (gateway_key(), address, urlsplit(address).hostname):
+            text = text.replace(secret, "[masked]") if secret else text
+        return text
+    return mask(text)
 
 
 def load_env_file() -> None:
@@ -76,6 +100,7 @@ def load_env_file() -> None:
 
 
 def prepare_console_and_network() -> None:
+    logging.disable(logging.CRITICAL)   # the app's own log lines are not masked here; each step reports itself
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(errors="replace")
@@ -163,7 +188,6 @@ def check_gpt_cache_settings(client: OpenAI, model: str) -> None:
 
 def app_recovers(error: Exception, settings: dict) -> bool:
     """Whether the app's fallback (app/agents/resilience.py) would see this as a refusal and carry on."""
-    sys.path.insert(0, str(PROJECT_ROOT))
     try:
         from app.agents.resilience import refused_group
     except Exception:  # noqa: BLE001 - this script may travel without the app
@@ -182,6 +206,33 @@ def check_claude(client: OpenAI, model: str) -> None:
         record(step, bool(text), "answered" if text else "empty answer")
     except Exception as error:  # noqa: BLE001
         failed(step, error)
+
+
+def check_sent_back(step: str, model: str) -> None:
+    step = f"{step:<2} {model}: the app's agent, with its first answer sent back"
+    try:
+        from app.agents import loop, resilience   # first: it keeps the library's own banner off the console
+        from pydantic_ai import ModelRetry
+    except Exception as error:  # noqa: BLE001 - this script may travel without the app
+        record(step, None, f"not tried: the app could not be loaded ({type(error).__name__})")
+        return
+    answers: list[str] = []
+
+    def send_the_first_back(answer: str) -> str:
+        answers.append(answer)
+        if len(answers) == 1:
+            raise ModelRetry("Reply with the single word: done")
+        return answer
+
+    try:
+        resilience.MAX_CALLS = 1   # one call at a time, so the app's settings database is not needed
+        spec = loop.AgentSpec(name="check-gateway", model_id=model, instructions="Answer in one word.",
+                              thinking="low", output_validator=send_the_first_back)
+        agent, _ = loop.build_agent(spec, cache_key="check-gateway")
+        asyncio.run(agent.run("Reply with the single word: ready"))
+        record(step, True, "accepted")
+    except Exception as error:  # noqa: BLE001
+        failed(step if answers else f"{step} (the first call already failed)", error)
 
 
 def download_result(client: OpenAI, container_id: str) -> str | None:
@@ -293,13 +344,23 @@ def summary() -> int:
                 "failed in a way the app does not recover from: send this line back")
     print(f"  GPT cache settings:            {optional('1c')}")
     print(f"  Claude call:                   {'works' if '2' in passed else 'does not work'}")
+    def sent_back(step: str) -> str:
+        tried = [ok for name, ok, _ in RESULTS if name.split()[0] == step]
+        return "not tried" if tried in ([], [None]) else "works" if tried[0] else "does not work: send this back"
+    print(f"  GPT answer sent back:          {sent_back('3')}")
+    print(f"  Claude answer sent back:       {sent_back('3b')}")
     app_creates = {"A1", "A2", "A3", "A4", "A5"} <= passed
     print(f"  Sandbox, the app creates it:   {'works' if app_creates else 'does not work'}")
     automatic = {"B1", "B2"} <= passed
     files_out = "files come back" if "B3" in passed else "files do not come back"
     print(f"  Sandbox, automatic:            {('works, ' + files_out) if automatic else 'does not work'}")
+    tried = {step.split()[0] for step, ok, _ in RESULTS if ok is not None}
+    with_app = (PROJECT_ROOT / "app").is_dir() or not tried.isdisjoint(NEEDED_WITH_APP)
+    missing = [step for step in NEEDED + (NEEDED_WITH_APP if with_app else ()) if step not in passed]
+    print(f"\nResult: {'FAIL, see step ' + ', '.join(missing) if missing else 'PASS'}"
+          + ("" if with_app else " (steps 3 and 3b were left out: the app is not beside this script)"))
     print("Send these lines back. FAIL lines carry the reason. They hold no document data.")
-    return 0 if {"1", "1b"} <= passed else 1
+    return 1 if missing else 0
 
 
 def main() -> int:
@@ -330,6 +391,8 @@ def main() -> int:
     check_gpt_app_settings(client, args.gpt_model)
     check_gpt_cache_settings(client, args.gpt_model)
     check_claude(client, args.claude_model)
+    check_sent_back("3", args.gpt_model)
+    check_sent_back("3b", args.claude_model)
     print("\nSandbox, the app creates it")
     part_a(client, args.gpt_model, args.model_on_create)
     print("\nSandbox, automatic")

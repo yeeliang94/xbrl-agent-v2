@@ -6,7 +6,8 @@ drawing places, with the cell each picture's top-left corner sits on. A
 statement pasted into a sheet as a picture is then drawn in the reading copy
 rather than lost. A picture in a format the reading copy cannot draw (such as
 EMF) is kept without its data, so the reading copy says a picture is missing
-there instead of leaving it out unseen.
+there instead of leaving it out unseen, and so is one with too many pixels.
+A picture placed many times, such as a logo, is read once.
 """
 from __future__ import annotations
 
@@ -18,7 +19,7 @@ from dataclasses import dataclass
 from lxml import etree
 from openpyxl.utils import get_column_letter
 
-from app.documents.reading_copy import picture_format
+from app.documents.reading_copy import TOO_LARGE, picture_format, too_large
 
 _KINDS = {".png": "png", ".jpg": "jpg", ".jpeg": "jpg", ".gif": "gif", ".bmp": "bmp"}
 _PARSER = etree.XMLParser(resolve_entities=False, no_network=True, huge_tree=False)
@@ -58,9 +59,10 @@ def _cell(anchor) -> str:
     if start is None:
         return ""
     col, row = start.findtext(f"{{{_XDR}}}col"), start.findtext(f"{{{_XDR}}}row")
-    if not (col or "").isdigit() or not (row or "").isdigit():
+    try:
+        return f"{get_column_letter(int(col) + 1)}{int(row) + 1}"
+    except (TypeError, ValueError):
         return ""
-    return f"{get_column_letter(int(col) + 1)}{int(row) + 1}"
 
 
 def sheet_parts(archive: zipfile.ZipFile) -> list[tuple[str, str | None]]:
@@ -79,23 +81,28 @@ def sheet_pictures(data: bytes) -> dict[str, list[Picture]]:
     out: dict[str, list[Picture]] = {}
     try:
         with zipfile.ZipFile(io.BytesIO(data)) as archive:
-            for number, (name, path) in enumerate(sheet_parts(archive), start=1):
+            parts, read = set(archive.namelist()), {}      # each picture's (name, bytes, format) by its part
+            for name, path in sheet_parts(archive):
                 found = []
                 for drawing in _links(archive, path).values() if path else []:
-                    if "/drawings/" not in drawing or drawing not in archive.namelist():
+                    if "/drawings/" not in drawing or drawing not in parts:
                         continue
                     media = _links(archive, drawing)
                     for anchor in _xml(archive, drawing):
                         blip = anchor.find(f".//{{{_A}}}blip")
                         target = media.get(blip.get(f"{{{_R}}}embed")) if blip is not None else None
-                        if not target or target not in archive.namelist():
+                        if not target or target not in parts:
                             continue
-                        kind = _KINDS.get(posixpath.splitext(target)[1].lower())
-                        if kind:
-                            found.append(Picture(f"sheet{number}-{len(found) + 1}.{kind}", _cell(anchor),
-                                                 archive.read(target)))
-                        else:
-                            found.append(Picture("", _cell(anchor), b"", picture_format(target)))
+                        if target not in read:
+                            kind = _KINDS.get(posixpath.splitext(target)[1].lower())
+                            picture = archive.read(target) if kind else b""
+                            if too_large(picture):
+                                read[target] = "", b"", TOO_LARGE
+                            else:
+                                read[target] = (f"picture-{len(read) + 1}.{kind}", picture, "") if kind else \
+                                    ("", b"", picture_format(target))
+                        shown_as, picture, format_name = read[target]
+                        found.append(Picture(shown_as, _cell(anchor), picture, format_name))
                 if found:
                     out[name] = found
     except (KeyError, zipfile.BadZipFile, etree.XMLSyntaxError):

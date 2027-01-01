@@ -8,8 +8,10 @@ worker around a job and by `run_context` around a request to
 renaming at midnight, which Windows refuses while the file is open).
 
 Document text, keys and passwords never belong in the log; the code that
-logs is written that way. As a second guard, every line goes through
-`app/utils/masking.mask` before it is written.
+logs is written that way. As a second guard, every message is cut to
+`MAX_MESSAGE` characters and goes through `app/utils/masking.mask`, and a
+traceback keeps its frames and error types but not the errors' own words,
+which can quote the document (`safe_traceback`).
 
 A successful poll for news (`GET .../read`, `.../events` and
 `.../rounds/<id>`, about once a second while a page is open) is not written
@@ -21,10 +23,13 @@ import logging
 from time import perf_counter
 import re
 import sys
+import traceback
 from contextvars import ContextVar
 from datetime import date, timedelta
 from pathlib import Path
 from typing import Iterator, Optional, TextIO
+
+from fastapi.responses import JSONResponse
 
 from app.utils.masking import mask
 from app.utils.paths import output_dir, safe_entry_path, safe_path
@@ -37,7 +42,10 @@ _LINE_START = re.compile(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}")
 # FORMAT's run field: after the date, time, level and logger name, so words in a message never count.
 _RUN_FIELD = re.compile(r"^\S+ \S+ \S+ \S+ run=(\S+) ")
 _POLL_PATH = re.compile(r"^/api/runs/\d+/(?:read|events|rounds/\d+)(?:\?|$)")
-_RUN_PATH = re.compile(r"^/api/runs/(\d+)(?:/|$)")
+# Eighteen digits: more is no run, and would not fit the database's whole numbers.
+_RUN_PATH = re.compile(r"^/api/runs/(\d{1,18})(?:/|$)")
+MAX_MESSAGE = 8000
+_CUT_MARGIN = 1000   # longer than any secret
 
 
 def logs_dir() -> Path:
@@ -63,16 +71,63 @@ class _QuietPolls(logging.Filter):
                     and isinstance(status, int) and status < 400)
 
 
+def _error_code(exc: BaseException) -> str:
+    """The error's code where it has one, such as SQLITE_BUSY: it helps, and holds no text from a document."""
+    for name in ("sqlite_errorname", "errno", "status_code"):
+        code = getattr(exc, name, None)
+        if isinstance(code, int) or (name == "sqlite_errorname" and isinstance(code, str)):
+            return f" ({code})"
+    return ""
+
+
+def safe_traceback(exc: Optional[BaseException]) -> str:
+    """The frames and type of an error and of the errors behind it, without their messages. An error from a
+    file worker brings the worker's own frames (`file_worker.WorkerError.worker_frames`)."""
+    parts: list[str] = []
+    waiting, seen = [(exc, "")], set()
+    while waiting and len(seen) < 20:
+        current, link = waiting.pop(0)
+        if current is None or id(current) in seen:
+            continue
+        seen.add(id(current))
+        frames = "".join(traceback.format_tb(current.__traceback__))
+        parts.append(f"{link}Traceback (most recent call last):\n{frames}{type(current).__name__}{_error_code(current)}")
+        if worker_frames := getattr(current, "worker_frames", None):
+            parts.append("In the file worker:\n" + "\n".join(f"  {frame}" for frame in worker_frames))
+        if current.__cause__ is not None:
+            waiting.append((current.__cause__, "Caused by: "))
+        elif not current.__suppress_context__:
+            waiting.append((current.__context__, "While handling: "))
+        waiting += [(inner, "Together with: ") for inner in getattr(current, "exceptions", ())]
+    return "\n".join(parts)
+
+
+def _masked_message(message: str) -> str:
+    """Cut before masking, so no message costs more than a few KB of work. The end of a cut message is
+    dropped after masking: a secret split by the cut would no longer be recognised there."""
+    if len(message) <= MAX_MESSAGE:
+        return mask(message)
+    return mask(message[:MAX_MESSAGE + _CUT_MARGIN])[:-_CUT_MARGIN] + " … (cut)"
+
+
 class _MaskingFormatter(logging.Formatter):
     def formatMessage(self, record: logging.LogRecord) -> str:
         # A line break inside a message (an email, a file name, a model's words) would start what looks like a
         # new log line, so it is written as \n. Secrets are masked first: the masks look for a word start,
         # which an escaped break hides. Tracebacks are added after this and keep their lines.
-        record.message = mask(record.message).replace("\r", "\\r").replace("\n", "\\n")
+        record.message = _masked_message(record.message).replace("\r", "\\r").replace("\n", "\\n")
         return super().formatMessage(record)
 
+    def formatException(self, ei) -> str:
+        return mask(safe_traceback(ei[1]))
+
     def format(self, record: logging.LogRecord) -> str:
-        return mask(super().format(record))
+        # Another handler's formatter may have left its own traceback text on the record, messages included.
+        kept, record.exc_text = record.exc_text, None
+        try:
+            return super().format(record)
+        finally:
+            record.exc_text = kept
 
 
 class DailyFileHandler(logging.Handler):
@@ -187,7 +242,14 @@ def setup_logging() -> None:
         # and pass lines up, so the root's copy is enough.
         if logger is root or not logger.propagate:
             logger.addHandler(file_handler)
-    if not any(getattr(h, "_xbrl_console", False) for h in root.handlers) and not _has_console(root):
+    # uvicorn's own console handlers too: Azure keeps what the console prints.
+    for logger in targets:
+        for handler in logger.handlers:
+            if type(handler) is logging.StreamHandler and not getattr(handler, "_xbrl_console", False):
+                handler.setFormatter(formatter)
+                handler.addFilter(_RunIdFilter())
+                handler._xbrl_console = True  # type: ignore[attr-defined]
+    if not _has_console(root):
         console = logging.StreamHandler(sys.stderr)
         console.setFormatter(formatter)
         console.addFilter(_RunIdFilter())
@@ -200,7 +262,8 @@ def _has_console(root: logging.Logger) -> bool:
 
 
 async def run_context(request, call_next):
-    """Middleware: lines logged while serving `/api/runs/<id>/...` carry that run."""
+    """Middleware: lines logged while serving `/api/runs/<id>/...` carry that run. An error no route handled
+    is logged here, where its run is known, and answered with one plain sentence."""
     found = _RUN_PATH.match(request.url.path)
     token = RUN_ID.set(int(found.group(1))) if found else None
     started = perf_counter()
@@ -209,6 +272,10 @@ async def run_context(request, call_next):
         if request.url.path.startswith("/api/"):
             response.headers.append("Server-Timing", f"app;dur={(perf_counter() - started) * 1000:.2f}")
         return response
+    except Exception:  # noqa: BLE001 - logged in full; the answer says nothing about the cause
+        route = getattr(request.scope.get("route"), "path", "no route")   # its pattern: a real path can hold an email
+        logging.getLogger(__name__).exception("A request failed: %s %s", request.method, route)
+        return JSONResponse(status_code=500, content={"detail": "That did not work. Try again."})
     finally:
         if token is not None:
             RUN_ID.reset(token)

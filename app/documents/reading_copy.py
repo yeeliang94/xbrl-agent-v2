@@ -100,6 +100,21 @@ def picture_format(content_type_or_name: str) -> str:
     return content_type_or_name.rsplit("/", 1)[-1].rsplit(".", 1)[-1].removeprefix("x-").upper() or "unknown"
 
 
+# A picture is drawn from its pixels unpacked, so a file of 200 KB can ask for gigabytes. A4 scanned at 600 DPI
+# is 35 million.
+MAX_PIXELS = 40_000_000
+TOO_LARGE = "too large"                        # in place of the format of a picture over that
+
+
+def too_large(picture: bytes) -> bool:
+    """Whether a picture has more pixels than the reading copy draws, from its header alone."""
+    try:
+        image = pymupdf.mupdf.fz_new_image_from_buffer(pymupdf.mupdf.fz_new_buffer_from_copied_data(picture))
+        return image.w() * image.h() > MAX_PIXELS
+    except Exception:  # noqa: BLE001 - a picture that cannot be read is left for the layout, which leaves it out
+        return False
+
+
 # What a person is asked to do about pictures the reading copy cannot draw.
 REDRAW = "Paste the pictures in again as PNG or JPEG and"
 
@@ -107,6 +122,9 @@ REDRAW = "Paste the pictures in again as PNG or JPEG and"
 def not_drawn(format_name: str, cell: str = "") -> str:
     """The words drawn where a picture the reading copy cannot draw sits in the file."""
     where = f" at {cell}" if cell else ""
+    if format_name == TOO_LARGE:
+        return (f"A picture{where} is not shown: it has more pixels than the reading copy can draw. "
+                "Open the file itself to see it.")
     return (f"A picture{where} is not shown: it is saved as {format_name}, which the reading copy cannot draw. "
             "Open the file itself to see it.")
 

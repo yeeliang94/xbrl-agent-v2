@@ -11,43 +11,22 @@ from typing import Optional
 from fastapi import APIRouter, Depends, File, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from app import db
+from app import db, uploads
 from app.auth.deps import current_user
 from app.auth.store import User
 from app.filing import receipts
 from app.filing.investigate import store as placements
 from app.runs import store as runs
-from app.settings import store as settings_store
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/runs/{run_id}/fills")
 
-_DEFAULT_UPLOAD_BYTES = 25 * 1024 * 1024
-MAX_UPLOAD_BYTES = _DEFAULT_UPLOAD_BYTES   # as the scoring upload: an mTool workbook is a few hundred KB
-_CHUNK = 1024 * 1024
 _TYPES = {".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
           ".xlsm": "application/vnd.ms-excel.sheet.macroEnabled.12"}
 
 
-def _upload_limit() -> int:
-    if MAX_UPLOAD_BYTES != _DEFAULT_UPLOAD_BYTES:
-        return MAX_UPLOAD_BYTES
-    return settings_store.technical_limits()["workbook_upload_mb"] * 1024 * 1024
-
-
 def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
-
-
-def _read_capped(upload: UploadFile, limit: Optional[int] = None) -> bytes | None:
-    cap = _upload_limit() if limit is None else limit
-    chunks, total = [], 0
-    while chunk := upload.file.read(_CHUNK):
-        total += len(chunk)
-        if total > cap:
-            return None
-        chunks.append(chunk)
-    return b"".join(chunks)
 
 
 @router.post("", status_code=202)
@@ -58,12 +37,7 @@ def start_fill(run_id: int, file: Optional[UploadFile] = File(None), user: User 
         filename = Path(file.filename or "").name
         if Path(filename).suffix.lower() not in receipts.SUFFIXES:
             return _error(422, receipts.WRONG_TYPE)
-        cap = _upload_limit()
-        data = _read_capped(file, cap)
-        if data is None:
-            return _error(413, f"This file is over {max(1, round(cap / (1024 * 1024)))} MB.")
-        if not data:
-            return _error(422, "This file is empty.")
+        data = uploads.read(file, uploads.WORKBOOK)
     try:
         with db.connect(immediate=True) as conn:
             run = runs.open_run(conn, run_id, user)

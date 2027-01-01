@@ -56,6 +56,7 @@ from app.runs import status as run_status
 from app.runs.events import add_event
 from app.scope.fields import last_change
 from app.settings import store as settings
+from app.utils import file_worker
 from app.utils.atomic_io import write_json_atomic
 from app.utils.paths import output_dir
 from app.utils.words import counted
@@ -368,7 +369,7 @@ async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: An
             try:
                 await run.run("placing", "placing")
             finally:   # a stop or a failure keeps its notes, so a person is told what they lack
-                await asyncio.to_thread(_flag_left_out, run_id, run.ended.get("placing") != "asked")
+                await file_worker.in_thread(_flag_left_out, run_id, run.ended.get("placing") != "asked")
             if run.ended["placing"] != "done":
                 return
         if "look" in sessions and not run.asked():
@@ -423,7 +424,7 @@ async def run_notes(run_id: int, job_id: Optional[int] = None, *, model: Any = N
     if ended == "stopped":
         _stopped(run_id, job_id)
         return
-    deps, _ = agent.build_deps(run_id, "placing")
+    deps, _ = await file_worker.in_thread(agent.build_deps, run_id, "placing")
     with db.connect() as conn:
         found = coverage.status(conn, deps)
     record["coverage"] = {"placed": found.placed, "reports": found.reported, "open": found.open}

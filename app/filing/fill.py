@@ -79,23 +79,38 @@ from app.catalog.reports import report_note_fields
 from app.figures.store import run_figures
 from app.filing import mappings, starting_fill
 from app.workbook.toolkit.book import row_label
-from app.filing.identify import KNOWN, fingerprint, identify
+from app.filing.identify import KNOWN, carried_along, fingerprint, identify
 from app.filing.notes import NOTE_REASONS, plan_notes, text_block_cell
 from app.filing.plan import REASONS, plan_figures
-from app.filing.report_fields import REPORT_REASONS, plan_reports, report_sheets
+from app.filing.report_fields import REPORT_REASONS, EntryRules, entry_rules, plan_reports, report_sheets
 from app.reports import store as report_store
 from app.runs import units
 from app.starting.workbook import Refused as StartingRefused, facts as workbook_facts
+from app.utils import file_worker
 from app.utils.paths import PathLike, safe_entry_path, safe_path
 from app.workbook import mtool_layout, mtool_map, offline_fill, report_cells
 from app.workbook.mtool_map import CellRef, Key
-from app.workbook.xlsx_cells import read_workbook, sheet_paths, split_ref
+from app.workbook.xlsx_cells import WorkbookUnreadable, protected_cells, read_workbook, split_ref
 
 logger = logging.getLogger(__name__)
+
+FILL_SECONDS = 60          # for each step over the workbook; a genuine template takes under a second
 
 
 class FillError(ValueError):
     """The fill cannot go ahead; `str()` is one plain sentence for a person."""
+
+
+def _in_worker(function, *args, **kwargs):
+    """A step that opens or rewrites the uploaded workbook, in a worker process. What is left to this process is
+    planning on cells already read, so a hostile template cannot hold the server."""
+    return file_worker.run(function, *args, seconds=FILL_SECONDS, slow=True,
+                           refusals=(starting_fill.ReleaseRefused, WorkbookUnreadable), **kwargs)
+
+
+def _look(data: dict[str, bytes], sheets: list[str]) -> tuple[dict, list[str], tuple]:
+    """What the workbook locks, what it carries that a genuine template does not, and its report sheets' entry rules."""
+    return protected_cells(data), carried_along(data), tuple(entry_rules(data, sheets))
 
 
 def _sha256(path: Path) -> str:
@@ -194,7 +209,7 @@ def _held_narratives(path: Path, narratives, note_plan, cells, occurrences) -> d
     """{report: "Sheet!E15"} for each report whose text block in the starting workbook holds text (a stored
     payload, or anything in the visible cell) that this fill does not replace."""
     writing = {(n["sheet"], n["cell"]) for n in note_plan.items}
-    payloads = offline_fill.read_note_payloads(str(path))
+    payloads = _in_worker(offline_fill.read_note_payloads, str(path))
     out = {}
     for narrative in narratives:
         sheet, cell, _problem = text_block_cell(narrative, cells, occurrences)
@@ -286,18 +301,18 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
     if unit_differs:
         logger.warning("mTool fill: run %s: the template's level of rounding differs from the run's unit", run_id)
     placed = mtool_map.map_fields(cells, fields, family)
-    protection = offline_fill.protected_input_cells(data, sheet_paths(data))
+    occurrences = mtool_layout.index_taxonomy(cells)
+    native = report_sheets(occurrences, family.standard)
+    protection, carried, typing = _in_worker(_look, data, sorted({s for s in native.values() if s}))
     locked = lambda sheet, addr: offline_fill.is_locked_input(protection, sheet, addr)  # noqa: E731
     confirmed = {tuple(k): tuple(v) for k, v in (confirmed_mapping or {}).get("cells", {}).items()} or None
     figure_plan = plan_figures(figures, fields, placed, cells, family, year=year, locked=locked,
                                row_totals=totals, labels=labels, confirmed=confirmed)
     kept = starting_fill.keep(figure_plan, start, cells) if start else {"kept_in_workbook": [], "replaced": [],
                                                                         "workbook_kept": [], "prior_year_added": []}
-    occurrences = mtool_layout.index_taxonomy(cells)
-    native = report_sheets(occurrences, family.standard)
     narratives = [replace(n, sheet=native.get(n.template) or n.sheet) for n in narratives]
     note_plan = plan_notes(note_fields + narratives, texts, cells, occurrences)
-    report_plan = plan_reports(report_values, family.standard, data, cells, occurrences, locked=locked,
+    report_plan = plan_reports(report_values, family.standard, EntryRules(*typing), cells, occurrences, locked=locked,
                                narratives=frozenset(n.template for n in narratives if n.field_id in texts),
                                starting=start is not None,
                                held_narratives=_held_narratives(template, narratives, note_plan, cells, occurrences)
@@ -313,25 +328,25 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
         temporary.append(path)
     numbers_path, notes_path = temporary
     try:
-        numbers = offline_fill.fill_workbook(
-            str(template), {"writes": [{"sheet": w["sheet"], "cell": w["address"], "value": w["value"],
+        numbers = _in_worker(
+            offline_fill.fill_workbook, str(template), {"writes": [{"sheet": w["sheet"], "cell": w["address"], "value": w["value"],
                                         "line": i} for i, w in enumerate(figure_plan.writes)]},
             numbers_path, force_recalc=True)
         if note_plan.items:
-            notes = offline_fill.fill_footnotes(
-                numbers_path, {"footnotes": [{"sheet": n["sheet"], "cell": n["cell"], "html": n["html"],
+            notes = _in_worker(
+                offline_fill.fill_footnotes, numbers_path, {"footnotes": [{"sheet": n["sheet"], "cell": n["cell"], "html": n["html"],
                                               "line": i} for i, n in enumerate(note_plan.items)]}, notes_path)
         else:
             notes_path = numbers_path
             notes = {"footnotes_written": [], "unresolved": [], "errors": [], "footnote_mismatches": []}
-        scalars = report_cells.fill_report_fields(
-            notes_path, {"writes": [{"sheet": w["sheet"], "cell": w["address"], "kind": w["kind"],
+        scalars = _in_worker(
+            report_cells.fill_report_fields, notes_path, {"writes": [{"sheet": w["sheet"], "cell": w["address"], "kind": w["kind"],
                                      "value": w["written"], "line": i}
                                     for i, w in enumerate(report_plan.writes)]}, str(output))
         if start is not None:
             planned = ({w["cell"] for w in figure_plan.writes} | {w["cell"] for w in report_plan.writes}
                        | {f"{n['sheet']}!{n['cell']}" for n in note_plan.items})
-            checked = starting_fill.verify(start.path, output, planned, start)
+            checked = _in_worker(starting_fill.verify, start.path, output, planned, start)
     except starting_fill.ReleaseRefused as exc:
         logger.error("mTool fill: run %s file not released: %s", run_id, exc)
         output.unlink(missing_ok=True)
@@ -339,6 +354,8 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
     except Exception:
         logger.exception("mTool fill failed: run %s", run_id)
         output.unlink(missing_ok=True)
+        for left in output.parent.glob(".fill-*.tmp"):      # by a worker stopped while it wrote
+            left.unlink(missing_ok=True)
         raise
     finally:
         for path in temporary:
@@ -390,7 +407,7 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
         "run_id": run_id,
         "template": {"sha256": _sha256(template), "fingerprint": identity.fingerprint,
                      "compatibility": identity.compatibility, "name": identity.name,
-                     "reasons": identity.reasons + unit_differs},
+                     "reasons": identity.reasons + unit_differs + carried},
         "output": {"path": str(output), "sha256": _sha256(output)},
         "figures_digest": _digest((f["concept_uuid"], f["period"], f["entity_scope"], f["dimension_key"],
                                    f["value"], f["origin"]) for f in figures),
@@ -409,7 +426,7 @@ def fill_workbook(run_id: int, template_path: Optional[PathLike], output_path: P
                             reports_not_written=sum(len(reports[k]) for k in ("skipped", "unresolved",
                                                                               "mismatched")),
                             **{name: len(lines) for name, lines in kept.items()})
-    needs_review = (identity.compatibility != KNOWN or unit_differs or unresolved or mismatched
+    needs_review = (identity.compatibility != KNOWN or unit_differs or carried or unresolved or mismatched
                     or any(note_report[k] for k in ("skipped", "unresolved", "mismatched"))
                     or reports["unresolved"] or reports["mismatched"]
                     or kept["workbook_kept"] or kept["prior_year_added"])

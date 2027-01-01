@@ -63,11 +63,15 @@ an empty database and the Settings page's defaults.
 |---|---|---|
 | `XBRL_OUTPUT_DIR` | `/home/data-v2` | v1's files stay as they are in `/home/data` |
 | `BOOTSTRAP_ADMIN_EMAIL` | your email | v2 starts with no accounts |
-| `BOOTSTRAP_ADMIN_PASSWORD` | a temporary password, 12+ characters | Deleted again in step 4 |
+| `BOOTSTRAP_ADMIN_PASSWORD` | a temporary password, 12+ characters, not a common one and without your email name | You choose your own at the first sign-in. Deleted again in step 4 |
+
+Also turn on Settings > Configuration > General settings > **HTTPS Only**. The app tells browsers to use
+HTTPS, but only this switch stops a first visit over plain http.
 
 Leave these as v1 has them:
 
-- `SESSION_SECRET`
+- `SESSION_SECRET`. v2 does not start when it is shorter than 32 characters.
+  If v1's is shorter, set a new long random value. Everyone signs in again.
 - `PYTHONUTF8=1`
 - `SCM_DO_BUILD_DURING_DEPLOYMENT=true`
 - `WEBSITES_ENABLE_APP_SERVICE_STORAGE=true`
@@ -96,15 +100,21 @@ Portal: Overview > **Start**.
 
 ### 3. Check it and sign in
 
-1. Open `https://<your-site>/api/health`. `commit` names the commit the script
-   printed, and `database_copy` shows `"saving": true`.
+1. Open `https://<your-site>/api/health`. It shows `"status": "ok"`.
 2. Open the site and sign in with the email and temporary password from step 1.
-3. Change the password. On the Settings page, choose the models.
+   It works for 72 hours. After that, restart the app: while no admin has chosen
+   their own password, each start issues it again.
+3. Change the password.
+4. In the same browser, open `https://<your-site>/api/admin/status` (admins only).
+   `commit` names the commit the script printed, and `database_copy` shows
+   `"saving": true`.
+5. On the Settings page, choose the models.
 
 ### 4. Remove the first-start settings
 
 Delete `BOOTSTRAP_ADMIN_EMAIL` and `BOOTSTRAP_ADMIN_PASSWORD`, then click
-**Apply**. The app restarts and restores its saved copy. Sign in again with your
+**Apply**. Left in place they change nobody's account once an admin has chosen their own password, but the
+log warns at every start until they are gone. The app restarts and restores its saved copy. Sign in again with your
 new password: if that works, the copies work. Then add the other people.
 
 ### 5. Check it holds
@@ -112,11 +122,44 @@ new password: if that works, the copies work. Then add the other people.
 1. Run one document to the end.
 2. Portal: Overview > **Restart**. Wait two minutes.
 3. The run is still there and its downloads open.
-4. `/api/health` shows a recent `last_saved_at` and `"stale": false`.
+4. Signed in as an admin, `/api/admin/status` shows a recent `last_saved_at` and
+   `"stale": false`.
 
 ## Later deploys
 
 Steps 0 and 2 only.
+
+## If the only admin forgets the password
+
+Another admin can always reset it on the Settings page, Users tab. If there is no other admin:
+
+1. Portal: Settings > Environment variables. Set `BOOTSTRAP_ADMIN_EMAIL` to an
+   email that has **never** had an account in the app. An email that already has
+   one is left alone, so your old email does not work here.
+2. Set `BOOTSTRAP_ADMIN_PASSWORD` to a temporary password: 12 or more
+   characters, not a common one and without the email name.
+3. Click **Apply**. The app restarts and adds that email as an admin. The audit log
+   records it under `start-up settings`.
+4. Sign in with the new email and choose your own password. The temporary one works
+   for 72 hours; after that, restart the app to issue it again.
+5. On the Settings page, Users tab, reset the password of your old account. Sign in with that
+   account, then disable the new one if you do not want to keep it.
+6. Delete both settings and click **Apply**.
+
+## What stays after a run is deleted
+
+Deleting a run removes its rows and files at once, and its text is overwritten
+in the database file. These keep some of it for a time, on purpose:
+
+- **Database copies** on `/home`: the run stays in each older copy until newer
+  copies have replaced it. The newest five are kept.
+- **The server log**: lines naming the run's number for 30 days. Document text is
+  not written there.
+- **The audit log**: who deleted it, when, and the company or file name.
+- **The company's name and guidance**, which its other runs use.
+- **An issue** reported from the run: its text, screenshot and the run's name,
+  until an admin deletes the issue.
+- **Azure's own backups and console log**, if they are switched on in the portal.
 
 ## Going back to v1
 
@@ -144,5 +187,6 @@ Only a real deploy confirms the rest:
 - the start time on Azure;
 - that Azure's front end is the last entry in `X-Forwarded-For`. If another
   proxy (such as Front Door) ever sits in front, the lockout would count
-  that proxy's address instead. A cold start took under two seconds on the
+  that proxy's address instead, and fifty wrong passwords from anyone would lock
+  everyone out for the lockout time. A cold start took under two seconds on the
 Mac, well inside Azure's 230-second start limit.

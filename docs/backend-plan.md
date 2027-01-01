@@ -170,7 +170,8 @@ The Settings page shows which one is live.
 7. **Windows runs in UTF-8 mode** (`PYTHONUTF8=1`).
 8. **Agents stop on their own step limit** before the library's hidden
    limit, and keep `end_strategy="early"`.
-9. **The agent library stays PydanticAI at v1's pinned version** (2.66.0).
+9. **The agent library is PydanticAI** at the version in `constraints.txt`: v1's until 30 December 2026, newer since for
+   its security fixes (build log).
 10. **The gateway's region must match the model name.** The Document Agent
     notes that the EMEA address works with the `openai.eu.` name.
 11. **Keys and the gateway address live in `.env` only.** Model choices

@@ -28,6 +28,8 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 from typing import Optional
+from urllib.parse import unquote
+from xml.etree import ElementTree
 
 from app.utils.paths import safe_path
 from app.workbook.mtool_layout import MARKER_DIMENSION, MARKER_END_DATE, MARKER_LABEL
@@ -37,6 +39,10 @@ KNOWN_TEMPLATES = Path(__file__).with_name("known_templates.json")
 KNOWN, PROBABLY, UNKNOWN = "known", "probably_compatible", "unknown"
 _MARKER = re.compile(r"^#[A-Z]+#$")
 MARKER_UNIT, MARKER_TABLE = "#UNITSCALE#", "#TABLE#"   # a sheet of amounts; a table of fields
+
+
+# The two workbooks every genuine mTool template links to, left behind by its author. The folder differs.
+_MTOOL_LINKS = {"CMA _FVTPL I-file.xlsx", "CMA _table linkbase templates-updated.xlsx"}
 
 
 @dataclass
@@ -90,6 +96,42 @@ def layout_problems(cells_by_sheet: dict[str, Cells]) -> list[str]:
     if not laid_out:
         problems.append("No sheet carries SSM names in mTool's layout.")
     return problems
+
+
+# A file on the computer itself: "file:///C:/x", "C:/x", "../x"; not "https://x", "//server/x" or "file://server/x".
+_LOCAL = re.compile(r"file:///[^/\s]|[a-z]:/|(?!//)[^:]*$", re.IGNORECASE)
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def _mtools_own(kind: str, target: str) -> bool:
+    """Whether a genuine template holds this link: a picture of mTool's own, or one of `_MTOOL_LINKS`."""
+    # As Windows reads it: control characters and the spaces around it are dropped, so " //server/x" is a server.
+    path = _CONTROLS.sub("", unquote(target)).strip().replace("\\", "/")
+    return bool(_LOCAL.match(path)) and (kind == "image" or path.rsplit("/", 1)[-1] in _MTOOL_LINKS)
+
+
+def carried_along(data: dict[str, bytes]) -> list[str]:
+    """Sentences about what the workbook holds that no genuine mTool template does: macros, and links to other
+    files. The fill copies both into the filled file, which a person then opens in Excel."""
+    names = " ".join(data).lower() + data.get("[Content_Types].xml", b"").decode("utf-8", "replace").lower()
+    links = any(b"ddeLink" in payload for name, payload in data.items() if "externallink" in name.lower())
+    for name, payload in data.items():
+        if name.lower().endswith(".rels"):
+            try:
+                found = list(ElementTree.fromstring(payload))
+            except ElementTree.ParseError:
+                continue
+            for link in (r for r in found if r.get("TargetMode") == "External"):
+                kind = (link.get("Type") or "").rsplit("/", 1)[-1]
+                links = links or kind != "hyperlink" and not _mtools_own(kind, link.get("Target") or "")
+    out = []
+    if "vbaproject" in names or "macrosheet" in names:
+        out.append("The workbook holds macros, which mTool's templates do not, so check where it came from before "
+                   "opening the filled file.")
+    if links:
+        out.append("The workbook links to other files, which mTool's templates do not, so check where it came from "
+                   "before opening the filled file.")
+    return out
 
 
 def identify(cells_by_sheet: dict[str, Cells], *, confirmed_mapping: Optional[dict] = None) -> Identity:

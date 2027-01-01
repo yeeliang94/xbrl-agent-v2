@@ -18,6 +18,7 @@ from app.documents import pdf_viewer
 from app.models import factory
 from app.runs import cost as run_cost
 from app.settings import store as settings
+from app.utils import file_worker
 from app.utils.atomic_io import write_json_atomic
 from app.utils.masking import mask
 
@@ -44,6 +45,9 @@ async def ask_about_page(ctx: RunContext[PageSource], page: int, question: str,
         return problem
     if len(question.strip()) < 5:
         return "Ask a whole question about the page."
+    spent = deps.take_question()
+    if spent:
+        return spent
     model_id = settings.read()["models"]["reading"]
     asking = loop.current_call_log()
     asking_agent = (asking.agent or run_cost.agent_name(asking.source)) if asking else None
@@ -53,8 +57,8 @@ async def ask_about_page(ctx: RunContext[PageSource], page: int, question: str,
     started, messages, answer, error, reply = db.now(), [], None, None, None
     try:
         agent, _ = loop.build_agent(spec, _model(deps, model_id), cache_key=f"run-{deps.run_id}-{SOURCE}")
-        jpg = await asyncio.to_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page,
-                                      rotate=deps.rotation(page), trim=False)
+        jpg = await file_worker.in_thread(pdf_viewer.render_page_jpeg, deps.pdf_path, page,
+                                          rotate=deps.rotation(page), trim=False)
         prompt = [f"PDF page {page} ({deps.folio(page)}).\n\nQuestion: {question.strip()}",
                   BinaryContent(jpg, media_type="image/jpeg", vendor_metadata={"detail": "high"})]
         with loop.recording(log), capture_run_messages() as messages:

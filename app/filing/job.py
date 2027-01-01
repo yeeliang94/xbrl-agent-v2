@@ -9,6 +9,7 @@ log's start and end lines and a full traceback for any failure.
 from __future__ import annotations
 
 import logging
+from typing import Optional
 
 from app import db
 from app.filing import receipts
@@ -17,7 +18,8 @@ from app.filing.investigate import job as investigate, store as placements
 from app.jobs.queue import Job
 from app.jobs.worker import gives_up, handler
 from app.runs.events import add_event
-from app.utils.paths import output_dir
+from app.utils.file_worker import Busy, NotRead
+from app.utils.paths import output_dir, safe_entry_path
 from app.workbook.xlsx_cells import WorkbookUnreadable
 
 logger = logging.getLogger(__name__)
@@ -45,6 +47,7 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         logger.info("Fill id %s is not waiting (it ended already); nothing to do.", fill_id)
         return
     run_id = int(row["run_id"])
+    output = None
     # From here on every failure marks the fill failed: nothing leaves it "filling".
     try:
         logger.info("Run %s: mTool fill %s starts.", run_id, fill_id)
@@ -57,7 +60,7 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         report = fill_workbook(run_id, template, output_dir() / output)
         counts = receipts.receipt(report)["counts"]
         receipts.finish(fill_id, report, output)
-    except (WorkbookUnreadable, FillError) as exc:   # the only failures whose text is meant for a person
+    except (WorkbookUnreadable, FillError, NotRead, Busy) as exc:   # the only failures whose text is meant for a person
         sentence = str(exc)
         logger.exception("Run %s: mTool fill %s failed: %s", run_id, fill_id, sentence)
     except Exception:
@@ -74,9 +77,19 @@ def run_fill(fill_id: int, job_id: int | None = None) -> None:
         _investigate_if_needed(fill_id, run_id, report)
         return
     receipts.failed(fill_id, sentence)
+    _discard(output)
     add_event(receipts.SOURCE, "failed", f"The mTool workbook was not filled. {sentence}", run_id=run_id, job_id=job_id,
               data={"fill_id": fill_id})
     raise FillFailed(sentence)
+
+
+def _discard(output: Optional[str]) -> None:
+    """A workbook that could not be checked is not kept."""
+    try:
+        if output is not None:
+            safe_entry_path(output_dir() / output).unlink(missing_ok=True)
+    except OSError:
+        logger.warning("Could not delete the unfinished workbook %s.", output, exc_info=True)
 
 
 def _investigate_if_needed(fill_id: int, run_id: int, report: dict) -> None:

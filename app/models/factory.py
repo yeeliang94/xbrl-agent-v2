@@ -21,7 +21,7 @@ import re
 import threading
 from typing import Any, Literal, Optional
 
-import httpx
+import httpx2
 
 logger = logging.getLogger(__name__)
 
@@ -51,7 +51,7 @@ _LEVEL_FALLBACK = {"minimal": "low", "xhigh": "high", "max": "high"}
 
 # Split HTTP timeout (Document Agent proxy speed-ups, Dec 2026): keep a 10-minute
 # read limit for long reasoning streams, while failing fast on a stalled proxy connect.
-MODEL_TIMEOUT = httpx.Timeout(600.0, connect=30.0, write=120.0)
+MODEL_TIMEOUT = httpx2.Timeout(600.0, connect=30.0, write=120.0)
 
 # GPT-6 models take the cache-options shape; "30m" is its only accepted ttl.
 CACHE_OPTIONS_TTL = "30m"
@@ -238,10 +238,7 @@ def build_model(model_id: str) -> Any:
     if provider == "openai":
         client = AsyncOpenAI(api_key=_direct_key("openai", model_id), timeout=MODEL_TIMEOUT, max_retries=0)
         return OpenAIResponsesModel(bare, provider=OpenAIProvider(openai_client=client))
-    import httpx2
-
-    anthropic_timeout = httpx2.Timeout(600.0, connect=30.0, write=120.0)
-    client = AsyncAnthropic(api_key=_direct_key("anthropic", model_id), timeout=anthropic_timeout, max_retries=0)
+    client = AsyncAnthropic(api_key=_direct_key("anthropic", model_id), timeout=MODEL_TIMEOUT, max_retries=0)
     return AnthropicModel(bare, provider=AnthropicProvider(anthropic_client=client))
 
 

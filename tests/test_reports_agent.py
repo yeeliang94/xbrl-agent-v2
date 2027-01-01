@@ -251,7 +251,7 @@ def test_a_page_counts_as_opened_only_when_its_words_or_picture_were_shown(monke
     deps = tools.ReportsDeps(run_id=1, pdf_path="x.pdf", page_count=4, contents={
         1: {"folio": "1", "rotation": 0, "kind": "directors_report", "blocks": [{"type": "paragraph", "text": "Hi"}]},
         2: {"blank": True, "folio": None, "rotation": 0, "kind": "blank", "blocks": []}})
-    ctx = SimpleNamespace(deps=deps)
+    ctx = SimpleNamespace(deps=deps, run_id="agent-run", run_step=1)
     asyncio.run(tools.read_pages(ctx, [1, 2, 3]))            # 2 is blank, 3 was never transcribed
     assert deps.opened == {1}
     tools.show_blocks(ctx, [2, 3])

@@ -8,8 +8,8 @@ import zipfile
 import pymupdf
 import pytest
 
-from app import db
-from app.documents import file_lines, routes as document_routes
+from app import db, uploads
+from app.documents import file_lines
 from app.documents.word_copy import word_copy
 from app.jobs import worker
 from app.models import factory
@@ -153,7 +153,7 @@ def test_a_word_picture_the_reading_copy_cannot_draw_is_said_on_its_page_and_on_
     assert not page.get_images()
     assert not any("is not shown" in str(cell) for line in upload.lines for cell in line.cells)
     assert _word_notice(upload.pictures_not_drawn) == (
-        "The Word file has 1 picture saved in a format the reading copy cannot draw, so it is not shown. Paste the "
+        "The Word file has 1 picture in a format or size the reading copy cannot draw, so it is not shown. Paste the "
         "pictures in again as PNG or JPEG and upload it again.")
 
 
@@ -165,7 +165,7 @@ def test_a_word_file_of_pictures_the_reading_copy_cannot_draw_is_refused():
     out = io.BytesIO()
     document.save(out)
 
-    with pytest.raises(Refused, match="emf.docx holds only pictures saved in a format the reading copy cannot draw"):
+    with pytest.raises(Refused, match="emf.docx holds only pictures in a format or size the reading copy cannot draw"):
         word_copy("emf.docx", samples.pictures_as_emf(out.getvalue()))
 
 
@@ -252,12 +252,11 @@ def test_a_word_file_that_will_not_open_is_refused(signed_in):
     assert response.json() == {"detail": "Empty shell.docx could not be read as a Word file."}
 
 
-def test_a_file_over_the_limit_is_refused_by_name_and_size(signed_in, monkeypatch):
-    monkeypatch.setattr(document_routes, "MAX_UPLOAD_BYTES", 2 * 1024 * 1024)
-    response = upload(signed_in, b"%PDF-1.7" + b"0" * (3 * 1024 * 1024), "Big.pdf")
-
-    assert response.status_code == 413
-    assert response.json() == {"detail": "Big.pdf is 3 MB. The largest file a run can take is 2 MB."}
+def test_a_file_over_the_limit_is_refused_in_the_same_words_however_large(signed_in, monkeypatch):
+    monkeypatch.setattr(uploads, "limit_mb", lambda kind: 2)
+    for megabytes in (2, 5):      # stopped by the route, and by the limit on the whole request
+        response = upload(signed_in, b"%PDF-1.7" + b"0" * (megabytes * 1024 * 1024), "Big.pdf")
+        assert response.status_code == 413 and response.json() == {"detail": "This file is over 2 MB."}
 
 
 async def test_a_word_run_is_read_and_waits_at_setup(signed_in, monkeypatch):
@@ -297,7 +296,7 @@ def test_a_workbook_whose_merged_cells_cover_too_much_is_refused_before_it_is_lo
     book.active.merge_cells("A1:Z40000")
     out = io.BytesIO()
     book.save(out)
-    with pytest.raises(Refused, match="merged cells covering more than 200,000 cells"):
+    with pytest.raises(Refused, match="merged cells or links covering more than 200,000 cells"):
         workbook_copy("merged.xlsx", out.getvalue())
     # However the sheet's XML spells the range, it is read as Excel reads it.
     with zipfile.ZipFile(io.BytesIO(out.getvalue())) as source, io.BytesIO() as respelled:

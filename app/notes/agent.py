@@ -32,6 +32,7 @@ from app.notes.state import NAME, PROSE_STATEMENT, NotesDeps, notes_outline
 from app.reading import store as reading
 from app.review import leave
 from app.scope import ask, fields
+from app.utils import file_worker
 
 SESSIONS = ("placing", "numeric", "look")
 MAX_STEPS = {"placing": 60, "numeric": 40, "look": 30}
@@ -170,8 +171,9 @@ async def run_session(run_id: int, session: str, model_id: str, *, job_id: Optio
                       previews: Optional[dict] = None, should_stop: Callable[[], Any] = lambda: False,
                       max_steps: Optional[int] = None, group: tuple[int, ...] = (), name: Optional[str] = None,
                       label: str = "") -> tuple[loop.AgentOutcome, NotesDeps]:
-    deps, message = build_deps(run_id, session, job_id=job_id, previews=previews, max_steps=max_steps, group=group,
-                               name=name, label=label)
+    # Placing reads last year's workbook, so this runs beside the server's loop, not on it.
+    deps, message = await file_worker.in_thread(build_deps, run_id, session, job_id=job_id, previews=previews,
+                                                max_steps=max_steps, group=group, name=name, label=label)
     guidance = framing.prepare(run_id, "notes")
     bench = workbench.decide(model_id, wanted=session in instructions.WORKBENCH)
     deps.event("workbench", bench.why, {"on": bench.on, "session": deps.name})

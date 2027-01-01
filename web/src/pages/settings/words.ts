@@ -24,6 +24,10 @@ export const roleOf = (person: { is_admin: boolean }): Role => (person.is_admin 
 export const roleName = (role: Role) => (role === "admin" ? "Admin" : "User");
 
 const ACTIONS: Record<string, string> = {
+  sign_in: "Signed in",
+  sign_out: "Signed out",
+  sign_in_locked: "Locked out of sign-in",
+  password_check_locked: "Locked out of password change",
   user_added: "Added user",
   user_disabled: "Disabled user",
   user_enabled: "Enabled user",
@@ -31,7 +35,10 @@ const ACTIONS: Record<string, string> = {
   password_changed: "Changed own password",
   role_changed: "Changed role",
   setting_changed: "Changed setting",
+  records_logs_downloaded: "Downloaded server logs",
+  records_usage_downloaded: "Downloaded usage",
   run_deleted: "Deleted run",
+  run_traces_downloaded: "Downloaded traces",
   drafts_cleared: "Cleared abandoned drafts",
   issue_updated: "Updated issue",
   issue_closed: "Closed issue",
@@ -48,7 +55,10 @@ export function auditAction(entry: AuditEntry): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-export const auditPerson = (entry: AuditEntry) => entry.actor_name || entry.actor_email;
+/** A person's name, else their email. An entry nobody signed in for ("unknown", "start-up settings") reads as a label. */
+export const personLabel = (name: string, email: string) => name || (email.includes("@") ? email : email.charAt(0).toUpperCase() + email.slice(1));
+
+export const auditPerson = (entry: AuditEntry) => personLabel(entry.actor_name, entry.actor_email);
 
 export function auditDetail(entry: AuditEntry): string {
   const detail = entry.detail ?? {};
@@ -59,7 +69,14 @@ export function auditDetail(entry: AuditEntry): string {
       return `${who}, ${role(detail.is_admin)}`;
     case "role_changed":
       return `${who}: ${role(!detail.is_admin)} to ${role(detail.is_admin)}`;
+    case "sign_in":
+    case "sign_out":
+    case "sign_in_locked":
+      return detail.address ? `From ${String(detail.address)}` : "";
     case "password_changed":
+    case "password_check_locked":
+    case "records_logs_downloaded":
+    case "records_usage_downloaded":
       return "";
     case "setting_changed":
       return `${String(detail.setting ?? entry.target)}: ${String(detail.from)} to ${String(detail.to)}`;

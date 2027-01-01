@@ -50,6 +50,13 @@ def list_placements(run_id: int, fill_id: int, user: User = Depends(current_user
 def decide(run_id: int, fill_id: int, body: Decision, user: User = Depends(current_user)):
     """Save the places a person chose to use for this template, skip the rest, and fill the template again."""
     try:
+        with db.connect() as conn:
+            runs.open_run(conn, run_id, user)
+            fill = receipts.get_row(conn, run_id, fill_id)
+            open_ids = {r["id"] for r in store.for_fill(conn, fill_id) if r["status"] == "open"}
+        template = Book(receipts.file_path(fill["template_path"]))
+        if body.use and fill["investigation"] == "done" and set(body.use) <= open_ids:
+            _ = template.cells   # read here, because nobody else can save during what follows
         with db.connect(immediate=True) as conn:
             run = runs.open_run(conn, run_id, user)
             fill = receipts.get_row(conn, run_id, fill_id)
@@ -60,7 +67,6 @@ def decide(run_id: int, fill_id: int, body: Decision, user: User = Depends(curre
                 return _error(409, DECIDED)
             if not set(body.use) <= open_ids:
                 return _error(422, NOT_THESE)
-            template = Book(receipts.file_path(fill["template_path"]))
             used = store.decide(conn, fill, set(body.use), user.email,
                                 lambda sheet, row: row_label(template.sheet(sheet), row))
             # Nothing used changes nothing: the receipt stands, with its reasons, and no fill is queued.

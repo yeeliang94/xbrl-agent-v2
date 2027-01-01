@@ -54,8 +54,8 @@ def _parsed(row: dict, *names: str) -> dict:
 
 
 def csv_cell(value: Any) -> Any:
-    """A spreadsheet must not run a cell as a formula."""
-    if isinstance(value, str) and value[:1] in ("=", "+", "-", "@", "\t", "\r"):
+    """A spreadsheet must not run a cell as a formula, nor one it finds after the cell's leading spaces."""
+    if isinstance(value, str) and (value[:1] in ("\t", "\r") or value.lstrip()[:1] in ("=", "+", "-", "@")):
         return "'" + value
     return value
 

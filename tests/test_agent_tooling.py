@@ -81,6 +81,18 @@ async def test_a_call_with_a_plain_meaning_is_put_in_shape(args):
     assert outcome.refused_calls == []
 
 
+async def test_a_tools_error_is_logged_with_what_caused_it_and_without_its_words(caplog):
+    def look_up() -> str:
+        """Look."""
+        try:
+            raise KeyError("Quill" + "feather")
+        except KeyError as exc:
+            raise RuntimeError("Quill" + "feather") from exc
+
+    await _calls([ToolCallPart("look_up", {})], [look_up])
+    assert "Caused by: " in caplog.text and "KeyError" in caplog.text and "Quillfeather" not in caplog.text
+
+
 async def test_a_value_that_disagrees_is_refused_and_counted():
     def set_look(changes: list[Item]) -> str:
         """Set."""

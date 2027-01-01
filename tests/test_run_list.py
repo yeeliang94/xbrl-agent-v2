@@ -168,7 +168,7 @@ def test_the_owner_deletes_a_reviewed_run_with_its_rows_its_files_and_an_audit_r
     with db.connect() as conn:
         for table in ("figures", "figure_history", "notes", "fills", "run_statements", "check_results"):
             assert conn.execute(f"SELECT COUNT(*) FROM {table} WHERE run_id = ?", (run_id,)).fetchone()[0] == 0
-        audit = auth_store.list_audit(conn)
+        audit = auth_store.list_audit(conn, group="runs")
     assert [(a["actor_email"], a["action"], a["target"]) for a in audit] == [(OWNER, "run_deleted", f"Run {run_id}")]
     assert audit[0]["detail"] == {"run_id": run_id, "company": "Test Sdn. Bhd.", "filename": None,
                                   "status": "in_review", "owner_email": OWNER}
@@ -187,12 +187,12 @@ def test_someone_who_is_not_the_owner_is_refused_by_the_server_and_an_admin_is_n
     assert (output_dir() / "runs" / f"run-{run_id}").is_dir()
     with db.connect() as conn:
         assert conn.execute("SELECT COUNT(*) FROM runs WHERE id = ?", (run_id,)).fetchone()[0] == 1
-        assert auth_store.list_audit(conn) == []
+        assert auth_store.list_audit(conn, group="runs") == []
 
     assert login(client, ADMIN).status_code == 200
     assert client.delete(f"/api/runs/{run_id}").status_code == 204
     with db.connect() as conn:
-        assert [a["actor_email"] for a in auth_store.list_audit(conn)] == [ADMIN]
+        assert [a["actor_email"] for a in auth_store.list_audit(conn, group="runs")] == [ADMIN]
 
 
 @pytest.mark.parametrize("status", ["reading", "extracting", "correcting"])
@@ -240,9 +240,7 @@ def test_an_admin_clears_drafts_older_than_the_chosen_age_and_nothing_else(signe
     assert cleared.status_code == 200 and cleared.json() == {"older_than_days": 30, "cleared": 2}
     with db.connect() as conn:
         left = {r["id"] for r in conn.execute("SELECT id FROM runs")}
-        audit = auth_store.list_audit(conn)
-        runs_filter = auth_store.list_audit(conn, group="runs")
-    assert [a["action"] for a in runs_filter] == ["drafts_cleared"]   # the audit screen's Runs filter shows it
+        audit = auth_store.list_audit(conn, group="runs")   # the audit screen's Runs filter
     assert left == {fresh, reviewed, queued}
     assert not (output_dir() / "runs" / f"run-{old}").exists()
     assert not (output_dir() / "runs" / f"run-{older}").exists()
@@ -252,7 +250,7 @@ def test_an_admin_clears_drafts_older_than_the_chosen_age_and_nothing_else(signe
     assert [r["run_id"] for r in audit[0]["detail"]["runs"]] == [old, older]
     assert client.post("/api/admin/drafts/clear", json={"older_than_days": 30}).json()["cleared"] == 0
     with db.connect() as conn:
-        assert len(auth_store.list_audit(conn)) == 1    # clearing nothing is not an audit row
+        assert len(auth_store.list_audit(conn, group="runs")) == 1    # clearing nothing is not an audit row
 
 
 def test_only_an_admin_clears_drafts_and_the_age_is_a_whole_number_of_days(signed_in, client):

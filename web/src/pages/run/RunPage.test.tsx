@@ -803,7 +803,27 @@ describe("Run screen", () => {
       fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
       expect(await screen.findByRole("heading", { name: "Use for future filings of this company?" })).toBeInTheDocument();
       fireEvent.click(screen.getByRole("button", { name: "Add to guidance" }));
-      await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/4/guidance")).toEqual([{ based_on: 2 }]));
+      await waitFor(() => expect(posts(fetch, "/api/runs/1/comments/4/guidance")).toEqual([{ line: proposed.proposed_guidance, based_on: 2 }]));
+    });
+
+    it("shows the line as it reads now when it changed after the person read it", async () => {
+      const refusal = "This proposed line has changed since you opened it, so read it again before you add it.";
+      let changed = false;
+      mockFetch(
+        routes({ rounds: [round()] }, {
+          ...company([], 2),
+          "GET /api/runs/1/comments": () => ({ body: { comments: [changed ? { ...proposed, proposed_guidance: "The new line." } : proposed] } }),
+          "POST /api/runs/1/comments/4/guidance": () => {
+            changed = true;
+            return { status: 409, body: { detail: refusal } };
+          },
+        }),
+      );
+      render(<RunPage runId={1} user={admin} />);
+      fireEvent.click(await screen.findByRole("tab", { name: /^Comments/ }));
+      fireEvent.click(await screen.findByRole("button", { name: "Add to guidance" }));
+      expect(await screen.findByText("The new line.")).toBeInTheDocument();
+      expect(screen.getByText(refusal)).toBeInTheDocument();
     });
 
     it("keeps the correction to this run only", async () => {

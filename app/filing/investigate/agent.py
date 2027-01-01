@@ -15,6 +15,7 @@ from app.extraction.state import budgeted
 from app.filing import receipts
 from app.filing.investigate import instructions, store, tools
 from app.filing.investigate.tools import InvestigateDeps
+from app.utils import file_worker
 from app.workbook.toolkit import identify as identify_script
 from app.workbook.toolkit.book import Book
 
@@ -87,7 +88,7 @@ async def run(fill_id: int, model_id: str, *, job_id: Optional[int] = None, mode
               should_stop: Callable[[], Any] = lambda: False, max_steps: Optional[int] = None
               ) -> tuple[loop.AgentOutcome, InvestigateDeps]:
     with tempfile.TemporaryDirectory(prefix="investigate-") as workdir:
-        deps, message = build_deps(fill_id, Path(workdir), job_id=job_id, max_steps=max_steps)
+        deps, message = await file_worker.in_thread(build_deps, fill_id, Path(workdir), job_id=job_id, max_steps=max_steps)
         outcome = await loop.run_agent(spec(model_id, deps), message, deps=deps, run_id=deps.run_id, job_id=job_id,
                                        model=model, should_stop=should_stop)
     return outcome, deps

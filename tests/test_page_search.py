@@ -76,8 +76,7 @@ async def test_a_page_question_is_answered_in_words_and_recorded(monkeypatch, tm
 
     # The Reports agent counts an answered page as opened, so it may cite it.
     from app.reports import tools as report_tools
-    report_deps = SimpleNamespace(**vars(deps), opened=set())
-    report_deps.rotation, report_deps.folio = deps.rotation, deps.folio
+    report_deps = report_tools.ReportsDeps(run_id=run_id, pdf_path=str(pdf), page_count=4, contents={})
     await report_tools.ask_about_page(SimpleNamespace(deps=report_deps), 2, "Who signed the report?")
     assert report_deps.opened == {2}
 

@@ -208,7 +208,7 @@ def test_in_dev_sign_in_mode_an_upload_works(monkeypatch):
     from app.main import create_app
 
     monkeypatch.setenv("AUTH_MODE", "dev")
-    with TestClient(create_app(start_worker=False)) as dev_client:
+    with TestClient(create_app(start_worker=False), base_url="http://localhost:8100") as dev_client:
         response = dev_client.post("/api/runs", files={"file": ("t.pdf", io.BytesIO(fakes.build_pdf()),
                                                                  "application/pdf")})
     assert response.status_code == 200, response.text

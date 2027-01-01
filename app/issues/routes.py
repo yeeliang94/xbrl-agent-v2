@@ -14,7 +14,7 @@ from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response
 from pydantic import BaseModel
 
-from app import db
+from app import db, uploads
 from app.auth import store as accounts
 from app.auth.deps import current_user, require_admin
 from app.auth.store import User
@@ -26,8 +26,6 @@ router = APIRouter(prefix="/api/issues")
 
 MAX_TEXT = 4000
 MAX_NOTE = 4000
-MAX_FILE_BYTES = 10 * 1024 * 1024
-_CHUNK = 1024 * 1024
 _NO_ISSUE = "There is no such issue."
 
 
@@ -38,17 +36,6 @@ class IssueChange(BaseModel):
 
 def _error(status: int, detail: str) -> JSONResponse:
     return JSONResponse(status_code=status, content={"detail": detail})
-
-
-def _read_capped(upload: UploadFile) -> Optional[bytes]:
-    """The upload, or None once it passes the limit."""
-    chunks, total = [], 0
-    while chunk := upload.file.read(_CHUNK):
-        total += len(chunk)
-        if total > MAX_FILE_BYTES:
-            return None
-        chunks.append(chunk)
-    return b"".join(chunks)
 
 
 def run_label(row) -> str:
@@ -68,9 +55,7 @@ def report_issue(text: str = Form(""), run_id: Optional[int] = Form(None), file:
         return _error(422, f"Keep the report under {MAX_TEXT} characters.")
     data = file_name = None
     if file is not None:
-        data = _read_capped(file)
-        if data is None:
-            return _error(413, "This screenshot is over 10 MB.")
+        data = uploads.read(file, uploads.SCREENSHOT)
         if store.picture_kind(data) is None:
             return _error(422, "Attach a picture: a PNG, JPEG, GIF or WebP file.")
         file_name = Path(file.filename or "").name[:200] or None
@@ -152,6 +137,5 @@ def issue_traces(issue_id: int, admin: User = Depends(require_admin)):
         if run_id is None:
             return _error(404, "This issue has no run, or its run was deleted.")
         path = traces.build(conn, run_id, include_pdf=False)
-    with db.connect(immediate=True) as conn:
-        accounts.add_audit(conn, admin.email, "issue_traces_downloaded", str(issue_id), {"run_id": run_id})
-    return records_routes._send_and_remove(path, f"run-{int(run_id)}-traces.zip")
+    return records_routes.record_and_send(path, f"run-{int(run_id)}-traces.zip", admin, "issue_traces_downloaded",
+                                          str(issue_id), {"run_id": run_id})

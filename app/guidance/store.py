@@ -22,6 +22,7 @@ from app.db import now
 MAX_LINES = 100
 MAX_LINE = 500
 STALE = "Someone else changed this guidance. Reload it and try again."
+OTHER_LINE = "This proposed line has changed since you opened it, so read it again before you add it."
 
 
 class GuidanceRefused(ValueError):
@@ -145,9 +146,10 @@ def _reopen_proposals(conn: sqlite3.Connection, company_id: int, restored: int, 
                          "WHERE id = ?", (now(), c["id"]))
 
 
-def add_proposed(conn: sqlite3.Connection, company_id: int, comment: sqlite3.Row, based_on: Any, email: str
-                 ) -> dict:
-    """Add a comment's proposed line to the company's guidance, as a new version."""
+def add_proposed(conn: sqlite3.Connection, company_id: int, comment: sqlite3.Row, seen: Any, based_on: Any,
+                 email: str) -> dict:
+    """Add a comment's proposed line to the company's guidance, as a new version. `seen` is the line the person
+    read: the Reviewer may answer a comment again, and what is saved must be what a person agreed to."""
     line = " ".join((comment["proposed_guidance"] or "").split())
     if not line or comment["scope"] != "company":
         raise GuidanceRefused("This comment has no proposed guidance line.", 409)
@@ -157,6 +159,10 @@ def add_proposed(conn: sqlite3.Connection, company_id: int, comment: sqlite3.Row
         raise GuidanceRefused("This proposed line is already in the company's guidance.", 409)
     if comment["guidance_status"] == "dismissed":
         raise GuidanceRefused("This proposed line was dismissed.", 409)
+    if not isinstance(seen, str):
+        raise GuidanceRefused("Give the proposed line as you read it.")
+    if " ".join(seen.split()) != line:
+        raise GuidanceRefused(OTHER_LINE, 409)
     current = latest(conn, company_id)
     if based_on is not None:
         _based_on(conn, company_id, based_on)

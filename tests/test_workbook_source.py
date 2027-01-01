@@ -142,9 +142,11 @@ def test_two_cells_far_apart_read_quickly_as_two_cells():
 
 
 def test_a_file_that_unpacks_too_large_is_refused_before_it_is_read(signed_in, monkeypatch):
-    from app.documents import workbook_copy as wc
+    from app.documents import source_file
+    from app.utils import file_worker
 
-    monkeypatch.setattr(wc, "MAX_UNZIPPED", 1000)
+    monkeypatch.setattr(file_worker, "IN_WORKER", True)      # the limit is lowered here, not in a worker
+    monkeypatch.setattr(source_file, "MAX_UNZIPPED", 1000)
     for name, data in (("big.xlsx", samples.excel()), ("big.docx", samples.word())):
         response = signed_in.post("/api/runs", files={"file": (name, io.BytesIO(data), "application/octet-stream")})
         assert response.status_code == 422
@@ -347,7 +349,7 @@ def test_a_sheet_picture_the_reading_copy_cannot_draw_is_said_on_its_page_and_at
     page = pymupdf.open(stream=copy.pdf, filetype="pdf")[0]
     assert "A picture at B12 is not shown: it is saved as EMF" in " ".join(page.get_text().split())
     assert not page.get_images()
-    assert sheet_notice(sheet_list[0]) == ("The sheet SOFP has 1 picture saved in a format the reading copy cannot "
+    assert sheet_notice(sheet_list[0]) == ("The sheet SOFP has 1 picture in a format or size the reading copy cannot "
                                            "draw, so it is not shown. Paste the pictures in again as PNG or JPEG "
                                            "and upload the workbook again.")
 

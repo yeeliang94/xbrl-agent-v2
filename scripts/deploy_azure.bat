@@ -113,7 +113,8 @@ for /f %%H in ('git rev-parse --short HEAD') do set "GIT_HASH=%%H"
 echo.
 echo ========================================
 echo   Deployed commit %GIT_HASH% to %AZ_APP_NAME%.
-echo   Check it: https://^<your site^>/api/health shows "commit": "%GIT_HASH%".
+echo   Check it: sign in as an admin, then open https://^<your site^>/api/admin/status.
+echo   It shows "commit": "%GIT_HASH%".
 echo   First v2 deploy? Follow docs\azure-deploy.md for the settings and first login.
 echo ========================================
 endlocal

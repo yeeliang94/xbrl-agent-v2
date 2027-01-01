@@ -16,6 +16,7 @@ from app.catalog.lookup import run_family
 from app.catalog.statements import StatementType, template_path
 from app.scoring import workbook_read
 from app.scoring.workbook_read import NothingMatches, read_filled_workbook
+from app.utils import file_worker
 from app.workbook.xlsx_cells import WorkbookUnreadable
 from app.workbook.xlsx_formulas import FormulaNotWorkedOut, WorkBudget, calculated_value
 from tests.conftest import field, make_run
@@ -83,6 +84,7 @@ def test_a_cell_that_cannot_be_read_is_reported_not_dropped(tmp_path, typed, rea
 
 
 def test_formula_work_has_one_budget_per_read_and_running_out_is_not_assessed(tmp_path, monkeypatch):
+    monkeypatch.setattr(file_worker, "IN_WORKER", True)      # the budget is lowered here, not in a worker
     monkeypatch.setattr(workbook_read, "FORMULA_WORK", 30)
     run_id = make_run()
     first, second = field(SOFP, "SOFP-CuNonCu", 20), field(SOFP, "SOFP-CuNonCu", 11)
