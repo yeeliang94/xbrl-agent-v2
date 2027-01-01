@@ -1568,6 +1568,12 @@ checked no longer ends in a fresh session, and the browser tests' `ws` moved to 
 taken: leaving an admin's reset alone when the start-up settings issue a password again. That happens only while no admin
 has a password of their own, and is then the one way back in.
 
+**Gemini's review (2 January 2027):** five findings. Fixed: the notes stage's last step now waits for a file worker in the
+threads kept for that. Not taken: false crash reports for requests that are too large (sent, and nothing was logged); a
+Word style without an id that hides text (tried: such a file is refused as unreadable); keeping the upload limits in
+memory (one small read). For later: a large upload is held in memory several times on its way to a worker, where passing
+the file's path would do.
+
 ## Five faults from the evaluation round of 30 December 2026 (branch `eval-findings`, cut from `security-hardening`)
 
 A report on the round named its causes. Each was checked against 90 saved runs and the code before anything was

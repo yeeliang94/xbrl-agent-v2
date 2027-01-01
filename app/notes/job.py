@@ -369,7 +369,7 @@ async def _sessions(run_id: int, job_id: Optional[int], model_id: str, model: An
             try:
                 await run.run("placing", "placing")
             finally:   # a stop or a failure keeps its notes, so a person is told what they lack
-                await asyncio.to_thread(_flag_left_out, run_id, run.ended.get("placing") != "asked")
+                await file_worker.in_thread(_flag_left_out, run_id, run.ended.get("placing") != "asked")
             if run.ended["placing"] != "done":
                 return
         if "look" in sessions and not run.asked():
