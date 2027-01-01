@@ -305,7 +305,7 @@ async def test_stale_save_is_refused_after_setup_change(signed_in, monkeypatch):
 
     run_id = read_run(signed_in)
     assert signed_in.post(f"/api/runs/{run_id}/setup", json={**SETUP, "level": "Group"}).status_code == 200
-    asked = asyncio.Event()
+    asked, company_at_work = asyncio.Event(), asyncio.Event()
     phase = {"round": 1}
     refused_seen: list[str] = []
 
@@ -316,10 +316,13 @@ async def test_stale_save_is_refused_after_setup_change(signed_in, monkeypatch):
         unit = "RM'000" if "RM'000" in prompt else "RM"
         if phase["round"] == 1 and entity == "Group":
             if done == 0:
+                # A question stops an agent that has not begun, so the question waits for the sibling to be at work.
+                await asyncio.wait_for(company_at_work.wait(), 30)
                 return ModelResponse(parts=[ToolCallPart("ask_scope", _UNIT_QUESTION)])
             return ModelResponse(parts=[TextPart("Waiting.")])
         if phase["round"] == 1 and entity == "Company":
             if done == 0:
+                company_at_work.set()
                 for _ in range(200):
                     with db.connect() as conn:
                         if conn.execute("SELECT 1 FROM scope_questions WHERE run_id = ? AND status = 'open'",
