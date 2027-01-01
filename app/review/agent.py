@@ -115,7 +115,7 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
             raise CannotStart("There is no such run.")
         statements = _statements(family, changes.round_comments(conn, round_id))
         path, total = documents.pdf_path(conn, run_id)
-        run = conn.execute("SELECT r.standard, c.name AS company, s.unit, s.year_end FROM runs r "
+        run = conn.execute("SELECT r.standard, r.year, c.name AS company, s.unit, s.year_end FROM runs r "
                            "LEFT JOIN companies c ON c.id = r.company_id LEFT JOIN run_setup s ON s.run_id = r.id "
                            "WHERE r.id = ?", (run_id,)).fetchone()
         pages_of = {r["statement"]: json.loads(r["pages_json"]) for r in conn.execute(
@@ -134,7 +134,7 @@ def build_deps(round_row: sqlite3.Row, *, job_id: Optional[int] = None, max_step
                           contents=reading.page_contents(conn, run_id), family=family, outline=outline,
                           statements=statements,
                           statement_pages=sorted({p for s in statements for p in pages_of.get(s, [])}),
-                          pages_of=pages_of, notes=notes,
+                          pages_of=pages_of, notes=notes, year=int(run["year_end"][:4]) if run["year_end"] else run["year"],
                           max_steps=max_steps, job_id=job_id, actor_name=ACTOR, source=NAME, round_id=round_id,
                           round_number=int(round_row["number"]),
                           checks_before=json.loads(round_row["checks_before_json"] or "[]"), has_notes=has_notes, numeric=numeric)

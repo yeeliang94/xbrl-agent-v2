@@ -1629,3 +1629,8 @@ with last year's total is taken for last year's.
   about again. A row headed "Group 2025" is not taken for the Company's. The text of the two numeric notes is offered as
   a note only. A second look found two faults in those fixes, both fixed: that text's figure id now stands for the note
   in every tool, so it can be reported missing, and a row's own "Group" has the last word over a heading above its table.
+- **Gemini's review (2 January 2027):** four findings. Fixed: the Reviewer did not know the run's year, so another year's
+  breakdown could pass for this one's; and looking up a definition by that same figure id now gives the note's. Not taken,
+  as both could hide real splits: letting a column's year overrule the row's own, and carrying "The Group" past a heading
+  that does not say whose figures follow. Its wider point stands: this check reads tables by rules that grow with each
+  review. If more filings find faults in it, one small model call on the few lines still whole would replace them.

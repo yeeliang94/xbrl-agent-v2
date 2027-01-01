@@ -225,15 +225,17 @@ def lookup_definitions(ctx: RunContext[NotesDeps], queries: list[str]) -> str:
         if f.taxonomy_element_id and not f.heading:
             carriers.setdefault(f.taxonomy_element_id.split("_", 1)[-1], []).append(fid)
     for figure in _figure_fields(deps):
-        carriers.setdefault((figure.primary_concept or "").split("_", 1)[-1], []).append(figure.id)
+        if figure.primary_concept:
+            carriers.setdefault(figure.primary_concept.split("_", 1)[-1], []).append(figure.id)
     out = []
     for query in queries:
-        figure = deps.outline.get(query)
+        # A note field first: the figure id of a numeric note's own text stands for it.
+        f = deps.outline.note_field(query)
+        figure = deps.outline.get(query) if f is None else None
         if figure is not None:
             deps.defined.add(figure.id)
             out.append(f"{figure.id} {figure.name}: {definitions.definition_of(standard, figure.primary_concept) or 'no official definition is recorded for this field.'}")
             continue
-        f = deps.outline.note_field(query)
         if f is not None:
             out.append(f"{query} {f.label}: {definition(standard, f.taxonomy_element_id) or 'no official definition is recorded for this field.'}")
             continue
