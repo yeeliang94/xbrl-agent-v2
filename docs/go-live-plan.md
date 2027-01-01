@@ -240,10 +240,9 @@ same files. Phase A is what go-live needs; B and C follow in the order above.
 - **The standard:** OpenID Connect, the sign-in standard on top of OAuth. Google and Microsoft both speak it,
   but they differ in what they say about a person, so the checks marked *IT* below are settled from IT's
   answers. Build for the firm's one service: no list of providers and no plug-ins.
-- **Library:** `joserfc` 1.7.3, with `cryptography` 46.0.6, which it needs. Both are pinned in v1's
-  `constraints.txt`. They check the service's signed answer; the rest is a few web calls with `httpx`, so `Authlib`
-  was not needed after all. Both versions have published security holes in parts this app does not use. The tests
-  pass on `joserfc` 1.8.0 and `cryptography` 51.0.1 too: moving to them waits for the owner's word.
+- **Library:** `joserfc` 1.8.0, with `cryptography` 51.0.1, which it needs. They check the service's signed answer; the
+  rest is a few web calls with `httpx`, so `Authlib` was not needed after all. v1 pins older versions with published
+  security holes, so the owner agreed to these on 1 January 2027.
 
 **Routes.** All are open, so they join the exact list in `app/auth/middleware.py`.
 
@@ -376,7 +375,7 @@ most of v1's 33 advanced settings. Raise it with the owner before bringing any o
 
 1. Who may delete a run (A4). Retention (A7): decided, no automatic clean-up.
 2. Whether millions is needed for go-live (A3).
-3. IT's answers to `docs/sso-it-request.md`, and newer versions of `joserfc` and `cryptography` (C4).
+3. IT's answers to `docs/sso-it-request.md` (C4).
 4. The reviewer role's rights (C5).
 5. Adding `python-docx` and `mammoth` to v2, and real Excel test files (C6).
 6. Whether per-agent stop is wanted (A5).

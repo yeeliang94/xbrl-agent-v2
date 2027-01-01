@@ -1589,3 +1589,5 @@ to go on before IT has said which service the firm uses.
 - **Not taken:** moving the shared password steps out of `app/auth/routes.py` (it would rewrite pull request 13's code);
   hiding "Passed" while values are edited (the row is about the last test); `prompt=login` where there is no account
   picker (a password and second step at every log in; asked IT instead).
+- **Libraries** (owner agreed, 1 January 2027): `joserfc` 1.8.0 and `cryptography` 51.0.1, in place of v1's 1.7.3 and
+  46.0.6. Those have published security holes, in parts this app does not use. The newer two have none known.
