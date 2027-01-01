@@ -156,6 +156,11 @@ describe("Log in", () => {
     window.location.hash = "#/settings/account";
     vi.stubGlobal("location", { ...window.location, hash: "#/settings/account", assign: () => {} });
     away.leaveToLogIn();
+    // The first try was sent back, and the login page has taken the result out of the address.
+    for (const hash of ["#/login/unfinished", "#/"]) {
+      vi.stubGlobal("location", { hash, assign: () => {} });
+      away.leaveToLogIn();
+    }
     vi.unstubAllGlobals();
     window.location.hash = "";
     mockFetch({ "GET /api/auth/me": { body: { user: member } }, ...firmOn, "GET /api/settings": { body: settings() }, "GET /api/models": { body: { models } } });

@@ -24,13 +24,17 @@ export const logInResult = (): string => AT_LOGIN.exec(window.location.hash)?.[1
 /** The sentence for a code. Nothing for one the app does not know, so an address cannot put words on the page. */
 export const reasonFor = (code: string): string => REASONS.get(code) ?? "";
 
+/** "", "#" and "#/" name no screen, and neither does a login address. */
+const atNoScreen = (): boolean => window.location.hash.length < 3 || AT_LOGIN.test(window.location.hash);
+
 export function leaveFor(address: string): void {
   window.location.assign(address);
 }
 
-/** Goes to the firm's sign-in page, noting the screen the person was on. */
+/** Goes to the firm's sign-in page, noting the screen the person was on. On a second try the address is empty or a
+ * login one, and the screen noted at the first still stands. */
 export function leaveToLogIn(): void {
-  if (!AT_LOGIN.test(window.location.hash)) sessionStorage.setItem(PLACE, window.location.hash);
+  if (!atNoScreen()) sessionStorage.setItem(PLACE, window.location.hash);
   leaveFor("/api/auth/sso/start");
 }
 
@@ -43,8 +47,7 @@ export function forgetLogInResult(): void {
 export function returnToPlace(): void {
   const place = sessionStorage.getItem(PLACE);
   sessionStorage.removeItem(PLACE);
-  const here = window.location.hash;
-  if (AT_LOGIN.test(here) || (here.length < 3 && place)) window.location.replace(place || hrefFor({ name: "runs" }));
+  if (AT_LOGIN.test(window.location.hash) || (atNoScreen() && place)) window.location.replace(place || hrefFor({ name: "runs" }));
 }
 
 /** Runs when the browser's Back brings this page out of memory as it was left, mid-trip. */
