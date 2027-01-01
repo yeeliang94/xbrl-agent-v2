@@ -3,6 +3,8 @@ enterprise machine. Adapted from the Document Agent's `proxy_check.py`.
 
 It sends only a tiny made-up input (the numbers 41 and 1) and prints PASS or
 FAIL per step, then a short summary. No document data is used or printed.
+It exits with 0 only when every step the app depends on passed. A copy without the
+app checks only steps 1, 1b and 2, and says so.
 
   Windows:      venv\\Scripts\\python.exe scripts\\check_gateway.py
   macOS/Linux:  venv/bin/python scripts/check_gateway.py
@@ -49,6 +51,9 @@ RESULTS: list[tuple[str, bool | None, str]] = []  # ok is None: not tried
 REFUSAL_HANDLED: dict[str, bool] = {}
 SAMPLE = b"label,value\nsample,41\n"  # made up; no document data
 EXPECTED = "42"
+# What docs/gateway-check.md asks for. The last two need the app, so a copy of this script on its own leaves them out.
+NEEDED = ("1", "1b", "2")
+NEEDED_WITH_APP = ("3", "3b")
 # Copied on purpose from app/models/factory.py (Luna and Terra settings): this script travels alone.
 APP_GPT_EXTRAS = {
     # "context": what PydanticAI adds by itself for these models.
@@ -349,8 +354,13 @@ def summary() -> int:
     automatic = {"B1", "B2"} <= passed
     files_out = "files come back" if "B3" in passed else "files do not come back"
     print(f"  Sandbox, automatic:            {('works, ' + files_out) if automatic else 'does not work'}")
+    tried = {step.split()[0] for step, ok, _ in RESULTS if ok is not None}
+    with_app = (PROJECT_ROOT / "app").is_dir() or not tried.isdisjoint(NEEDED_WITH_APP)
+    missing = [step for step in NEEDED + (NEEDED_WITH_APP if with_app else ()) if step not in passed]
+    print(f"\nResult: {'FAIL, see step ' + ', '.join(missing) if missing else 'PASS'}"
+          + ("" if with_app else " (steps 3 and 3b were left out: the app is not beside this script)"))
     print("Send these lines back. FAIL lines carry the reason. They hold no document data.")
-    return 0 if {"1", "1b"} <= passed else 1
+    return 1 if missing else 0
 
 
 def main() -> int:

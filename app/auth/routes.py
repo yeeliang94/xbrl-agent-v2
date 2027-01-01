@@ -177,10 +177,10 @@ def change_password(request: Request, body: ChangePasswordBody, user: store.User
     if (reason := passwords.refusal(body.new_password, user.email)) is not None:
         return _error(422, reason)
     with lockout.place(client_address(request)):
-        return _change_password(body, user)
+        return _change_password(body, user, request.state.session_id)
 
 
-def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
+def _change_password(body: ChangePasswordBody, user: store.User, session_id: str) -> Response:
     with db.connect() as conn:
         account = store.fetch_user(conn, user.email)
     if account is None:
@@ -195,6 +195,8 @@ def _change_password(body: ChangePasswordBody, user: store.User) -> Response:
     with db.connect(immediate=True) as conn:
         if not _unchanged(conn, account):
             return _error(409, "Your password was changed somewhere else. Sign in again.")
+        if store.fetch_session(conn, session_id) is None:   # signed out while the password was being checked
+            return _error(401, "Please sign in.")
         store.set_password(conn, account.email, new_hash, must_change_password=False)
         store.add_audit(conn, account.email, "password_changed", account.email)
         cookie_value = sessions.create_session(conn, account.email)

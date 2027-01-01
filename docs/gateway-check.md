@@ -27,7 +27,7 @@ http://localhost:8100 in your browser and sign in to check it works. Then go bac
 venv\Scripts\python.exe scripts\check_gateway.py
 ```
 
-It ends with a summary. These five lines must say **works**:
+It ends with a summary and a **Result** line, which must say **PASS**. It says PASS only when these five lines say **works**:
 
 - GPT call
 - GPT call with app settings
